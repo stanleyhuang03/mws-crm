@@ -9,15 +9,18 @@
 | `server/data/viewmodel.mjs` | 规范化 → 前端视图模型；逐层允许列表与策略开关 |
 | `server/data/scope.mjs` | 身份、岗位范围、客户/任务再鉴权 |
 | `server/data/service.mjs` | 缓存、刷新、提示信号挂接、对外接口 |
-| `config/bitable-mapping.example.json` | 列映射示例（`CRM_BITABLE_MAPPING` 指向实际文件） |
+| `server/data/sources/bitable.mjs` | 按映射读取多维表格；订单 + 明细汇总为出库月汇总；禁读列守卫 |
+| `config/bitable-mapping.example.json` | 试点底座的映射示例（`CRM_BITABLE_MAPPING` 指向实际文件） |
+| `scripts/bitable-check.mjs` | 用导出的接口响应离线跑完整管线，只打印计数 |
 
 字段含义、单位与界面用途见 `demo/DERIVED.md`；本文只写来源、键、范围和映射。
 
 ## 处理流程
 
 ```
-数据源 load() → validateDataset（逐行校验，坏行排除并计数）
-  → deriveFromShipments（仅当提供 shipments 表）
+数据源 load()（多维表格：映射 → 人员/关联解析 → 订单汇总为 shipments）
+  → validateDataset（逐行校验，坏行排除并计数）
+  → deriveFromShipments（仅当提供 shipments，含 orders + orderLines 汇总而来）
   → buildViewModel（稠密序号 + 允许列表 + 策略开关）
   → computeSignals（server/data/signals.mjs，存在时）
   → 按请求：scopeSnapshot（岗位范围）
@@ -33,7 +36,7 @@
 | --- | --- | --- | --- |
 | settings（一行） | — | asOf：计算（同步完成日）；keyAccountWan、features（五个策略开关）、signals（提示阈值）、priorYear：多维表格（管理层维护） | meta.asOf / periods / policy / features / dataQuality |
 | regions | 区域编码 | name：多维表格 | meta.regions；r.area |
-| staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师）、engineers、monthlyTargets；r.p |
+| staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师，加上名下有客户的其他人员）、engineers、monthlyTargets；r.p |
 | products | 产品编码 | name、need、reported：多维表格，按金蝶物料组归并，不是 SKU | meta.products（reported）、矩阵 solutions（全部）；r.product |
 | families | 产品族编码 | name：多维表格 | 采购矩阵列序 j（按编码排序，须与界面产品族顺序一致） |
 | flows | 流程名 | url、kind：多维表格；url 域名须在映射文件 flowHosts 内 | meta.flows 只给 `{kind, via:"server"}`，网址留在服务端 |
@@ -42,8 +45,8 @@
 
 | 表 | 稳定键 | 字段 → 来源 | 视图模型 |
 | --- | --- | --- | --- |
-| customers | 金蝶客户编码 | name、channel、ownerCode、regionCode：金蝶；productCode、priorYearNetWan、isNew：计算；engineerCode、sponsor、mainFamilyCode、month/quarter/annualTarget：多维表格 | sales.id/client/ch/p/area/product/priorYearWan/isNew/engineer/sponsor/targets/annualTarget/mainFamily；portfolio.baseId |
-| customerMetrics（每客户一行，缺失则客户排除） | 金蝶客户编码 | monthNow/quarterNow/monthPrior/quarterPrior（千元）、ageDays、intervalDays、lateDays：计算（金蝶出库）；guidePrice：金蝶价目表；price：计算 | now、old、age、interval、late、guide、price |
+| customers | 金蝶客户编码 | name、channel、ownerCode：金蝶；regionCode：金蝶，缺省取负责人区域；productCode：缺省取近 12 个月出库最多的产品；priorYearNetWan、isNew：计算；engineerCode、sponsor、mainFamilyCode、month/quarter/annualTarget：多维表格 | sales.id/client/ch/p/area/product/priorYearWan/isNew/engineer/sponsor/targets/annualTarget/mainFamily；portfolio.baseId |
+| customerMetrics（无 shipments 时每客户一行，缺失则客户排除；有 shipments 时由出库生成） | 金蝶客户编码 | monthNow/quarterNow/monthPrior/quarterPrior（千元）、ageDays、intervalDays、lateDays：计算（金蝶出库）；guidePrice：金蝶价目表；price：计算 | now、old、age、interval、late、guide、price |
 | customerFamilies（客户×产品族，须齐全） | 客户编码+产品族编码 | isNewFamily：多维表格；firstPurchase：计算；referringTeam：拜访记录；月/季 now、prior：金蝶出库；m*/q* 状态、类型、依据、行动、应用、对接人：拜访记录 + 任务 | newFamily[j]、firstPurchase[j]、referringTeam[j]、familyPeriods[q] |
 | customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf） |
 | shipments（可选） | 客户编码+产品编码+月份 | amount（千元，净额不含税）、orders、lastOrderDate：金蝶出库，按客户×产品×月汇总 | 见下节 |
@@ -80,12 +83,73 @@
 | 视图字段 | 规则 |
 | --- | --- |
 | sales.now[0] / now[1] | asOf 所在月 / 所在季度至今的出库 |
-| sales.old[0] / old[1] | 上年同月整月 / 上年同季度截至同月的整月合计（月度汇总无法切到日） |
+| sales.old[0] / old[1] | 折算口径：上年同月 × 已过天数占比 / 上年同季度中已完整过去的月份 + 上年同月 × 已过天数占比 |
+| sales.age | 距最近一次订单（lastOrderDate）的天数；无日期则缺失 |
+| sales.product | 未提供时取近 12 个月出库额最多的已纳入经营分析的产品 |
 | priorYearWan | 上一自然年净出库 ÷ 10（万元） |
 | isNew | 本自然年之前没有任何出库 |
 | meta.dataQuality.priorYear | 存在不晚于「asOf 前 12 个月」的出库才为 true；否则 old 置 [0,0]，界面显示「无基期」 |
+| meta.dataQuality.baseline | 固定为 `"prorated"`（仅出库推导路径），表示上年基期按折算口径 |
 
-未纳入经营分析（reported=false）的产品仍计入客户金额。约 1,400 客户×36 月×数个产品族 ≈ 15 万行，按客户一次分桶，线性时间。多维表格中的 shipments 必须是同步任务生成的汇总表，不能指向出库单明细。未提供该表时 priorYear 取 settings（默认 false）。
+**折算口径。** 本期数字是月初/季初至 asOf 的累计，而月度汇总无法切到日，所以上年基期按相同的已过比例折算：已过天数占比 = asOf 日 ÷ 上年同月天数（上限 1）；asOf 是月末最后一天时占比为 1（如 2 月 29 日对上年 2 月 28 日按整月）。例：asOf 为 12 月 15 日，上年 12 月 62 千元计 62 × 15/31 = 30；上年 10、11 月整月计入季度。折算假设上年同月内出库均匀分布，大单集中的月份会有偏差；需要精确同日对比时须提供日度汇总。演示数据（fixture）不走此路径，不带 baseline 标记。
+
+未纳入经营分析（reported=false）的产品仍计入客户金额。约 1,400 客户×36 月×数个产品族 ≈ 15 万行，按客户一次分桶，线性时间。未提供 shipments 时 priorYear 取 settings（默认 false）。
+
+### 订单 + 明细 → shipments
+
+试点底座没有出库汇总表，而有 金蝶同步的「销售订单1」和「订单明细表1」。映射同时给出 `orders` 与 `orderLines`（不再映射 `shipments`）时，数据源按下列规则汇总（`buildShipments`，纯函数，对每个输入单次遍历，数万行明细分页读取后线性处理）：
+
+- 明细按 订单内码 关联订单；按 金蝶客户编码 × 产品编码 × 订单日期所在月份 分组。
+- amount = Σ 销售金额，按映射中 `amount.unit`（元/千元/万元，必填）换算为千元；orders = 不同订单数；lastOrderDate = 组内最大订单日期。
+- `excludeStatuses`（默认 已取消、待审核）中的订单及其明细不计入，计为「按状态跳过」，不是错误。
+- 订单日期为文本时严格解析：`2026-12-03`、`2026/12/3`，可带 ` 14:30[:00]`；其他写法（`2026.12.03`、`12/03/2026`、不存在的日期）使该订单排除并计数，其明细随之排除。
+- 订单内码重复的订单全部排除；找不到订单的明细排除并计数。
+- 以订单日期作为出库月份是近似：金蝶订单不等于出库，后续接入出库单时直接映射 `shipments` 即可，推导规则不变。
+
+## 多维表格映射（试点底座）
+
+映射文件让试点底座只靠配置接入，代码中不写死表名、列名和选项。示例见 `config/bitable-mapping.example.json`；以 `_` 开头的键是注释。
+
+**最小必需集：** staff、customers、products，以及 orders + orderLines（或 shipments）。settings 与 regions 可以不映射：settings 用映射顶层的 `settings` 常量（asOf = 服务时区的今天，`CRM_AS_OF` 可固定），regions 由人员和客户的区域选项文字生成（编码 = 名称）。其余表（engagements、samples、customerTasks、downstream、dealerPlans、terminalPlans、catalogLinks、customerFamilies、trendSeries…）缺省即对应部分为空，服务照常启动。
+
+| 模型表 | 试点底座表 | 须填的列 |
+| --- | --- | --- |
+| staff | 员工管理 | code=编码，name=员工名称，openId=人员（person），role/engineer=人员.职务（map） |
+| staff.join | 销售人员管理（按 人员 2 匹配 openId） | regionCode=所属区域，active=在职状态（map），monthlyTarget=Q1目标…Q4目标（quarterColumns + unit） |
+| customers | 客户基础资料表 | code=金蝶客户编码，name=客户名称，channel=客户类别（map + skip），ownerCode=业务员姓名（person） |
+| products | 产品管理 | code=产品编码，name=产品名称 |
+| orders | 销售订单1 | id=订单内码，date=订单日期，customerCode=金蝶客户编码，status=订单状态 |
+| orderLines | 订单明细表1 | orderId=订单内码，productCode=产品编码，amount=销售金额（unit） |
+| engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person） |
+| samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），engineerCode=申请人（person），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
+| customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person） |
+
+字段映射写法：
+
+| 写法 | 含义 |
+| --- | --- |
+| `"列名"` | 按模型类型读取该列 |
+| `{"column", "from": "person"}` | 人员列，经员工 open_id 解析为员工编码；不在员工表 → 该行排除 |
+| `{"column", "from": "link"}` | 关联列，经被关联表的主键列解析；指向被 skip 的行 → 该行一并跳过 |
+| `{"column", "map": {选项: 值}, "skip": [选项], "else": 值}` | 选项映射。skip 中的选项按约定跳过（计数，不算错误）；其他未列出的选项取 else，没有 else 则该行排除并计「选项未映射」 |
+| `{"column", "unit": "元"}` | 数字换算为千元 |
+| `{"quarterColumns": [Q1…Q4], "unit": "元"}` | asOf 所在季度的目标 ÷ 3，作为月目标（千元） |
+| `{"const": 值}` / `{"recordId": true}` | 常量 / 记录 ID（表中没有编码列时作主键） |
+
+表级选项：`join`（按 openId 或 code 合并另一张表的字段，同一人多条记录则忽略并报错）、`latestBy`（同一主键只保留该列最新的一条）、`excludeStatuses`（仅 orders）。
+
+已按约定处理的设计差异：
+
+- **岗位**：职务不在 `role.map` 中的人 role 为空，不能登录，但仍能被记录上的人员列识别。一线业务和大区经理须在销售人员管理中有所属区域，否则该员工排除。
+- **渠道**：客户类别经 `channel.map` 映射为 1 经销商 / 2 工业终端 / 3 餐饮终端；skip 中的类别（如 电商客户、公司直营、其他）不进入 CRM。
+- **客户区域**：底座没有客户区域，取负责人区域。负责人可以是大区经理等非一线人员（不能是应用工程师）。
+- **跟进类型**：商机记录没有类型列，由客户渠道推导：经销商 → 1 经销商开发，终端 → 3 终端项目。age 由 阶段变更日期 推算；没有负责人时取客户负责人。商机停滞、失单不记录所处阶段，按 skip 不进入跟进列表。
+- **寄样分组**：样品的 group 由申请日期推导为近 5 个月的月份序号；更早的样品按「早于寄样分析窗口」跳过（不计入排除比例）。
+- **产品**：产品管理是 SKU 级，不是产品族；meta.products 即 SKU 名称。
+
+**禁读守卫。** 映射加载时，任何列名（字段、记录子列、join、latestBy、季度列）命中 `成本|毛利|利润|红线|cost|profit|margin`（不分大小写）即启动失败。每次 records/search 都显式传 `field_names`，只请求映射中的列，所以 成本价、红线价、毛利、成本合计、样品成本、报价单成本引用列永远不会被读取。
+
+**离线核对。** 上线前用 `node scripts/bitable-check.mjs --mapping <映射> --dump <目录> [--as-of YYYY-MM-DD]` 核对：目录中每个 tableId 一个 JSON 文件，内容是 records/search 的原始响应页。脚本走与生产相同的管线，只打印计数：各表读取/有效/排除行数、按映射跳过的原因、按 表·字段·原因 汇总的错误数、导出中从未出现的列名、各岗位人数、各渠道客户数、出库月汇总行数与覆盖月份、各类信号数、最大一线业务快照大小。映射无效、表读取失败、必需表没有有效行、或排除比例超过 `CRM_DATA_MAX_REJECT_RATIO`（服务会拒绝加载）时退出码为 1。
 
 ## 策略开关（服务端删除字段）
 
@@ -142,6 +206,10 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | familyPeriods[q].opportunities | 需要按产品族结构化的拜访记录 |
 | firstPurchase[j]、dealerPlan 首购/复购网点 | 可由出库计算，推导尚未实现 |
 | trends 逐日点 | shipments 只有月度汇总，日度序列需同步任务另行计算 |
+| sales.guide、price、interval、late | 试点底座没有价目表；补货间隔与逾期需要出库单日期序列，订单月汇总只给出最近订单日期（age） |
+| sales.engineer、sponsor、targets、mainFamily | 客户基础资料表没有对应列 |
+| portfolio prospectName、product、days | 商机记录没有潜在客户名称和关联产品列 |
+| 样品 rdReply 信号 | 样品管理没有「等待研发」的起始日期列 |
 | samples.hours | 需要任务登记工时 |
 | 矩阵 basis/question/next、branch | 演示由 demo/catalog.mjs 合成，生产须来自拜访或技术记录 |
 

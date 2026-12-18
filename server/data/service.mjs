@@ -57,7 +57,10 @@ export async function createDataService({
     else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
       if (!feishu) throw Error("bitable 数据源需要飞书客户端");
-      source = createBitableSource({ feishu, mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING) });
+      source = createBitableSource({
+        feishu, clock, asOf: env.CRM_AS_OF || undefined,
+        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING),
+      });
     } else throw Error("未知数据源 " + kind);
   }
   const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");

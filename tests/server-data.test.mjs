@@ -287,13 +287,13 @@ test("validation: dangling references are reported precisely and excluded", () =
   r.tables.customers[3].ownerCode = "S999";
   r.tables.customers[4].regionCode = "R99";
   r.tables.customers[5].productCode = "M06"; // catalog-only product
-  r.tables.customers[6].ownerCode = "M101"; // not a frontline rep
+  r.tables.customers[6].ownerCode = "E01"; // an application engineer cannot own accounts
   const { report: rep, vm: v } = build(r);
   const find = (key, field) => rep.errors.find((e) => e.table === "customers" && e.key === key && e.field === field);
   assert.equal(find("K0003", "ownerCode").reason, "负责人不存在");
   assert.equal(find("K0004", "regionCode").reason, "区域不存在");
   assert.equal(find("K0005", "productCode").reason, "产品未纳入经营汇总");
-  assert.equal(find("K0006", "ownerCode").reason, "负责人不是一线业务");
+  assert.equal(find("K0006", "ownerCode").reason, "负责人不能是应用工程师");
   assert.equal(rep.counts.customers.excluded, 4);
   assert.equal(v.sales.length, data.sales.length - 4);
   const gone = new Set([3, 4, 5, 6].map((i) => data.sales[i].client));

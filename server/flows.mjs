@@ -46,7 +46,11 @@ const APPROVAL_STATUS = {
 // Higher rank never regresses to a lower one (events arrive out of order).
 const RANK = { opened: 0, expired: 0, submitted: 1, pending: 2, approved: 3, rejected: 3, canceled: 3, reverted: 3 };
 
-const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+// Flow names are what the UI shows and calls (e.g. 拜访记录, 寄样申请): Unicode
+// letters and digits, "_" and "-", at most 32 characters, starting with a
+// letter or digit. No whitespace, slashes or control characters, so a name is
+// safe in logs and is always URL-encoded where it appears in a URL.
+export const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,31}$/u;
 const TASK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PLACEHOLDER = /\{([A-Za-z]+)\}/g;
@@ -77,7 +81,7 @@ export function loadFlowRegistry(raw, { hosts }) {
   for (const [name, f] of Object.entries(flows)) {
     const where = `流程 ${name}：`;
     if (!NAME_RE.test(name)) {
-      problems.push(where + "名称只能是小写字母、数字、-、_");
+      problems.push(where + "名称只能是文字、数字、-、_，最长 32 个字符");
       continue;
     }
     if (!["form", "approval", "task"].includes(f?.kind)) problems.push(where + "kind 只能是 form、approval、task");
@@ -254,6 +258,8 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
 
   /** @returns {Promise<{url:string, entry:object}>} */
   async function open(session, { name, customer, task }) {
+    if (typeof name !== "string" || !NAME_RE.test(name)) throw new FlowError(400, "参数无效");
+    // Exact lookup: no case folding or normalization, so a name maps to one flow.
     const flow = registry.get(name);
     if (!flow) throw new FlowError(404, "流程尚未接入");
     if (task !== undefined && !TASK_RE.test(task)) throw new FlowError(400, "参数无效");

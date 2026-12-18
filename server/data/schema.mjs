@@ -104,9 +104,12 @@ export const TABLES = {
       name: text,
       channel: enumOf([1, 2, 3], CHANNELS.slice(1)),
       ownerCode: ref("staff"),
-      regionCode: ref("regions"),
-      productCode: ref("products"),
-      priorYearNetWan: nonNeg,
+      // Absent: the owner's region (the pilot base has no customer region).
+      regionCode: maybe("ref", { table: "regions" }),
+      // Absent: the top product by shipments over the last 12 months.
+      productCode: maybe("ref", { table: "products" }),
+      // Absent: derived from shipments; otherwise omitted.
+      priorYearNetWan: maybe("number", { min: 0 }),
       isNew: opt("bool", false),
       engineerCode: maybe("ref", { table: "staff" }),
       sponsor: opt("text", null, { nullable: true }),
@@ -124,11 +127,11 @@ export const TABLES = {
       quarterNow: nonNeg,
       monthPrior: nonNeg,
       quarterPrior: nonNeg,
-      ageDays: count,
-      intervalDays: count,
-      lateDays: f("int"),
-      guidePrice: nonNeg,
-      price: nonNeg,
+      ageDays: maybe("int", { min: 0 }),
+      intervalDays: maybe("int", { min: 0 }),
+      lateDays: maybe("int"),
+      guidePrice: maybe("number", { min: 0 }),
+      price: maybe("number", { min: 0 }),
     },
   },
   // Customer × family: all families or none (the UI needs complete arrays).
@@ -227,21 +230,25 @@ export const TABLES = {
     key: "code",
     fields: {
       code,
-      type: enumOf([0, 1, 2, 3], ENGAGEMENT_TYPES),
+      // Absent: 1 (经销商开发) for dealers, 3 (终端项目) for terminals.
+      type: enumOf([0, 1, 2, 3], ENGAGEMENT_TYPES, { required: false, omit: true }),
       customerCode: ref("customers"),
-      prospectName: opt("text", null, { only: [1], need: [1] }),
-      productCode: ref("products"),
+      prospectName: maybe("text", { only: [1] }),
+      productCode: maybe("ref", { table: "products" }),
       stage: f("int", { min: 0, max: 6 }),
-      age: count,
+      // Absent: days since stageSince.
+      age: maybe("int", { min: 0 }),
+      stageSince: maybe("date"),
       impact: opt("number", 0, { min: 0 }),
-      base: nonNeg,
-      usage: nonNeg,
+      base: maybe("number", { min: 0 }),
+      usage: maybe("number", { min: 0 }),
       cause: note,
-      launch: count,
-      stores: count,
+      launch: maybe("int", { min: 0 }),
+      stores: maybe("int", { min: 0 }),
       app: note,
-      due: f("date"),
-      assignee: f("assignee"),
+      due: maybe("date"),
+      // Absent: the customer's owner.
+      assignee: maybe("assignee"),
       done: opt("bool", false),
       shortName: note,
       norm: opt("number", null, { min: 0, only: [0], need: [0] }),
@@ -251,7 +258,7 @@ export const TABLES = {
       gap: opt("int", null, { only: [0], need: [0] }),
       interval: opt("int", null, { min: 0, only: [0], need: [0] }),
       elapsed: opt("int", null, { min: 0, only: [0], need: [0] }),
-      days: opt("int", null, { min: 0, only: [1, 3], need: [1, 3] }),
+      days: maybe("int", { min: 0, only: [1, 3] }),
       coverageArea: opt("text", "", { only: [1] }),
       // Project milestones: present only once reached, absent (not null) before.
       incrementWan: maybe("number", { min: 0, only: [3] }),
@@ -300,17 +307,18 @@ export const TABLES = {
     fields: {
       code,
       customerCode: ref("customers"),
-      engineerCode: ref("staff"),
-      productCode: ref("products"),
+      // Application engineer, or in the pilot base the requesting rep.
+      engineerCode: maybe("ref", { table: "staff" }),
+      productCode: maybe("ref", { table: "products" }),
       date: f("date"),
       group: f("int", { min: 0, max: 4 }),
       won: opt("bool", false),
-      days: count,
-      hours: nonNeg,
+      days: maybe("int", { min: 0 }),
+      hours: maybe("number", { min: 0 }),
       impact: opt("number", 0, { min: 0 }),
       reason: note,
       next: note,
-      due: f("date"),
+      due: maybe("date"),
       done: opt("bool", false),
       sampleNumber: maybe("int", { min: 0 }),
       focusCategory: note,
@@ -367,10 +375,11 @@ export const TABLES = {
 export const TABLE_NAMES = Object.keys(TABLES);
 // Absent tables are treated as empty (shipments: absent = not used at all).
 export const OPTIONAL_TABLES = new Set(
-  TABLE_NAMES.filter((t) => !["settings", "regions", "staff", "products", "customers", "customerMetrics", "engagements", "samples"].includes(t)),
+  TABLE_NAMES.filter((t) => !["settings", "regions", "staff", "products", "customers"].includes(t)),
 );
 
-const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+// Codes may be option texts (e.g. a region 华东), so letters are Unicode.
+const CODE = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,63}$/u;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MAX_TEXT = 2000;
 
@@ -483,6 +492,28 @@ export function validateRecord(table, raw, ctx = { flowHosts: [] }) {
   return errors.length ? { errors } : { value: out };
 }
 
+function daysBetween(from, to) {
+  return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
+}
+
+// Engagements without a type take it from the customer's channel:
+// dealers → 1 (经销商开发), terminals → 3 (终端项目). Done on the raw rows
+// because the type decides which fields the row must carry.
+function withDefaults(tables) {
+  const rows = tables.engagements;
+  if (!Array.isArray(rows) || !rows.some((e) => e && empty(e.type))) return tables;
+  const channels = new Map();
+  for (const c of Array.isArray(tables.customers) ? tables.customers : []) {
+    if (c && typeof c.code === "string") channels.set(c.code.trim(), check(TABLES.customers.fields.channel, c.channel)[0]);
+  }
+  const engagements = rows.map((e) => {
+    if (!e || typeof e !== "object" || !empty(e.type)) return e;
+    const ch = typeof e.customerCode === "string" ? channels.get(e.customerCode.trim()) : undefined;
+    return ch === undefined ? e : { ...e, type: ch === 1 ? 1 : 3 };
+  });
+  return { ...tables, engagements };
+}
+
 /** Stable key of a record as one string ("a/b" for composite keys). */
 export function keyOf(table, record, index = 0) {
   const k = TABLES[table].key;
@@ -507,8 +538,9 @@ export function validateDataset(raw) {
     counts[table].excluded++;
   };
 
+  const tables = withDefaults(raw.tables ?? {});
   for (const table of TABLE_NAMES) {
-    const rows = raw.tables?.[table];
+    const rows = tables[table];
     const pre = raw.excluded?.[table] ?? 0;
     counts[table] = { loaded: pre, valid: 0, excluded: pre };
     if (!Array.isArray(rows)) {
@@ -582,12 +614,17 @@ export function validateDataset(raw) {
         ? null
         : "产品未纳入经营汇总";
 
+  // The pilot base has no customer region: a customer belongs to its owner's region.
+  valid.customers = valid.customers.map((c) =>
+    c.regionCode !== undefined ? c : { ...c, regionCode: staff.get(c.ownerCode)?.regionCode ?? undefined },
+  );
   keep("customers", (c) => {
     const owner = staff.get(c.ownerCode);
     if (!owner) return ["ownerCode", "负责人不存在"];
-    if (owner.role !== 0 || owner.engineer) return ["ownerCode", "负责人不是一线业务"];
+    if (owner.engineer) return ["ownerCode", "负责人不能是应用工程师"];
+    if (c.regionCode === undefined) return ["regionCode", "客户与负责人都没有区域"];
     if (!regions.has(c.regionCode)) return ["regionCode", "区域不存在"];
-    const p = reported(c.productCode);
+    const p = c.productCode === undefined ? null : reported(c.productCode);
     if (p) return ["productCode", p];
     if (c.engineerCode !== undefined && !staff.get(c.engineerCode)?.engineer) return ["engineerCode", "应用工程师不存在"];
     if (c.mainFamilyCode !== undefined && !families.has(c.mainFamilyCode)) return ["mainFamilyCode", "产品族不存在"];
@@ -597,7 +634,9 @@ export function validateDataset(raw) {
   const known = (c) => (customers.has(c) ? null : ["customerCode", "客户不存在或已排除"]);
   keep("customerMetrics", (m) => known(m.customerCode));
   const metrics = index("customerMetrics");
-  keep("customers", (c) => (metrics.has(c.code) ? null : ["customerMetrics", "缺少期间指标"]));
+  // With shipments, period metrics are derived (shipments.mjs); without, they must be supplied.
+  const hasShipments = Array.isArray(tables.shipments);
+  if (!hasShipments) keep("customers", (c) => (metrics.has(c.code) ? null : ["customerMetrics", "缺少期间指标"]));
   customers = index("customers");
   const dealer = (c) => known(c) ?? (customers.get(c).channel === 1 ? null : ["customerCode", "仅适用于经销商"]);
   const terminal = (c) => known(c) ?? (customers.get(c).channel !== 1 ? null : ["customerCode", "仅适用于终端客户"]);
@@ -617,10 +656,22 @@ export function validateDataset(raw) {
   keep("terminalContacts", (r) => terminal(r.customerCode));
   keep("terminalMilestones", (r) => terminal(r.customerCode));
 
+  const asOf = valid.settings[0]?.asOf;
+  // Defaults for rows from bases that do not record them: the customer's owner
+  // follows up; age counts from the last stage change.
+  valid.engagements = valid.engagements.map((e) => {
+    const c = customers.get(e.customerCode);
+    if (!c) return e;
+    const out = { ...e };
+    if (out.assignee === undefined) out.assignee = c.ownerCode;
+    if (out.age === undefined && out.stageSince && asOf) out.age = Math.max(0, daysBetween(out.stageSince, asOf));
+    return out;
+  });
   keep("engagements", (e) => {
     const k = known(e.customerCode);
     if (k) return k;
-    const p = reported(e.productCode);
+    if (e.type === undefined) return ["type", "无法确定跟进类型"];
+    const p = e.productCode === undefined ? null : reported(e.productCode);
     if (p) return ["productCode", p];
     return assignee(e.assignee) ? null : ["assignee", "负责人不存在"];
   });
@@ -639,8 +690,8 @@ export function validateDataset(raw) {
   keep("samples", (s) => {
     const k = known(s.customerCode);
     if (k) return k;
-    if (!staff.get(s.engineerCode)?.engineer) return ["engineerCode", "应用工程师不存在"];
-    const p = reported(s.productCode);
+    if (s.engineerCode !== undefined && !staff.has(s.engineerCode)) return ["engineerCode", "人员不存在"];
+    const p = s.productCode === undefined ? null : reported(s.productCode);
     return p ? ["productCode", p] : null;
   });
   const pairs = new Set();
@@ -684,7 +735,7 @@ export function validateDataset(raw) {
       flowHosts,
       ...Object.fromEntries(TABLE_NAMES.filter((t) => t !== "settings").map((t) => [t, valid[t]])),
       // null = the source does not supply shipments; [] = supplied but empty.
-      shipments: Array.isArray(raw.tables?.shipments) ? valid.shipments : null,
+      shipments: hasShipments ? valid.shipments : null,
     },
   };
 }

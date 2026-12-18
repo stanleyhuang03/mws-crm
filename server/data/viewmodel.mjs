@@ -132,7 +132,12 @@ const sorted = (rows, key) => [...rows].sort(byCode(key));
 
 export const sortedRegions = (ds) => sorted(ds.regions);
 /** Staff that own customers: indexed by r.p and meta.staff. */
-export const salesStaff = (ds) => sorted(ds.staff.filter((s) => s.role === 0 && !s.engineer));
+// Front-line reps, plus anyone else who owns a customer (in the pilot base a
+// manager may hold accounts directly): every customer row needs an owner index.
+export const salesStaff = (ds) => {
+  const owners = new Set(ds.customers.map((c) => c.ownerCode));
+  return sorted(ds.staff.filter((s) => !s.engineer && (s.role === 0 || owners.has(s.code))));
+};
 export const engineers = (ds) => sorted(ds.staff.filter((s) => s.engineer));
 /** Reported product families first (meta.products), then catalog-only products. */
 export const orderedProducts = (ds) => [
@@ -263,7 +268,7 @@ export function buildViewModel(ds) {
     const id = portfolioBase + i;
     return project(
       {
-        ...e, id, client: e.type === 1 ? e.prospectName : c.name, ...owned(c),
+        ...e, id, client: e.type === 1 ? (e.prospectName ?? c.name) : c.name, ...owned(c),
         product: productIx.get(e.productCode), baseId: customerIx.get(c.code),
         owner: label(e.assignee), history: [],
         dealerBet: e.type === 0 ? (bets.get(e.code) ?? null) : undefined,

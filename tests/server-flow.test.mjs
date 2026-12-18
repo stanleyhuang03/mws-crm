@@ -37,7 +37,7 @@ const STAFF = { staffCode: "S001", role: 0, person: 0, region: 0, name: "王五"
 const OTHER = { staffCode: "S002", role: 0, person: 1, region: 0, name: "赵六" };
 const CUSTOMERS = { C1: { customer: '恶意&name=x#"<客户>', channel: "经销商" }, C2: { customer: "乙", channel: "终端" } };
 
-async function setup() {
+async function setup(flowsConfig = FLOWS) {
   const config = loadConfig(ENV);
   const clock = { t: Date.UTC(2026, 11, 18, 2) };
   const now = () => clock.t;
@@ -69,7 +69,7 @@ async function setup() {
       yield* records.values();
     },
   };
-  const registry = loadFlowRegistry(FLOWS, { hosts: HOSTS });
+  const registry = loadFlowRegistry(flowsConfig, { hosts: HOSTS });
   const ledger = createLedger({ now });
   const flows = createFlows({ registry, ledger, data, feishu, hosts: HOSTS, log: (e) => logs.push(e), now });
   const sessions = createSessionStore({ ttlMs: config.sessionTtlMs, now });
@@ -297,4 +297,39 @@ test("GET /crm/flows: own entries only, never the ref", async (t) => {
   assert.equal((await ctx.req("/crm/flows")).status, 401);
   ctx.clock.t += 8 * 24 * 3600_000;
   assert.equal((await ctx.statusOf(ctx.login())).length, 0, "last 7 days only");
+});
+
+// The UI calls flows by their Chinese display names (openFlow("拜访记录")).
+const CN_FLOWS = {
+  flows: {
+    拜访记录: { ...FLOWS.flows.visit },
+    寄样申请: { ...FLOWS.flows.quote },
+    初次拜访登记: { ...FLOWS.flows.quote },
+    "flow_2-b": { ...FLOWS.flows.quote },
+  },
+};
+
+test("registry: Chinese flow names are accepted; unsafe names are rejected", () => {
+  const registry = loadFlowRegistry(CN_FLOWS, { hosts: HOSTS });
+  assert.deepEqual([...registry.keys()], ["拜访记录", "寄样申请", "初次拜访登记", "flow_2-b"]);
+  for (const name of ["拜访 记录", " 拜访记录", "拜访记录 ", "拜访/记录", "拜访\u0000记录", "拜访\n", "-拜访", "x".repeat(33), "促销费用申请?", "%E6%8B%9C"]) {
+    assert.throws(() => loadFlowRegistry({ flows: { [name]: FLOWS.flows.quote } }, { hosts: HOSTS }), /名称只能/, JSON.stringify(name));
+  }
+  assert.equal(loadFlowRegistry({ flows: { ["流".repeat(32)]: FLOWS.flows.quote } }, { hosts: HOSTS }).size, 1);
+});
+
+test("GET /crm/flow: a Chinese flow name round-trips URL-encoded with exact lookup", async (t) => {
+  const ctx = await setup(CN_FLOWS);
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  const { url, ref } = await ctx.open(cookie, "name=" + encodeURIComponent("拜访记录") + "&customer=C1");
+  assert.equal(url.host, "acme.feishu.cn");
+  assert.ok(ref);
+  const listed = await ctx.statusOf(cookie);
+  assert.deepEqual(listed.map((f) => f.flow), ["拜访记录"]);
+  for (const [name, status] of [["寄样记录", 404], ["拜访 记录", 400], ["拜访记录/x", 400], ["ＶＩＳＩＴ", 404]]) {
+    const res = await ctx.req("/crm/flow?name=" + encodeURIComponent(name) + "&customer=C1", { cookie });
+    assert.equal(res.status, status, name);
+  }
+  assert.ok(ctx.logs.every((l) => !/\u0000|\n/.test(JSON.stringify(l))));
 });

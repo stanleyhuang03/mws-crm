@@ -1,446 +1,229 @@
 {
+  "_说明": "试点多维表格的映射示例。表名、列名、选项取自试点底座的设计；appToken、tableId、viewId 是占位符，部署时替换。最小必需：staff、customers、products，以及 orders + orderLines（或 shipments）。其余表缺省即该功能为空。禁读列（成本/毛利/利润/红线）不得出现在映射中，加载即报错。完整说明见 docs/data-contract.md。",
   "appToken": "bascnEXAMPLEAPPTOKEN0001",
   "timezone": "Asia/Shanghai",
   "flowHosts": [
     "applink.feishu.cn"
   ],
+  "settings": {
+    "_说明": "底座没有设置表：数据日期取服务所在时区的今天（CRM_AS_OF 可固定日期用于演练）。策略开关默认关闭。",
+    "keyAccountWan": 50,
+    "features": {
+      "downstreamNames": false,
+      "keyContacts": false,
+      "walletShare": false,
+      "customerStrategy": false,
+      "betRanking": false
+    }
+  },
   "tables": {
-    "settings": {
-      "tableId": "tblEXAMPLESETTINGS",
+    "staff": {
+      "_说明": "员工管理 + 销售人员管理（按飞书人员匹配）。职务未列入 map 的人不是 CRM 用户（role 为空，不能登录），但仍可作为记录上的人员被识别。",
+      "tableId": "tblEXAMPLESTAFF",
       "fields": {
-        "asOf": "数据日期",
-        "keyAccountWan": "年度计划门槛（万元）",
-        "priorYear": "已有上年基期",
-        "features": {
-          "downstreamNames": "开放下游客户名称",
-          "keyContacts": "开放关键联系人",
-          "walletShare": "开放采购份额",
-          "customerStrategy": "开放客户策略",
-          "betRanking": "开放机会排序"
+        "code": "编码",
+        "name": "员工名称",
+        "openId": {
+          "column": "人员",
+          "from": "person"
         },
-        "signals": {
-          "minOrdersForInterval": "补货间隔最少订单数",
-          "lateRatio": "补货逾期倍数",
-          "declinePct": "下滑提醒百分比",
-          "declineWindows": "下滑连续期数",
-          "sampleStallDays": "试样停滞天数",
-          "rdReplyDays": "研发回复天数",
-          "dealerMinAnnualWan": "经销商最低年采购（万元）"
+        "role": {
+          "column": "人员.职务",
+          "map": {
+            "业务员": 0,
+            "业务经理": 1,
+            "大区经理": 1,
+            "流通南区经理": 1,
+            "流通项目-总监": 2,
+            "营销总监": 2,
+            "研发总监": 3
+          },
+          "else": null
+        },
+        "engineer": {
+          "column": "人员.职务",
+          "map": {
+            "研发助理": true
+          },
+          "else": false
+        }
+      },
+      "join": {
+        "_说明": "销售人员管理：区域、在职状态、季度目标。Q1目标…Q4目标的单位须按实际填写 unit。",
+        "tableId": "tblEXAMPLESALESREPS",
+        "on": {
+          "field": "openId",
+          "column": "人员 2",
+          "from": "person"
+        },
+        "fields": {
+          "regionCode": "所属区域",
+          "active": {
+            "column": "在职状态",
+            "map": {
+              "在职": true,
+              "离职": false
+            }
+          },
+          "monthlyTarget": {
+            "quarterColumns": [
+              "Q1目标",
+              "Q2目标",
+              "Q3目标",
+              "Q4目标"
+            ],
+            "unit": "元"
+          }
         }
       }
     },
-    "regions": {
-      "tableId": "tblEXAMPLEREGIONS",
-      "fields": {
-        "code": "区域编码",
-        "name": "区域名称"
-      }
-    },
-    "staff": {
-      "tableId": "tblEXAMPLESTAFF",
-      "viewId": "vewEXAMPLEACTIVE",
-      "fields": {
-        "code": "员工工号",
-        "name": "姓名",
-        "openId": {
-          "column": "飞书账号",
-          "from": "person"
-        },
-        "role": "CRM 岗位",
-        "regionCode": {
-          "column": "所属区域",
-          "from": "link"
-        },
-        "monthlyTarget": "月度目标（千元）",
-        "active": "在职",
-        "engineer": "应用工程师"
-      }
-    },
-    "products": {
-      "tableId": "tblEXAMPLEPRODUCTS",
-      "fields": {
-        "code": "产品族编码",
-        "name": "产品族名称",
-        "need": "应用方向",
-        "reported": "纳入经营分析"
-      }
-    },
-    "flows": {
-      "tableId": "tblEXAMPLEFLOWS",
-      "fields": {
-        "name": "流程名称",
-        "url": "链接",
-        "kind": "类型"
-      }
-    },
     "customers": {
+      "_说明": "客户基础资料表。客户类别未列入 map 也未列入 skip 的客户被排除并计数；skip 中的类别按约定不进入 CRM。区域取负责人的区域。",
       "tableId": "tblEXAMPLECUSTOMERS",
       "fields": {
         "code": "金蝶客户编码",
         "name": "客户名称",
-        "channel": "渠道",
-        "ownerCode": "负责业务员工号",
-        "regionCode": "区域编码",
-        "productCode": "主销产品族编码",
-        "priorYearNetWan": "上年净采购额（万元）",
-        "isNew": "新客户",
-        "engineerCode": {
-          "column": "应用工程师",
-          "from": "person"
+        "channel": {
+          "column": "客户类别",
+          "map": {
+            "甜味-经销商": 1,
+            "咸味-经销商": 1,
+            "甜味-工业": 2,
+            "咸味-工业": 2,
+            "咸味-餐饮": 3
+          },
+          "skip": [
+            "电商客户",
+            "公司直营",
+            "其他"
+          ]
         },
-        "sponsor": "管理层对接人",
-        "mainFamilyCode": "主产品族编码",
-        "monthTarget": "本月目标（千元）",
-        "quarterTarget": "本季目标（千元）",
-        "annualTarget": "年度目标（千元）"
+        "ownerCode": {
+          "column": "业务员姓名",
+          "from": "person"
+        }
       }
     },
-    "customerMetrics": {
-      "tableId": "tblEXAMPLEMETRICS",
+    "products": {
+      "_说明": "产品管理。只读编码和名称；成本价、红线价永不读取。",
+      "tableId": "tblEXAMPLEPRODUCTS",
       "fields": {
+        "code": "产品编码",
+        "name": "产品名称"
+      }
+    },
+    "orders": {
+      "_说明": "销售订单1（金蝶同步）。订单日期是文本，按 YYYY-MM-DD 或 YYYY/M/D 严格解析，无效日期的订单被排除并计数。毛利、成本合计永不读取。",
+      "tableId": "tblEXAMPLEORDERS",
+      "fields": {
+        "id": "订单内码",
+        "date": "订单日期",
         "customerCode": "金蝶客户编码",
-        "monthNow": "本月出库（千元）",
-        "quarterNow": "本季出库（千元）",
-        "monthPrior": "上年同月出库（千元）",
-        "quarterPrior": "上年同季出库（千元）",
-        "ageDays": "距上次订单天数",
-        "intervalDays": "常规补货间隔天数",
-        "lateDays": "超出补货天数",
-        "guidePrice": "指导价",
-        "price": "成交均价"
-      }
+        "status": "订单状态"
+      },
+      "excludeStatuses": [
+        "已取消",
+        "待审核"
+      ]
     },
-    "customerTasks": {
-      "tableId": "tblEXAMPLETASKS",
+    "orderLines": {
+      "_说明": "订单明细表1。按 订单内码 关联订单，按 客户 × 产品 × 订单月份 汇总为出库月汇总（千元）。",
+      "tableId": "tblEXAMPLEORDERLINES",
       "fields": {
-        "customerCode": {
-          "column": "客户",
-          "from": "link"
-        },
-        "reason": "原因",
-        "next": "下一步",
-        "due": "截止日期",
-        "done": "已完成",
-        "assignee": {
-          "column": "负责人",
-          "from": "person"
-        },
-        "priority": "优先",
-        "exec": "需执行",
-        "impact": "预计影响（千元）"
+        "orderId": "订单内码",
+        "productCode": "产品编码",
+        "amount": {
+          "column": "销售金额",
+          "unit": "元"
+        }
       }
     },
     "engagements": {
-      "tableId": "tblEXAMPLEENGAGEMENTS",
+      "_说明": "商机记录。跟进类型由客户渠道推导（经销商 → 经销商开发，终端 → 终端项目）。商机停滞、失单不记录所处阶段，按 skip 不进入跟进列表。",
+      "tableId": "tblEXAMPLEOPPORTUNITIES",
       "fields": {
-        "code": "跟进编号",
-        "type": "跟进类型",
+        "code": {
+          "recordId": true
+        },
         "customerCode": {
-          "column": "客户",
+          "column": "关联客户",
           "from": "link"
         },
-        "prospectName": "潜在客户名称",
-        "productCode": "产品族编码",
-        "stage": "阶段",
-        "age": "停留天数",
-        "impact": "预计影响（千元）",
-        "base": "基线用量",
-        "usage": "近期用量",
-        "cause": "原因",
-        "launch": "上市天数",
-        "stores": "门店数",
-        "app": "应用",
-        "due": "截止日期",
-        "assignee": {
-          "column": "负责人",
-          "from": "person"
+        "stage": {
+          "column": "阶段",
+          "map": {
+            "需求确认": 0,
+            "报价": 3,
+            "试单": 4,
+            "成交": 5
+          },
+          "skip": [
+            "商机停滞",
+            "失单"
+          ]
         },
-        "done": "已完成",
-        "norm": "常规库存",
-        "sold": "动销",
-        "stock": "库存",
-        "transit": "在途",
-        "gap": "补货偏差天数",
-        "interval": "补货间隔天数",
-        "elapsed": "距上次补货天数",
-        "days": "进行天数",
-        "incrementWan": "预计增量（万元）",
-        "supportDays": "支持天数",
-        "production": "首次量产日期",
-        "amount": "首单数量",
-        "shortName": "简称",
-        "coverageArea": "拟覆盖区域",
-        "growth": "增长类型",
-        "source": "来源",
-        "proposer": "提出方",
-        "proactive": "我方主动提出",
-        "adopted": "客户已采纳",
-        "failure": "上次未成原因",
-        "followUpFlow": "下一步流程"
+        "stageSince": "阶段变更日期",
+        "due": "下一步日期",
+        "assignee": {
+          "column": "销售负责人",
+          "from": "person"
+        }
       }
     },
     "samples": {
+      "_说明": "样品管理。寄样月份分组由申请日期推导，早于近 5 个月的样品不进入寄样分析。样品成本永不读取。",
       "tableId": "tblEXAMPLESAMPLES",
       "fields": {
-        "code": "试样编号",
+        "code": "样品编号",
         "customerCode": {
-          "column": "客户",
+          "column": "关联客户",
+          "from": "link"
+        },
+        "productCode": {
+          "column": "关联产品",
           "from": "link"
         },
         "engineerCode": {
-          "column": "应用工程师",
+          "column": "申请人",
           "from": "person"
         },
-        "productCode": "产品族编码",
-        "date": "寄样日期",
-        "group": "进度",
-        "won": "已转化",
-        "days": "等待天数",
-        "hours": "投入工时",
-        "impact": "预计影响（千元）",
-        "reason": "原因",
-        "next": "下一步",
-        "due": "截止日期",
-        "done": "已完成",
-        "sampleNumber": "样品编号",
-        "focusCategory": "跟进类别",
-        "firstOrderDate": "首单日期",
-        "repeatOrderDate": "复购日期",
-        "firstShipment": "首单出库（千元）",
-        "repeatShipment": "复购出库（千元）"
-      }
-    },
-    "catalogLinks": {
-      "tableId": "tblEXAMPLECATALOG",
-      "fields": {
-        "code": "关联编号",
-        "customerCode": {
-          "column": "客户",
-          "from": "link"
+        "date": "申请日期",
+        "won": "是否转化为订单",
+        "done": {
+          "column": "样品状态",
+          "map": {
+            "已反馈": true,
+            "已关闭": true
+          },
+          "else": false
         },
-        "subject": "下游主体",
-        "finishedProduct": "成品或应用",
-        "productCode": "我方产品族编码",
-        "status": "状态",
-        "basis": "依据",
-        "question": "待确认问题",
-        "next": "下一步",
-        "source": "证据来源",
-        "branch": "采购路径待定"
+        "reason": {
+          "column": "客户反馈",
+          "map": {
+            "通过": "客户反馈：通过",
+            "需调整": "客户反馈：需调整",
+            "未通过": "客户反馈：未通过",
+            "未反馈": ""
+          }
+        }
       }
     },
-    "families": {
-      "tableId": "tblEXAMPLEFAMILIES",
-      "fields": {
-        "code": "产品族编码",
-        "name": "产品族名称"
-      }
-    },
-    "customerFamilies": {
-      "tableId": "tblEXAMPLECUSTFAMILY",
+    "customerTasks": {
+      "_说明": "拜访跟进记录：每个客户取提交时间最新的一条，作为该客户的下一步。",
+      "tableId": "tblEXAMPLEVISITS",
+      "latestBy": "提交时间",
       "fields": {
         "customerCode": {
-          "column": "客户",
+          "column": "关联客户名称",
           "from": "link"
         },
-        "familyCode": {
-          "column": "产品族",
-          "from": "link"
-        },
-        "isNewFamily": "新产品族",
-        "firstPurchase": "首次采购",
-        "referringTeam": "推荐团队",
-        "monthNow": "本月出库（千元）",
-        "monthPrior": "上年同月出库（千元）",
-        "quarterNow": "本季出库（千元）",
-        "quarterPrior": "上年同季出库（千元）",
-        "mState": "本月状态",
-        "mKind": "本月增长类型",
-        "mEvidence": "本月依据",
-        "mAction": "本月下一步",
-        "mApp": "本月应用",
-        "mOwner": "本月对接人",
-        "qState": "本季状态",
-        "qKind": "本季增长类型",
-        "qEvidence": "本季依据",
-        "qAction": "本季下一步",
-        "qApp": "本季应用",
-        "qOwner": "本季对接人"
-      }
-    },
-    "downstream": {
-      "tableId": "tblEXAMPLEDOWNSTREAM",
-      "fields": {
-        "code": "编号",
-        "customerCode": {
-          "column": "经销商",
-          "from": "link"
-        },
-        "factory": "下游终端",
-        "app": "应用",
-        "product": "供货产品",
-        "usage": "用量或验证状态",
-        "status": "阶段",
-        "action": "下一步"
-      }
-    },
-    "dealerPlans": {
-      "tableId": "tblEXAMPLEDEALERPLAN",
-      "fields": {
-        "customerCode": {
-          "column": "经销商",
-          "from": "link"
-        },
-        "area": "覆盖区域",
-        "market": "细分市场",
-        "focus": "拓展重点",
-        "policy": "支持政策",
-        "reviewPartner": "复盘对接人",
-        "priorQuarterTotal": "上年同季订单（千元）",
-        "quarterlyOrders": "本年各季订单（千元）",
-        "activeOutlets": "活跃网点",
-        "launchOutlets": "新品铺货网点",
-        "shopGoal": "网点目标",
-        "launchGoal": "铺货目标",
-        "activeItems": "在售品项",
-        "restoredItems": "恢复品项",
-        "itemGoal": "品项目标",
-        "restoreGoal": "恢复目标",
-        "launchProduct": "导入产品",
-        "firstBuyers": "首购网点",
-        "repeatBuyers": "复购网点",
-        "thirdBuyers": "三次采购网点",
-        "promotionBudget": "促销预算（千元）",
-        "promotionSpend": "促销已用（千元）",
-        "visitFactory": "联访对象",
-        "visitAction": "联访目的",
-        "visitDue": "联访日期",
-        "coverageDue": "覆盖核查日期",
-        "reviewDue": "季度复盘日期"
-      }
-    },
-    "dealerGrowth": {
-      "tableId": "tblEXAMPLEDEALERGROWTH",
-      "fields": {
-        "code": "编号",
-        "customerCode": {
-          "column": "经销商",
-          "from": "link"
-        },
-        "source": "增长来源",
-        "planned": "计划增量（千元）",
-        "credited": "已实现增量（千元）",
-        "action": "下一步",
-        "due": "截止"
-      }
-    },
-    "terminalPlans": {
-      "tableId": "tblEXAMPLETERMPLAN",
-      "fields": {
-        "customerCode": {
-          "column": "客户",
-          "from": "link"
-        },
-        "direction": "客户方向",
-        "focus": "季度重点",
-        "proposal": "联合项目提案",
-        "hypothesis": "潜在应用",
-        "risk": "风险问题",
-        "categoryPurchasesWan": "同类采购总额（万元）"
-      }
-    },
-    "terminalContacts": {
-      "tableId": "tblEXAMPLECONTACTS",
-      "fields": {
-        "code": "编号",
-        "customerCode": {
-          "column": "客户",
-          "from": "link"
-        },
-        "role": "客户角色",
-        "topic": "关注点",
-        "liaison": "我方对接人",
-        "status": "状态"
-      }
-    },
-    "terminalMilestones": {
-      "tableId": "tblEXAMPLEMILESTONES",
-      "fields": {
-        "code": "编号",
-        "customerCode": {
-          "column": "客户",
-          "from": "link"
-        },
-        "action": "行动",
-        "owner": "负责人",
-        "status": "进度",
-        "due": "截止"
-      }
-    },
-    "dealerBets": {
-      "tableId": "tblEXAMPLEDEALERBETS",
-      "fields": {
-        "engagementCode": {
-          "column": "跟进",
-          "from": "link"
-        },
-        "name": "机会",
-        "proof": "验证证据",
-        "gain": "预计年增量（万元）",
-        "days": "支持人天",
-        "next": "下一步",
-        "due": "截止"
-      }
-    },
-    "caseTasks": {
-      "tableId": "tblEXAMPLECASETASKS",
-      "fields": {
-        "code": "任务编号",
-        "engagementCode": {
-          "column": "跟进",
-          "from": "link"
-        },
-        "primary": "主任务",
-        "due": "截止日期",
-        "bucket": "分组",
-        "title": "当前步骤",
-        "assignee": "处理人",
-        "flow": "流程",
-        "next": "下一步"
-      }
-    },
-    "trendSeries": {
-      "tableId": "tblEXAMPLETRENDSERIES",
-      "fields": {
-        "code": "序列编号",
-        "customerCodes": "客户编码列表"
-      }
-    },
-    "trendPoints": {
-      "tableId": "tblEXAMPLETRENDPOINTS",
-      "fields": {
-        "seriesCode": {
-          "column": "序列",
-          "from": "link"
-        },
-        "period": "期间",
-        "offset": "第几天",
-        "now": "本期（千元）",
-        "old": "上年同期（千元）"
-      }
-    },
-    "shipments": {
-      "tableId": "tblEXAMPLESHIPMENTS",
-      "viewId": "vewEXAMPLE36MONTHS",
-      "fields": {
-        "customerCode": "金蝶客户编码",
-        "productCode": "产品族编码",
-        "month": "月份",
-        "amount": "净出库（千元）",
-        "orders": "出库单数",
-        "lastOrderDate": "月内最后出库日"
+        "next": "下一步动作",
+        "due": "下次跟进日期",
+        "assignee": {
+          "column": "拜访人",
+          "from": "person"
+        }
       }
     }
-  },
-  "_说明": "示例映射，令牌与表号均为占位。shipments 必须指向同步任务生成的「客户×产品族×月」汇总表（约 15 万行/36 个月），不要指向出库单明细。"
+  }
 }
