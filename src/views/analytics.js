@@ -270,7 +270,7 @@ function accountCross(r) {
         o.owner,
       ]),
     ) +
-      '<p class="mut">12 月至今 · 已购 ' +
+      '<p class="mut">' + month + ' 月至今 · 已购 ' +
       mixOf(r).filter(Boolean).length +
       " 个产品族。未核实的用途不计入商机。</p>",
     cmd(() => goMatrix(r.id, mainFamily(r)), "查看采购矩阵", "link"),
@@ -299,7 +299,7 @@ function channelAnalytics() {
   if (!S.dimension)
     return planShell(
       d ? "经销商存量分析" : "终端客户存量分析",
-      "12 月 1 日至 15 日 · 订单构成与应用机会",
+      monthRange + " · 订单构成与应用机会",
       crossGrid(rs) +
         panel(
           "产品族渗透",
@@ -343,7 +343,7 @@ function channelAnalytics() {
     rows = items.filter((o) => !S.slice || key(o) === S.slice);
   return planShell(
     d ? "经销商存量分析" : "终端客户存量分析",
-    "12 月 1 日至 15 日 · 已供货客户",
+    monthRange + " · 已供货客户",
     panel(
       "订单结构",
       gridTable(

@@ -88,7 +88,7 @@ function monthlyGoal() {
     plan = goal[S.person];
   if (!plan) return "";
   const progress = amount / plan,
-    elapsed = 15 / 31;
+    elapsed = periods[0].elapsed / periods[0].days;
   return `<section class="monthGoal">
  <div class="spread"><h2>个人月目标</h2><small>全部渠道</small></div>
  <div class="completion">${num(progress * 100)}<span>%</span></div>
@@ -175,7 +175,7 @@ function frontPage() {
   const risks = records
     .filter((x) => x.type % 2 === 0 && actionable(x))
     .sort((x, y) => y.impact - x.impact);
-  const title = `<header class="todayHead"><div><small>${frontLabel[S.track - 1]} <span>/</span> 12 月 15 日　星期二</small><h1>工作重点</h1></div>${cmd(
+  const title = `<header class="todayHead"><div><small>${frontLabel[S.track - 1]} <span>/</span> ${shortDate}　${weekday}</small><h1>工作重点</h1></div>${cmd(
     () => {
       openPage("plans");
       root.querySelector(".customerFind")?.focus();

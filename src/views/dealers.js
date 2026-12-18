@@ -62,7 +62,7 @@ function dealerScopePlans() {
 }
 function dealerPlans() {
   const plans = dealerScopePlans().filter((x) => qualified(x.r)),
-    elapsed = 76 / 92;
+    elapsed = periods[1].elapsed / periods[1].days;
   const jump = (id, text) =>
     cmd(
       () => {
@@ -78,7 +78,7 @@ function dealerPlans() {
   const progress = (a, b) =>
     `<strong>${pct(a, b)}</strong>${meter(a / b, elapsed, a / b < elapsed ? "var(--gold)" : "var(--green)")}`;
   const p = plans.find((x) => x.r.id === S.plan);
-  const footer = "截至 12 月 15 日";
+  const footer = "截至 " + shortDate;
   if (!p) return customerList();
   const {
     tier,
@@ -110,7 +110,7 @@ function dealerPlans() {
     fresh = prods[(r.product + 1) % prods.length];
   const summary = facts([
     ["年度累计订单", wan(ytd), "全年目标 " + wan(target * 4)],
-    ["季度目标", wan(target), "上年第四季度 " + wan(base)],
+    ["季度目标", wan(target), "上年" + quarterLabel + " " + wan(base)],
     [
       "季度累计订单",
       wan(actual),
@@ -133,7 +133,7 @@ function dealerPlans() {
   const subdiv = panel(
     "渠道覆盖与品项",
     gridTable(
-      ["第四季度", "实际", "目标", "达成率"],
+      [quarterLabel, "实际", "目标", "达成率"],
       [
         ["有效网点", shops, shopGoal, pct(shops, shopGoal)],
         ["在售品项", items, itemGoal, pct(items, itemGoal)],
@@ -166,7 +166,7 @@ function dealerPlans() {
     credited = [allocation[2], allocation[1], allocation[3], allocation[0]];
   const inc = actual - prior;
   const growth = panel(
-    "第四季度增长拆解",
+    quarterLabel + "增长拆解",
     gridTable(
       ["来源", "计划增量", "同期净增", "下一步", "负责人", "截止日"],
       lines.map((l, k) => [
@@ -184,7 +184,7 @@ function dealerPlans() {
       ]),
     ) +
       `<p class="mut">目标比上年整季${target >= base ? "增加" : "减少"} ${wan(Math.abs(target - base))}，截至目前同比${inc < 0 ? "减少" : "增加"} ${wan(Math.abs(inc))}。订单按首个匹配的来源归类，不重复计算。</p>`,
-    demoFlow("拜访记录"),
+    openFlow("拜访记录"),
   );
   const box = (x) => (x == null ? "未采集" : x + " 箱");
   const health = panel(
@@ -229,7 +229,7 @@ function dealerPlans() {
         ),
       ),
     ) + '<p class="mut">终端用量不计入经销商订单。</p>',
-    demoFlow("拜访记录"),
+    openFlow("拜访记录"),
   );
   const visit =
     targetApps.find((x) => /验证|试|导入|待/.test(x.status)) || targetApps[0];
@@ -314,7 +314,7 @@ function dealerPlans() {
         ],
       ],
     ) + '<p class="mut">每家复购网点费用按本季活动支出除以复购网点数计算。</p>',
-    demoFlow("促销费用申请"),
+    openFlow("促销费用申请"),
   );
   return planShell(
     esc(r.client) + " · 年度计划",

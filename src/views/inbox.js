@@ -129,7 +129,7 @@ function inboxPage() {
           '<p class="ins">' +
           n +
           '</p><div class="overviewActions">' +
-          demoFlow(f) +
+          openFlow(f) +
           (a
             ? cmd(
                 () => openPage("plans", r.ch === 1 ? 1 : 2, a.id),
@@ -222,7 +222,7 @@ function urgency(r) {
     return `逾期 ${Math.round((Date.parse(day) - Date.parse(r.due)) / 86400000)} 天`;
   if (r.due === day) return "今天";
   return (
-    (r.due.startsWith("2026") ? r.due.slice(5).replace("-", "/") : r.due) +
+    (r.due.startsWith(String(year)) ? r.due.slice(5).replace("-", "/") : r.due) +
     " 跟进"
   );
 }
@@ -401,7 +401,7 @@ function quickRows(all) {
               : "";
             return cmd(
               () => detail(r),
-              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.client.replace(/^(汕头|广州|深圳|佛山|东莞|杭州|宁波|南京|苏州|厦门)/, "").slice(0, 2) || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? "新商" : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.n || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.b === 1 ? "等待他人" : tasks.get(r.id)?.b === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
+              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.client.replace(cityPrefix, "").slice(0, 2) || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? "新商" : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.n || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.b === 1 ? "等待他人" : tasks.get(r.id)?.b === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
               "deskRow rec " + (stages ? "development" : "existing"),
             );
           })
