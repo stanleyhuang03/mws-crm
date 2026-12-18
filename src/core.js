@@ -1,16 +1,13 @@
 "use strict";
 const root = document.getElementById("mws");
-let roles, owners, areas, prods, chs, rdnames, day, goal, periods,
-  city, trades, dates, totals, prior, shares, flow, cityPrefix;
+let roles, owners, areas, prods, chs, day, goal, periods;
 let year, month, dateNumber, shortDate, weekday, quarterLabel, monthRange,
   sampleMonths, samplePeriod;
 
 function useMeta(meta) {
-  const demo = meta?.demo;
   const required = [
     meta?.roles, meta?.staff, meta?.regions, meta?.products, meta?.channels,
-    meta?.engineers, meta?.monthlyTargets, meta?.periods, demo?.cities,
-    demo?.trades, demo?.dates, demo?.totals, demo?.prior, demo?.shares, demo?.flow,
+    meta?.engineers, meta?.monthlyTargets, meta?.periods,
   ];
   if (
     required.some((a) => !Array.isArray(a) || !a.length) ||
@@ -22,11 +19,7 @@ function useMeta(meta) {
   ) throw Error("主数据缺失");
 
   ({ roles, staff: owners, regions: areas, products: prods, channels: chs,
-    engineers: rdnames, asOf: day, monthlyTargets: goal, periods } = meta);
-  ({ cities: city, trades, dates, totals, prior, shares, flow } = demo);
-  const prefixes = city.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  cityPrefix = new RegExp("^(?:" + prefixes.join("|") + ")");
-
+    asOf: day, monthlyTargets: goal, periods } = meta);
   [year, month, dateNumber] = day.split("-").map(Number);
   shortDate = `${month} 月 ${dateNumber} 日`;
   weekday = "星期" + "日一二三四五六"[new Date(day).getUTCDay()];
@@ -57,7 +50,7 @@ const S = {
 const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
   range = (n) => Array.from({ length: n }, (_, i) => i),
   esc = (s) =>
-    String(s)
+    String(s ?? "暂无")
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;")
@@ -69,13 +62,7 @@ const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
     !b
       ? "同期无订单"
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
-  money = (x) => num(x / 10),
-  idx = (a, i) => a[i % a.length];
-function part(t, i, weights) {
-  let w = sum(weights, (x) => x),
-    k = sum(weights.slice(0, i), (x) => x);
-  return Math.round((t * (k + weights[i])) / w) - Math.round((t * k) / w);
-}
+  money = (x) => num(x / 10);
 const isRD = () => S.role === 3,
   cur = (r) => r.now[S.q],
   pre = (r) => r.old[S.q],

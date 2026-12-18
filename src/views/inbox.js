@@ -1,92 +1,37 @@
+function hasInboxData() {
+  return portfolio.some((r) => r.p === S.person && Array.isArray(r.tasks));
+}
 function inboxItems() {
-  let m = new Map();
-  for (let r of portfolio.filter((x) => x.p === S.person && !x.done)) {
-    let a = sales.find((x) => x.id === r.baseId && x.client === r.client),
-      put = (b, t, o, f, n) => m.set(r.id, { r, a, b, t, o, f, n });
-    if (r.type % 2 === 0 && actionable(r))
-      put(2, block(r), "未派单", "拜访记录", advice(r));
-    if (r.type % 2 && r.stage < 6)
-      put(
-        0,
-        block(r),
-        owners[S.person],
-        r.type === 3
-          ? [
-              "拜访记录",
-              "寄样申请",
-              "试样反馈",
-              "报价申请",
-              "试产反馈",
-              "首单跟进",
-            ][r.stage]
-          : "拜访记录",
-        advice(r),
-      );
-    if (r.type === 0 && r.stock == null)
-      put(0, "定期拜访", owners[S.person], "拜访记录", "核实库存与在途量");
-    if (r.type === 0 && a?.id % 8 === 1)
-      m.set("promo" + r.id, {
-        r: { ...r, id: "P" + r.id },
-        a,
-        b: 0,
-        t: "退回补充",
-        o: owners[S.person],
-        f: "促销活动费用申请",
-        n: "财务退回，需补充门店清单及费用明细",
-      });
-    if (r.type === 2 && a && qualified(a)) {
-      const i = (a.id % 8) - 4;
-      m.set("plan" + r.id, {
-        r: { ...r, id: "K" + r.id, due: "2026-12-" + [15, 17, 18, 22][i] },
-        a,
-        b: i === 2 ? 1 : 0,
-        t: "经营计划节点",
-        o: i === 2 ? "研发协调人" : owners[S.person],
-        f: "飞书任务",
-        n: [
-          "核实用量下降，确认复产日期",
-          "确认下一批用量和交期",
-          "协调门店试菜",
-          "确认复购日期和数量",
-        ][i],
-      });
+  const items = [];
+  for (const r of portfolio) {
+    if (r.p !== S.person || r.done) continue;
+    const account = sales.find((x) => x.id === r.baseId && x.client === r.client);
+    for (const task of r.tasks ?? []) {
+      const { id, due, bucket, title, assignee, flow, next } = task;
+      if (id == null || !due || bucket == null || !title || !assignee || !flow || !next)
+        continue;
+      items.push({ ...task, r, account });
     }
-    if (r.type === 1 && r.stage === 3)
-      put(
-        0,
-        "首批铺货确认",
-        owners[S.person],
-        "飞书任务",
-        "确认实际铺货网点和数量",
-      );
-    if (r.type === 3 && r.stage === 3)
-      put(1, "报价复核", "项目负责人", "报价申请", "复核后回复客户");
-    if (r.type === 3 && r.stage === 4)
-      put(
-        1,
-        "等待试产或试菜结果",
-        "研发协调人",
-        "试样反馈",
-        "验证后确认首单安排",
-      );
   }
-  return [...m.values()].sort((x, y) => x.r.due.localeCompare(y.r.due));
+  return items.sort((x, y) => x.due.localeCompare(y.due));
 }
 function inboxCount() {
-  return inboxItems().filter((x) => !x.b).length;
+  if (!hasInboxData()) return "暂无";
+  return inboxItems().filter((x) => x.bucket === 0).length;
 }
 function inboxPage() {
+  if (!hasInboxData()) return planShell("我的待办", "全部渠道", panel("待办事项", "暂无"));
   const all = inboxItems().filter(
       (x) =>
         !S.todayOnly ||
-        (x.b === 0 &&
-          x.r.due <= day &&
+        (x.bucket === 0 &&
+          x.due <= day &&
           (S.track === 1 ? x.r.ch === 1 : x.r.ch !== 1)),
     ),
     labels = ["待我处理", "等待他人", "需要关注"],
     b = S.bucket || 0,
-    rows = all.filter((x) => x.b === b),
-    item = rows.find((x) => x.r.id === S.ticket),
+    rows = all.filter((x) => x.bucket === b),
+    item = rows.find((x) => x.id === S.ticket),
     show = (i) => {
       S.ticket = i;
       draw(true);
@@ -108,32 +53,32 @@ function inboxPage() {
                 S.bucket = i;
                 show(null);
               },
-              l + " " + all.filter((x) => x.b === i).length,
+              l + " " + all.filter((x) => x.bucket === i).length,
               b === i ? "sel" : "",
             ),
           )
           .join("") +
         "</div>";
   if (item) {
-    let { r, a, t, o, f, n } = item;
+    const { r, id, due, account, title, assignee, flow, next } = item;
     return planShell(
-      t,
+      esc(title),
       esc(r.client) + " · " + prods[r.product],
       panel(
         labels[b],
         facts([
-          ["当前责任人", o, f],
-          ["当前节点", t, "XS-" + r.id],
-          ["关联渠道", chs[r.ch], b === 2 ? "未派单" : r.due],
+          ["当前责任人", esc(assignee), esc(flow)],
+          ["当前节点", esc(title), "XS-" + esc(id)],
+          ["关联渠道", chs[r.ch], b === 2 ? "未派单" : esc(due)],
         ]) +
           '<p class="ins">' +
-          n +
+          esc(next) +
           '</p><div class="overviewActions">' +
-          openFlow(f) +
-          (a
+          openFlow(flow) +
+          (account
             ? cmd(
-                () => openPage("plans", r.ch === 1 ? 1 : 2, a.id),
-                qualified(a) ? "查看年度计划" : "查看客户",
+                () => openPage("plans", r.ch === 1 ? 1 : 2, account.id),
+                qualified(account) ? "查看年度计划" : "查看客户",
                 "link",
               )
             : "") +
@@ -150,22 +95,22 @@ function inboxPage() {
         labels[b],
         gridTable(
           ["事项", "客户", "当前责任人", "期限", "下一步"],
-          rows.map(({ r, t, o, n }) => [
-            cmd(() => show(r.id), t, "link"),
+          rows.map(({ r, id, due, title, assignee, next }) => [
+            cmd(() => show(id), esc(title), "link"),
             esc(r.client) +
               " · " +
               esc(r.type === 3 ? r.app : prods[r.product]),
-            o,
+            esc(assignee),
             b === 2
               ? "未派单"
               : b === 1
-                ? "预计 " + r.due
-                : r.due < day
+                ? "预计 " + esc(due)
+                : due < day
                   ? '<span class="neg">逾期 ' +
-                    (Date.parse(day) - Date.parse(r.due)) / 86400000 +
+                    (Date.parse(day) - Date.parse(due)) / 86400000 +
                     " 天</span>"
-                  : r.due,
-            n,
+                  : esc(due),
+            esc(next),
           ]),
         ),
       ),
@@ -340,7 +285,7 @@ function quickRows(all) {
             ][S.queue],
         ),
     cut = S.search.trim().toLowerCase();
-  const tasks = new Map(inboxItems().map((x) => [x.r.id, x]));
+  const tasks = new Map(inboxItems().map((x) => [x.id, x]));
   const list = arr.filter((r) =>
     [r.client, r.app, prods[r.product], r.note || "", block(r), chs[r.ch]]
       .join(" ")
@@ -366,7 +311,7 @@ function quickRows(all) {
       ? list
           .map((r) => {
             let urgent =
-              !tasks.get(r.id)?.b &&
+              !tasks.get(r.id)?.bucket &&
               !r.done &&
               (actionable(r) || r.note) &&
               r.due <= day;
@@ -401,7 +346,7 @@ function quickRows(all) {
               : "";
             return cmd(
               () => detail(r),
-              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.client.replace(cityPrefix, "").slice(0, 2) || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? "新商" : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.n || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.b === 1 ? "等待他人" : tasks.get(r.id)?.b === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
+              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.shortName || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? "新商" : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.next || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.bucket === 1 ? "等待他人" : tasks.get(r.id)?.bucket === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
               "deskRow rec " + (stages ? "development" : "existing"),
             );
           })
