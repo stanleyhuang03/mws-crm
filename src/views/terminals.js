@@ -62,14 +62,14 @@ function funnelPage() {
       esc(x.app),
       esc(x.client) + " · " + prods[x.product] + " · " + chs[x.ch],
       summary +
-        (x.incrementWan
+        (feature("betRanking") && x.incrementWan && Number.isFinite(x.supportDays)
           ? '<div class="ins">预计年新增订单 ' +
             fmtWan(x.incrementWan) +
             " · 需要支持 " +
             x.supportDays +
             " 人日。</div>"
           : "") +
-        panel("下一步", "<p>" + esc(x.next) + "</p>", x.followUpFlow ? openFlow(x.followUpFlow) : "") +
+        panel("下一步", "<p>" + esc(x.next) + "</p>", x.followUpFlow ? openFlow(x.followUpFlow, { customer: x.baseId }) : "") +
         intro +
         prior +
         panel(
@@ -239,7 +239,9 @@ function funnelPage() {
 }
 
 function keyPlans() {
-  const all = opportunities(),
+  const strategyEnabled = feature("customerStrategy"),
+    wallet = feature("walletShare"),
+    all = opportunities(),
     u = mine(),
     elapsed = periods[1].elapsed / periods[1].days;
   const plans = scope()
@@ -252,7 +254,7 @@ function keyPlans() {
       const active = projects.filter((x) => x.stage < 5),
         amount = sum(active, (x) => x.amount);
       const { focus, categoryPurchasesWan: budget } = r.terminalPlan,
-        ratio = budget ? pct(orders, budget) : "待核实";
+        ratio = wallet && budget ? pct(orders, budget) : "待核实";
       return {
         r,
         orders,
@@ -296,33 +298,29 @@ function keyPlans() {
     { direction, proposal, contacts, milestones, hypothesis, risk } = r.terminalPlan;
   const gap = orders - target,
     lag = orders - target * elapsed;
+  const showShare = wallet && budget !== undefined;
   const headers = facts([
     ["年度目标", fmtWan(r.annualTarget / 10), "本季目标 " + fmtWan(target)],
     [
       "季度订单额",
       fmtWan(orders),
-      r.old[1]
-        ? "同比 " + sign((r.now[1] / r.old[1] - 1) * 100) + "%"
-        : "同期无订单",
+      baseline(r.old?.[1] ? "同比 " + yearRate(r.now[1], r.old[1]) : "同期无订单"),
     ],
     [
       "季度达成率",
       pct(orders, target),
       (gap >= 0 ? "超出目标 " : "距离目标 ") + fmtWan(Math.abs(gap)),
     ],
-    [
+    ...(showShare ? [[
       "采购份额",
       ratio,
       budget ? "同期同类采购 " + fmtWan(budget) : "客户未确认采购总额",
-    ],
+    ]] : []),
   ]);
-  const strategy = panel(
+  const strategy = !strategyEnabled || (!direction && !focus) ? "" : panel(
     "客户战略与经营目标",
-    "<p>" +
-      esc(direction) +
-      '。</p><h3 class="rule">本季重点 · ' +
-      esc(focus) +
-      "</h3>" +
+    (direction ? `<p>${esc(direction)}。</p>` : "") +
+      (focus ? `<h3 class="rule">本季重点 · ${esc(focus)}</h3>` : "") +
       meter(orders / target, elapsed) +
       '<p class="mut">按时间进度应达 ' +
       fmtWan(target * elapsed) +
@@ -331,7 +329,7 @@ function keyPlans() {
       fmtWan(Math.abs(lag)) +
       "。</p>",
   );
-  const share = panel(
+  const share = !showShare ? "" : panel(
     "采购份额与增长空间",
     budget
       ? "<p>本季同口径采购 " +
@@ -364,7 +362,7 @@ function keyPlans() {
       "已供货",
       esc(advice(base)),
     ]);
-  if (hypothesis) map.push([
+  if (strategyEnabled && hypothesis) map.push([
     esc(hypothesis),
     "待核实",
     "需求假设",
@@ -390,7 +388,7 @@ function keyPlans() {
             esc(base.app),
             base.usage + " 千克",
             base.base + " 千克",
-            delta(base.usage, base.base),
+            changeRate(base.usage, base.base),
           ],
         ],
       ) +
@@ -404,9 +402,7 @@ function keyPlans() {
   const supply = panel(
     "存量供货与风险",
     use +
-      '<p class="mut">季度风险核查 · ' +
-      esc(risk) +
-      "？</p>",
+      (strategyEnabled && risk ? '<p class="mut">季度风险核查 · ' + esc(risk) + "？</p>" : ""),
     exposure ? pill("用量下降", true) : pill("常规复核"),
   );
   const projectsRows = projects.map((d) => [
@@ -420,35 +416,34 @@ function keyPlans() {
   ]);
   const innovation = panel(
     "联合创新与商机组合",
-    '<p class="ins">主动提案 · ' +
+    (strategyEnabled && proposal ? '<p class="ins">主动提案 · ' +
       techOwner +
       "拟与客户共同" +
       esc(proposal) +
-      "。待客户确认，暂不计入在途金额。</p>" +
+      "。待客户确认，暂不计入在途金额。</p>" : "") +
       gridTable(
         ["项目", "机会来源", "发起人", "阶段", "预计年采购额", "跟进日期"],
         projectsRows,
       ),
-    openFlow("商机跟进"),
+    openFlow("商机跟进", { customer: r.id }),
   );
-  const relations = panel(
+  const relations = !feature("keyContacts") || !contacts?.length ? "" : panel(
     "关键人关系",
     gridTable(
       ["客户角色", "关注事项", "我方对接", "状态"],
-      (contacts ?? []).map((c) => [c.role, c.topic, c.liaison, c.status].map(esc)),
+      contacts.map((c) => [c.role, c.topic, c.liaison, c.status].map(esc)),
     ),
-    contacts?.length
-      ? `<small>已对接 ${contacts.filter((c) => c.status === "已对接").length} / ${contacts.length} 个角色</small>`
-      : "",
+    `<small>已对接 ${contacts.filter((c) => c.status === "已对接").length} / ${contacts.length} 个角色</small>`,
   );
-  const actionsPanel = panel(
+  const actionsPanel = !strategyEnabled || !milestones?.length ? "" : panel(
     "年度行动与里程碑",
     gridTable(
       ["行动", "责任人", "到期日", "状态"],
-      (milestones ?? []).map((m) => [m.action, m.owner, m.due, m.status].map(esc)),
+      milestones.map((m) => [m.action, m.owner, m.due, m.status].map(esc)),
     ),
-    openFlow("拜访记录"),
+    openFlow("拜访记录", { customer: r.id }),
   );
+  const goalsTitle = [strategy && "经营目标", share && "采购份额"].filter(Boolean).join("与");
   return planShell(
     esc(r.client) + " · 年度计划",
     chs[r.ch] +
@@ -462,9 +457,9 @@ function keyPlans() {
       period,
     headers +
       opportunitiesPanel +
-      roll("经营目标与采购份额", strategy + share) +
-      roll("风险与关键人", supply + relations) +
-      roll("联合创新与年度行动", innovation + actionsPanel + accountCross(r)),
+      (goalsTitle ? roll(goalsTitle, strategy + share) : "") +
+      roll(relations ? "风险与关键人" : "存量供货与风险", supply + relations) +
+      roll(actionsPanel ? "联合创新与年度行动" : "联合创新", innovation + actionsPanel + accountCross(r)),
     '<div class="wrap">' +
       catalogButton(r) +
       select(null, "返回客户列表") +

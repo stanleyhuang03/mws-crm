@@ -6,9 +6,11 @@ import {
   rename,
   mkdtemp,
 } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, join } from "node:path";
 import { Script } from "node:vm";
+import masterdata from "../demo/masterdata.json" with { type: "json" };
 import { derive } from "../demo/derive.mjs";
 import { createCatalog } from "../demo/catalog.mjs";
 
@@ -40,7 +42,18 @@ export async function assemble() {
   new Script(app);
   return app;
 }
-export function snapshot(data, role, meta) {
+export async function demoData(raw, meta = masterdata) {
+  const data = derive(raw, meta);
+  const module = new URL("../server/data/signals.mjs", import.meta.url);
+  if (existsSync(module)) {
+    const { computeSignals } = await import(module.href);
+    data.signals = await computeSignals({ ...data, meta }, meta);
+  } else {
+    data.signals = [];
+  }
+  return data;
+}
+export function snapshot(data, role, meta = masterdata) {
   if (![0, 1, 2, 3].includes(role)) throw RangeError("岗位不存在");
   const visible = (rows) =>
     role === 3 ? [] : role === 0 ? rows.filter((r) => r.p === 0) : rows;
@@ -54,6 +67,10 @@ export function snapshot(data, role, meta) {
     preview: true,
     meta: publicMeta,
     sales,
+    // R&D receives samples instead of sales rows and only needs reply prompts.
+    signals: (data.signals ?? []).filter((s) =>
+      role === 3 ? s.kind === "rdReply" : ids.has(s.salesId),
+    ),
     trends: (data.trends ?? []).filter((t) =>
       t.salesIds.every((id) => ids.has(id)),
     ),
@@ -62,7 +79,7 @@ export function snapshot(data, role, meta) {
   };
 }
 export async function build() {
-  const [app, html, css, matches, styles, json, masterdata] = await Promise.all([
+  const [app, html, css, matches, styles, json] = await Promise.all([
     assemble(),
     ...[
       "src/index.html",
@@ -70,11 +87,9 @@ export async function build() {
       "src/catalog/matches.js",
       "src/catalog/matches.css",
       "demo/fixtures.json",
-      "demo/masterdata.json",
     ].map(load),
   ]);
-  const meta = JSON.parse(masterdata);
-  const data = derive(JSON.parse(json), meta);
+  const data = await demoData(JSON.parse(json));
   const assets = new Map([
     ["app.js", app],
     ["index.html", html],
@@ -85,7 +100,7 @@ export async function build() {
   for (const role of [0, 1, 2, 3])
     assets.set(
       "demo/role-" + role + ".json",
-      JSON.stringify(snapshot(data, role, meta)),
+      JSON.stringify(snapshot(data, role)),
     );
   for (const [id, record] of createCatalog(data)) {
     if (!Number.isSafeInteger(id) || id < 0) throw Error("客户编号无效");

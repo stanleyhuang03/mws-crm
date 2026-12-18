@@ -8,6 +8,7 @@ function inboxItems() {
     const account = sales.find((x) => x.id === r.baseId && x.client === r.client);
     for (const task of r.tasks ?? []) {
       const { id, due, bucket, title, assignee, flow, next } = task;
+      if (!feature("customerStrategy") && title === "经营计划节点") continue;
       if (id == null || !due || bucket == null || !title || !assignee || !flow || !next)
         continue;
       items.push({ ...task, r, account });
@@ -74,7 +75,7 @@ function inboxPage() {
           '<p class="ins">' +
           esc(next) +
           '</p><div class="overviewActions">' +
-          openFlow(flow) +
+          openFlow(flow, { customer: r.baseId, task: id }) +
           (account
             ? cmd(
                 () => openPage("plans", r.ch === 1 ? 1 : 2, account.id),
@@ -209,9 +210,9 @@ function frontline(rows) {
     ],
     [
       "订单额同比",
-      last ? sign((amount / last - 1) * 100) + "%" : "暂无",
+      yearRate(amount, last, "暂无"),
       "",
-      last ? "去年同期 " + money(last) + " 万" : "去年同期无订单",
+      baseline(last ? "去年同期 " + money(last) + " 万" : "去年同期无订单"),
       withOrder
         .filter((x) => cur(order(x)) || pre(order(x)))
         .sort((a, b) => diff(a) - diff(b)),
@@ -224,7 +225,7 @@ function frontline(rows) {
       sortCases(risk),
     ],
     [
-      d ? "首单转复购率" : "试样转订单率",
+      d ? "经销商二次进货率" : "试样转订单率",
       pct(converted.length, pool.length),
       "",
       d
@@ -330,10 +331,8 @@ function quickRows(all) {
               title =
                 money(cur(sale)) +
                 " 万元 · " +
-                (pre(sale)
-                  ? sign((cur(sale) / pre(sale) - 1) * 100) + "%"
-                  : "同期无订单");
-              subtitle = block(r) + " · 去年同期 " + money(pre(sale)) + " 万";
+                yearRate(cur(sale), pre(sale));
+              subtitle = block(r) + " · " + baseline("去年同期 " + money(pre(sale)) + " 万");
               color = "var(--ink)";
             }
             if (S.queue === 12 && !d) subtitle = "首次量产 " + r.production;

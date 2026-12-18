@@ -6,8 +6,7 @@ function betsFor(r) {
   if (r.ch === 1) {
     const x = (related.get(r.id) || []).find((t) => t.type === 0);
     const bet = x?.dealerBet;
-    return bet?.name && bet.proof && bet.next && bet.due &&
-      Number.isFinite(bet.gain) && Number.isFinite(bet.days)
+    return bet?.name && bet.proof && bet.next && bet.due
       ? [{ ...bet, r, x }] : [];
   }
   return (related.get(r.id) || [])
@@ -26,6 +25,9 @@ function betsFor(r) {
         due: x.due.slice(5).replace("-", "/"),
       };
     });
+}
+function betEfficiency(b) {
+  return Number.isFinite(b.gain) && b.days > 0 ? b.gain / b.days : 0;
 }
 function tierOf(r) {
   return qualified(r) ? 0 : betsFor(r).length ? 1 : 2;
@@ -97,7 +99,10 @@ function customersTable(rs) {
     ["客户", "服务分级", "上年净采购", "本月订单", "当前重点", "查看"],
     list.map((r) => {
       const x = mine().find((x) => x.baseId === r.id && x.type % 2 === 0),
-        b = betsFor(r).sort((a, b) => b.gain / b.days - a.gain / a.days)[0];
+        bets = betsFor(r);
+      if (feature("betRanking"))
+        bets.sort((a, b) => betEfficiency(b) - betEfficiency(a));
+      const b = bets[0];
       const open = () => {
         S.plan = r.id;
         draw(true);
@@ -105,7 +110,7 @@ function customersTable(rs) {
       return [
         cmd(open, esc(r.client), "link"),
         tierBadge(r),
-        r.isNew ? "本年新增" : fmtWan(r.priorYearWan),
+        baseline(r.isNew ? "本年新增" : fmtWan(r.priorYearWan)),
         money(r.now[0]) + " 万",
         x && actionable(x) ? block(x) : b ? esc(b.name) : "常规跟进",
         cmd(
@@ -152,6 +157,8 @@ async function showCatalog() {
     unmountCatalog = mount(node, {
       customer,
       preview: access.preview,
+      downstreamNames: feature("downstreamNames"),
+      redirectUnauthorized,
       close: () => {
         S.catalogId = null;
         draw(true);
@@ -196,7 +203,7 @@ function customerPage() {
             ],
           ],
         ),
-        openFlow("拜访记录"),
+        openFlow("拜访记录", { customer: r.id }),
       )
     : "";
   const jobs = projects.length
@@ -231,18 +238,18 @@ function customerPage() {
                 "</p>",
             )
             .join(""),
-          openFlow("拜访记录"),
+          openFlow("拜访记录", { customer: r.id }),
         )
       : "";
   return planShell(
     esc(r.client),
     tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
     facts([
-      ["本月订单", fmtWan(r.now[0] / 10), "去年同期 " + fmtWan(r.old[0] / 10)],
+      ["本月订单", fmtWan(r.now[0] / 10), baseline("去年同期 " + fmtWan(r.old?.[0] / 10))],
       [
         "订单同比",
-        delta(r.now[0], r.old[0]),
-        r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan),
+        delta(r.now[0], r.old?.[0]),
+        baseline(r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan)),
       ],
     ]) +
       grow +

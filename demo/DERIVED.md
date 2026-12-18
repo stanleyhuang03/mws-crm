@@ -100,3 +100,15 @@ exact set of IDs and adds the points for the cumulative chart.
 | samples | `focusCategory` | R&D follow-up category | text | 飞书任务 | reports |
 | samples | `firstOrderDate`, `repeatOrderDate` | First order and first repeat through the reporting date | YYYY-MM-DD or null | 金蝶订单/出库 | commercial |
 | samples | `firstShipment`, `repeatShipment` | Shipment value for first and repeat orders | 千元 | 金蝶订单/出库 | commercial |
+
+## Signals and missing inventory
+
+The demo build calls `computeSignals` once on the derived data with master
+data when `server/data/signals.mjs` is available. Otherwise it emits an empty
+`signals` array. Sales views match `signals[].salesId` to the visible sales
+rows. R&D receives only `rdReply` prompts and can match `caseId` to a sample.
+The rep view orders prompts by descending severity, then by the earliest
+available deadline (signal, case, customer).
+
+Missing stock, transit or shipments leave coverage unavailable. They do not
+generate an inventory task. A reported zero is distinct from a missing value.

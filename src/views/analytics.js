@@ -15,13 +15,14 @@ const growthTypes = [
   "新用途",
   "流失恢复",
 ];
-const mixOf = (r, old = false) => r.familyPeriods[S.q][old ? "old" : "now"];
+const mixOf = (r, old = false) =>
+  old && !hasPriorYear() ? [] : r.familyPeriods[S.q][old ? "old" : "now"];
 const opportunityFor = (r, j) => r.familyPeriods[S.q].opportunities[j];
 const isCross = (r, j) => r.firstPurchase[j] && mixOf(r)[j] > 0;
 function hasFamilyData(r) {
   const period = r.familyPeriods?.[S.q];
   return familyNames.every((_, j) =>
-    Number.isFinite(period?.now?.[j]) && Number.isFinite(period?.old?.[j]) &&
+    Number.isFinite(period?.now?.[j]) && (!hasPriorYear() || Number.isFinite(period?.old?.[j])) &&
     typeof r.firstPurchase?.[j] === "boolean" && period.opportunities?.[j],
   );
 }
@@ -116,7 +117,7 @@ function channelAnalytics() {
                 fmtWan(value / 10),
                 delta(
                   value,
-                  sum(rs, (r) => mixOf(r, true)[j]),
+                  hasPriorYear() ? sum(rs, (r) => mixOf(r, true)[j]) : null,
                 ),
                 first.length + " 户",
                 fmtWan(sum(first, (r) => mixOf(r)[j]) / 10),

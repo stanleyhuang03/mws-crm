@@ -1,3 +1,8 @@
+function redirectUnauthorized(response) {
+  if (root.dataset.view !== "staff" || response.status !== 401) return false;
+  location.replace("/crm/auth/login");
+  return true;
+}
 async function api(path, args) {
   if (root.dataset.view === "static") {
     const role = new URL(path, location.origin).searchParams.get("role") || "0";
@@ -19,20 +24,13 @@ async function api(path, args) {
         }
       : { cache: "no-store" },
   );
-  if (response.status === 401) {
-    await fetch("/crm/logout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    throw Error("登录过期");
-  }
+  if (redirectUnauthorized(response)) return null;
   const json = await response.json();
   if (!response.ok) throw Error(json.error || "操作未成功");
   return json;
 }
 async function logout() {
-  await api("logout", {});
+  if (await api("logout", {}) === null) return;
   location.replace("/crm/");
 }
 let roleRequest = 0;
@@ -55,7 +53,7 @@ async function loadRole(i) {
   root.setAttribute?.("aria-busy", "true");
   try {
     const next = await api("example?role=" + i);
-    if (request !== roleRequest) return;
+    if (!next || request !== roleRequest) return;
     useSnapshot(next);
     changeRole(i);
   } catch {
@@ -70,8 +68,9 @@ async function loadRole(i) {
 async function boot() {
   if (location.hash.startsWith("#access="))
     history.replaceState(null, "", "/crm/");
-  access = await api(root.dataset.view === "staff" ? "state" : "example");
-  useSnapshot(access);
+  const next = await api(root.dataset.view === "staff" ? "state" : "example");
+  if (!next) return;
+  useSnapshot(next);
   changeRole(access.role);
 }
 boot().catch(() => {

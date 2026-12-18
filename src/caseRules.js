@@ -43,19 +43,19 @@ const tech = (r) => (r.ch === 2 ? "生产线试产" : "门店试菜"),
 export const stockTypes = [
     "优先补货",
     "库存积压",
-    "库存待核实",
+    "库存未报",
     "动销放缓",
     "库存正常",
   ],
   stockSteps = [
     "核实在途量并确认补货单",
     "暂停追加铺货，核实滞销网点",
-    "回收库存和近 28 天出货记录",
+    "库存覆盖未报",
     "复盘门店动销和竞品替换",
     "确认下一次盘点日期",
   ];
 function coverage(r) {
-  return r.sold == null
+  return r.stock == null || r.transit == null || r.sold == null
     ? null
     : r.sold === 0
       ? r.stock + r.transit
@@ -90,14 +90,14 @@ export function block(r) {
 }
 export function actionable(r) {
   return r.type === 0
-    ? stockClass(r) !== 4 || r.gap > 0
+    ? [0, 1, 3].includes(stockClass(r)) || r.gap > 0
     : r.type === 2
       ? r.usage < r.base * 0.8
       : r.stage < 6;
 }
 export function advice(r) {
   if (r.type === 0)
-    return stockClass(r) === 4 && r.gap > 0
+    return [2, 4].includes(stockClass(r)) && r.gap > 0
       ? "补货晚于惯例，先核实订货节奏"
       : stockSteps[stockClass(r)];
   if (r.type === 2)
