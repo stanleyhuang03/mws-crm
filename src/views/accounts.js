@@ -1,42 +1,13 @@
 // The thresholds, last-year purchases and resource estimates are illustrative only.
 const tierLabels = ["大客户", "重点培育", "常规服务"];
 const qualified = (r) =>
-  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= 100;
+  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
 function betsFor(r) {
   if (r.ch === 1) {
-    const x = (related.get(r.id) || []).find((t) => t.type === 0),
-      i = r.id % 4;
-    if (!x || i === 2) return [];
-    const [name, gain, days, proof, next] = [
-      [
-        "团餐园区扩点",
-        36,
-        6,
-        "两家食堂同意菜单测试",
-        "安排应用工程师联访，确认试用量",
-      ],
-      ["卤味档口试销", 12, 4, "三个档口已首购", "核实实际售出量，确认二次补货"],
-      [],
-      [
-        "便当配送导入",
-        16,
-        2,
-        "配送方已确认试吃时间",
-        "带标准样品联访，确认首批门店",
-      ],
-    ][i];
-    return [
-      {
-        r,
-        x,
-        name,
-        gain,
-        days,
-        proof,
-        next,
-        due: ["12/17", "12/18", "", "12/22"][i],
-      },
-    ];
+    const x = (related.get(r.id) || []).find((t) => t.type === 0);
+    const bet = x?.dealerBet;
+    return bet?.name && bet.proof && bet.next && bet.due
+      ? [{ ...bet, r, x }] : [];
   }
   return (related.get(r.id) || [])
     .filter((t) => t.type === 3 && !t.done && t.stage >= 1 && t.stage < 5)
@@ -54,6 +25,9 @@ function betsFor(r) {
         due: x.due.slice(5).replace("-", "/"),
       };
     });
+}
+function betEfficiency(b) {
+  return Number.isFinite(b.gain) && b.days > 0 ? b.gain / b.days : 0;
 }
 function tierOf(r) {
   return qualified(r) ? 0 : betsFor(r).length ? 1 : 2;
@@ -76,7 +50,7 @@ function roll(name, body, opened = false) {
 function tierRules() {
   return roll(
     "分级依据",
-    "<p>上年净采购额满 100 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
+    "<p>上年净采购额满 " + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
   );
 }
 function customerList() {
@@ -125,7 +99,10 @@ function customersTable(rs) {
     ["客户", "服务分级", "上年净采购", "本月订单", "当前重点", "查看"],
     list.map((r) => {
       const x = mine().find((x) => x.baseId === r.id && x.type % 2 === 0),
-        b = betsFor(r).sort((a, b) => b.gain / b.days - a.gain / a.days)[0];
+        bets = betsFor(r);
+      if (feature("betRanking"))
+        bets.sort((a, b) => betEfficiency(b) - betEfficiency(a));
+      const b = bets[0];
       const open = () => {
         S.plan = r.id;
         draw(true);
@@ -133,7 +110,7 @@ function customersTable(rs) {
       return [
         cmd(open, esc(r.client), "link"),
         tierBadge(r),
-        r.isNew ? "本年新增" : fmtWan(r.priorYearWan),
+        baseline(r.isNew ? "本年新增" : fmtWan(r.priorYearWan)),
         money(r.now[0]) + " 万",
         x && actionable(x) ? block(x) : b ? esc(b.name) : "常规跟进",
         cmd(
@@ -180,6 +157,8 @@ async function showCatalog() {
     unmountCatalog = mount(node, {
       customer,
       preview: access.preview,
+      downstreamNames: feature("downstreamNames"),
+      redirectUnauthorized,
       close: () => {
         S.catalogId = null;
         draw(true);
@@ -203,7 +182,10 @@ async function showCatalog() {
 function customerPage() {
   const r = scope().find((x) => x.id === S.plan);
   if (!r) return customerList();
-  if (qualified(r)) return S.track === 1 ? dealerPlans() : keyPlans();
+  if (qualified(r) && Number.isFinite(r.targets?.[1]) && Number.isFinite(r.annualTarget)) {
+    if (S.track === 1 && r.dealerPlan) return dealerPlans();
+    if (S.track === 2 && r.terminalPlan) return keyPlans();
+  }
   const x = mine().find((t) => t.baseId === r.id && t.type % 2 === 0),
     projects =
       r.ch === 1 ? [] : opportunities().filter((t) => t.baseId === r.id);
@@ -221,7 +203,7 @@ function customerPage() {
             ],
           ],
         ),
-        demoFlow("拜访记录"),
+        openFlow("拜访记录", { customer: r.id }),
       )
     : "";
   const jobs = projects.length
@@ -246,28 +228,28 @@ function customerPage() {
             .map(
               (b) =>
                 "<b>" +
-                b.name +
+                esc(b.name) +
                 "</b> · " +
-                b.proof +
+                esc(b.proof) +
                 "<p>" +
-                b.next +
+                esc(b.next) +
                 " · " +
-                b.due +
+                esc(b.due) +
                 "</p>",
             )
             .join(""),
-          demoFlow("拜访记录"),
+          openFlow("拜访记录", { customer: r.id }),
         )
       : "";
   return planShell(
     esc(r.client),
     tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
     facts([
-      ["本月订单", fmtWan(r.now[0] / 10), "去年同期 " + fmtWan(r.old[0] / 10)],
+      ["本月订单", fmtWan(r.now[0] / 10), baseline("去年同期 " + fmtWan(r.old?.[0] / 10))],
       [
         "订单同比",
-        delta(r.now[0], r.old[0]),
-        r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan),
+        delta(r.now[0], r.old?.[0]),
+        baseline(r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan)),
       ],
     ]) +
       grow +

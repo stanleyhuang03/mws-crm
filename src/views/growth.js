@@ -183,7 +183,7 @@ function crossGrid(rs) {
     "</tbody></table></div>";
   const foot =
     '<div class="xgFoot"><small>' +
-    (S.q ? "第四季度至 12 月 15 日" : "12 月 1 日至 15 日") +
+    (S.q ? quarterLabel + "至 " + shortDate : monthRange) +
     " · " +
     rows.length +
     " 户 · 占比按该户订单额计算，空格仅表示当期未购</small>" +
@@ -204,6 +204,7 @@ function crossGrid(rs) {
       : "") +
     "</div>";
   function inspect({ r, o, family, v, prior, total, marked, adopted }) {
+    const evidence = !hasPriorYear() && o.evidence?.includes("同期") ? "无基期" : o.evidence;
     const action =
       S.role === 0
         ? cmd(
@@ -212,7 +213,7 @@ function crossGrid(rs) {
             "link",
           )
         : cmd(() => detail(r), "客户订单", "link");
-    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>去年同期 ${money(prior)} 万元</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(o.evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
+    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${baseline(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
   }
   return panel(
     "客户 × 产品族",
@@ -228,19 +229,21 @@ function crossGrid(rs) {
   );
 }
 
-// Each mock order line belongs to exactly one growth quadrant.
+// Each order line belongs to exactly one growth quadrant.
 // Cross-selling and introductions are secondary labels on those same lines.
 function growthPage(rs) {
   const gross = total(rs),
     last = prev(rs),
     month = S.q ? "季度" : "月度",
     wan = (n) => fmtWan(n / 10);
-  const plan = (rs) =>
-    sum(rs, (r) => part(goal[r.p] * (S.q ? 3 : 1), r.id % 8, shares));
-  const targetValue = plan(rs),
+  if (!rs.every((r) => hasFamilyData(r) && Number.isFinite(r.targets?.[S.q]) &&
+    familyNames.every((_, j) => typeof r.newFamily?.[j] === "boolean" &&
+      r.referringTeam?.[j] !== undefined)))
+    return planShell("增长分析", periods[S.q].label, panel("增长来源", "暂无"));
+  const targetValue = sum(rs, (r) => r.targets[S.q]),
     lines = rs.flatMap((r) => {
-      const actual = mixOf(r, false, S.q),
-        prior = mixOf(r, true, S.q);
+      const actual = mixOf(r),
+        prior = mixOf(r, true);
       return actual
         .map((a, j) => {
           const old = prior[j],
@@ -251,15 +254,15 @@ function growthPage(rs) {
             a,
             old,
             cross,
-            group: (r.isNew ? 2 : 0) + (isNewFamily(r, j) ? 1 : 0),
+            group: (r.isNew ? 2 : 0) + (r.newFamily[j] ? 1 : 0),
           };
         })
         .filter((x) => x.a || x.old);
     });
   const amt = (l) => sum(l, (x) => x.a),
-    prior = (l) => sum(l, (x) => x.old),
+    prior = (l) => hasPriorYear() ? sum(l, (x) => x.old) : null,
     ct = (l) => new Set(l.filter((x) => x.a > 0).map((x) => x.r.id)).size;
-  const net = (n, o) =>
+  const net = (n, o) => !hasPriorYear() ? "无基期" :
     '<span class="' +
     (n < o ? "neg" : n > o ? "pos" : "mut") +
     '">' +
@@ -274,7 +277,7 @@ function growthPage(rs) {
     "跨团队协作",
   ];
   const cross = lines.filter((x) => x.cross),
-    joint = cross.filter((x) => (x.j + x.r.id) % 3 !== 1);
+    joint = cross.filter((x) => x.r.referringTeam[x.j]);
   const subsets = range(4)
     .map((i) => lines.filter((x) => x.group === i))
     .concat([cross, joint]);
@@ -301,12 +304,12 @@ function growthPage(rs) {
       .join("") +
     "</select></label>" +
     (S.role === 1 && access.preview
-      ? pick("region", ["华南大区", "华东大区"], "大区")
+      ? pick("region", areas.map((a) => a + "大区"), "大区")
       : "") +
-    pick("q", ["2026 年 12 月", "2026 年第四季度"], "期间") +
+    pick("q", periods.map((p) => p.label), "期间") +
     "</div>";
   const summary = facts([
-    ["本期订单额", wan(gross), "上年同期 " + wan(last)],
+    ["本期订单额", wan(gross), baseline("上年同期 " + wan(last))],
     ["同比净增", net(gross, last), "变动 " + delta(gross, last)],
     ["目标达成率", pct(gross, targetValue), month + "目标 " + wan(targetValue)],
     [
@@ -340,7 +343,7 @@ function growthPage(rs) {
           "</span></span>" +
           meter(a / (gross || 1), null, i % 2 ? "var(--green)" : "var(--ac)") +
           '<span class="spread wrap"><small>同期 ' +
-          wan(p) +
+          baseline(wan(p)) +
           "</small><span>净增 " +
           net(a, p) +
           "</span></span>",
@@ -417,8 +420,8 @@ function growthPage(rs) {
         cmd(() => detail(x.r), esc(x.r.client), "link"),
         familyNames[x.j],
         owners[x.r.p],
-        x.r.ch === 1 ? "工业团队" : "流通团队",
-        engineer(x.r),
+        esc(x.r.referringTeam[x.j]),
+        esc(x.r.engineer),
         wan(x.a),
       ]);
   } else {
@@ -453,7 +456,7 @@ function growthPage(rs) {
         title,
         view === 0 ? areas[r.area] + " · " + owners[r.p] : ct(l) + " 户",
         wan(a),
-        wan(p),
+        baseline(wan(p)),
         net(a, p),
         delta(a, p),
         wan(amt(l.filter((z) => z.cross))),
@@ -495,7 +498,7 @@ function growthPage(rs) {
     (S.role === 1 ? areas[S.region] + "大区" : "全部区域") +
       " · " +
       (S.track === 2 && !S.channel ? "全部终端" : chs[S.channel]) +
-      " · 截至 2026 年 12 月 15 日",
+      ` · 截至 ${year} 年 ${shortDate}`,
     summary +
       matrix +
       report +

@@ -1,55 +1,35 @@
 "use strict";
-const root = document.getElementById("mws"),
-  roles = ["一线业务", "大区经理", "项目负责人", "研发总监"],
-  owners = [
-    "林晓",
-    "陈诚",
-    "王佳",
-    "许宁",
-    "周航",
-    "叶青",
-    "苏禾",
-    "李洋",
-    "杨欣",
-    "钟远",
-  ],
-  areas = ["华南", "华东"],
-  prods = ["潮汕老卤膏", "肉香王膏", "金汤酱", "烧腊酱", "鲜味调味粉"],
-  chs = ["全部渠道", "经销商", "工业终端", "餐饮终端"],
-  rdnames = ["傅宁", "王言", "梁文", "方然"],
-  day = "2026-12-15";
-const city = [
-    "汕头",
-    "广州",
-    "深圳",
-    "佛山",
-    "东莞",
-    "杭州",
-    "宁波",
-    "南京",
-    "苏州",
-    "厦门",
-  ],
-  trades = [
-    "丰禾商行",
-    "成记副食",
-    "广源调味",
-    "佳盛商贸",
-    "瑞味食品",
-    "三和食品",
-    "好味餐饮",
-    "粤香厨房",
+const root = document.getElementById("mws");
+let roles, owners, areas, prods, chs, day, goal, periods;
+let year, month, dateNumber, shortDate, weekday, quarterLabel, monthRange,
+  sampleMonths, samplePeriod;
+
+function useMeta(meta) {
+  const required = [
+    meta?.roles, meta?.staff, meta?.regions, meta?.products, meta?.channels,
+    meta?.engineers, meta?.monthlyTargets, meta?.periods,
   ];
-const dates = [
-  "2026-12-11",
-  "2026-12-13",
-  "2026-12-14",
-  "2026-12-15",
-  "2026-12-16",
-  "2026-12-17",
-  "2026-12-19",
-  "2026-12-22",
-];
+  if (
+    required.some((a) => !Array.isArray(a) || !a.length) ||
+    meta.periods.length < 2 ||
+    meta.periods.some((p) => !p?.label || !Number.isFinite(p.elapsed) || !(p.days > 0)) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(meta.asOf) ||
+    !Number.isFinite(Date.parse(meta.asOf)) ||
+    !Number.isFinite(meta.policy?.keyAccountWan)
+  ) throw Error("主数据缺失");
+
+  ({ roles, staff: owners, regions: areas, products: prods, channels: chs,
+    asOf: day, monthlyTargets: goal, periods } = meta);
+  [year, month, dateNumber] = day.split("-").map(Number);
+  shortDate = `${month} 月 ${dateNumber} 日`;
+  weekday = "星期" + "日一二三四五六"[new Date(day).getUTCDay()];
+  quarterLabel = periods[1].label.replace(/^\d+ 年\s*/, "");
+  monthRange = `${month} 月 1 日至 ${dateNumber} 日`;
+  sampleMonths = range(5).map((i) =>
+    new Date(Date.UTC(year, month - 5 + i, 1)).toISOString().slice(0, 7),
+  );
+  samplePeriod = Number(sampleMonths[0].slice(-2)) + " 至 " + month + " 月寄样";
+}
 const S = {
   role: 0,
   channel: 1,
@@ -67,10 +47,18 @@ const S = {
   info: false,
   notice: "",
 };
-const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
+function feature(name) {
+  return access.meta?.features?.[name] === true;
+}
+const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
+  baseline = (text) => hasPriorYear() ? text : "无基期",
+  yearRate = (a, b, empty = "同期无订单") =>
+    baseline(b ? sign((a / b - 1) * 100) + "%" : empty);
+// Rounded to 1e-6 so decimal inputs (e.g. 2.3 hours) never print as 11058.099999999995.
+const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
   range = (n) => Array.from({ length: n }, (_, i) => i),
   esc = (s) =>
-    String(s)
+    String(s ?? "暂无")
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;")
@@ -78,27 +66,17 @@ const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
   num = (x) => (Math.round(x * 10) / 10).toFixed(1),
   sign = (x) => (x > 0 ? "+" : "") + num(x),
   pct = (a, b = 1) => (b ? num((a / b) * 100) + "%" : "暂无"),
-  delta = (a, b) =>
+  changeRate = (a, b) =>
     !b
       ? "同期无订单"
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
-  money = (x) => num(x / 10),
-  idx = (a, i) => a[i % a.length];
-const totals = [650, 590, 480, 375, 290, 510, 460, 385, 320, 265],
-  prior = [510, 440, 462, 423, 389, 534, 389, 380, 343, 258],
-  goal = [1000, 1050, 950, 900, 800, 1000, 950, 800, 780, 700],
-  shares = [0.18, 0.26, 0.15, 0.08, 0.14, 0.06, 0.09, 0.04],
-  flow = [3, 6, 2, 8, 10, 4, 3, 8, 12, 4, 7, 6, 5, 14, 8];
-function part(t, i, weights) {
-  let w = sum(weights, (x) => x),
-    k = sum(weights.slice(0, i), (x) => x);
-  return Math.round((t * (k + weights[i])) / w) - Math.round((t * k) / w);
-}
+  delta = (a, b) => baseline(changeRate(a, b)),
+  money = (x) => num(x / 10);
 const isRD = () => S.role === 3,
   cur = (r) => r.now[S.q],
-  pre = (r) => r.old[S.q],
+  pre = (r) => hasPriorYear() ? r.old[S.q] : null,
   total = (rs) => sum(rs, cur),
-  prev = (rs) => sum(rs, pre),
+  prev = (rs) => hasPriorYear() ? sum(rs, pre) : null,
   mature = (r) => r.group < 4,
   overdue = (r) => !r.done && r.due < day;
 function scope() {
@@ -125,7 +103,7 @@ const task = (r) =>
 const people = (rs) => [...new Set(rs.map((r) => r.p))],
   target = (rs) =>
     S.channel ? 0 : sum(people(rs), (p) => goal[p]) * (S.q ? 3 : 1),
-  pace = () => (S.q ? 76 / 92 : 15 / 31);
+  pace = () => periods[S.q].elapsed / periods[S.q].days;
 const actions = [],
   cmd = (fn, label, cls = "", attr = "") =>
     `<button type="button" class="${cls}" data-do="${actions.push(fn) - 1}" ${attr}>${label}</button>`;
@@ -256,7 +234,21 @@ function gridTable(headers, rows) {
 function fmtWan(n) {
   return num(n) + " 万";
 }
-function demoFlow(name) {
+function openFlow(name, { customer, task } = {}) {
+  const { flows, flowHosts } = access.meta;
+  if (flows?.[name]?.via === "server") {
+    const href = "/crm/flow?name=" + encodeURIComponent(name) +
+      "&customer=" + encodeURIComponent(customer ?? "") +
+      (task == null ? "" : "&task=" + encodeURIComponent(task));
+    return `<a class="link flowLink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
+  }
+  let url = null;
+  try {
+    url = new URL(flows?.[name]?.url);
+  } catch {}
+  if (url?.protocol === "https:" && Array.isArray(flowHosts) && flowHosts.includes(url.hostname))
+    return `<a class="link flowLink" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
+
   return cmd(
     () => {
       S.flow = name;
@@ -287,6 +279,7 @@ const freshPage = () => ({
   bySize: false,
   todayOnly: false,
   riskOnly: false,
+  allSignals: false,
   allBets: false,
   expandSales: false,
   showGrid: false,
@@ -345,7 +338,7 @@ function salesPage() {
         "新商开发",
         "接洽、铺货、动销与二购",
         newDealers(),
-        demoFlow("初次拜访登记"),
+        openFlow("初次拜访登记"),
       );
     default:
       return frontPage();
@@ -440,5 +433,5 @@ function shell() {
          "rulesToggle",
        )
  }
- <div class="railBottom"><span>数据日期</span><small>2026.12.15</small></div></aside>`;
+ <div class="railBottom"><span>数据日期</span><small>${day.replaceAll("-", ".")}</small></div></aside>`;
 }

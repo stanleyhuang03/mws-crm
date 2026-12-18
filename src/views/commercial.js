@@ -1,20 +1,16 @@
 function commercialPage() {
   const title = "新品商业化",
-    period = "2026 年 8 月至 12 月 15 日 · 全渠道";
+    period = `${sampleMonths[0].slice(0, 4)} 年 ${Number(sampleMonths[0].slice(-2))} 月至 ${shortDate} · 全渠道`;
   if (!samples.length)
     return planShell(title, period, panel("试样进展", "暂无试样记录。"));
-  const addDays = (date, n) =>
-    new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10);
-  const records = samples
-    .filter((r) => r.date <= day)
-    .map((r) => {
-      const first = r.won ? addDays(r.date, r.days) : null;
-      const follow =
-        first && r.id % 7 < 5 ? addDays(first, 18 + (r.id % 29)) : null;
-      const repeat = follow && follow <= day ? follow : null;
-      const lot = [24, 12, 9, 5, 3][r.product] || 3;
-      return { r, first, repeat, v: first ? lot + (repeat ? lot * 2 : 0) : 0 };
-    });
+  const rows = samples.filter((r) => r.date <= day);
+  if (rows.some((r) => r.firstOrderDate === undefined || r.repeatOrderDate === undefined ||
+      !Number.isFinite(r.firstShipment) || !Number.isFinite(r.repeatShipment)))
+    return planShell(title, period, panel("试样进展", "暂无"));
+  const records = rows.map((r) => ({
+    r, first: r.firstOrderDate, repeat: r.repeatOrderDate,
+    v: r.firstShipment + r.repeatShipment,
+  }));
   const products = [...new Set(records.map((x) => x.r.product))].sort(
     (a, b) => a - b,
   );
@@ -88,16 +84,16 @@ function commercialPage() {
     gridTable(
       ["月份", "新增寄样", "新增首单", "首次复购", "累计买家", "累计达 10 万"],
       range(5).map((i) => {
-        const mo = "2026-" + String(8 + i).padStart(2, "0"),
+        const mo = sampleMonths[i],
           inMo = (d) => d && d.startsWith(mo),
           cum = won
             .filter((x) => x.first.slice(0, 7) <= mo)
             .map((x) => ({
               ...x,
-              v: x.repeat && x.repeat.slice(0, 7) > mo ? x.v / 3 : x.v,
+              v: x.repeat && x.repeat.slice(0, 7) > mo ? x.r.firstShipment : x.v,
             }));
         return [
-          i + 8 + " 月",
+          Number(mo.slice(-2)) + " 月",
           active.filter((x) => inMo(x.r.date)).length,
           won.filter((x) => inMo(x.first)).length,
           again.filter((x) => inMo(x.repeat)).length,
@@ -106,7 +102,7 @@ function commercialPage() {
         ];
       }),
     ),
-    "<small>按实际发生月计数 · 12 月截至 15 日</small>",
+    "<small>按实际发生月计数 · " + month + " 月截至 " + dateNumber + " 日</small>",
   );
   const groups = [
     ["满 30 天未转化", miss],

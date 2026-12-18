@@ -1,0 +1,223 @@
+// DataService facade (see server/types.mjs). Loads the configured source,
+// validates, builds the view-model and caches it. A failed refresh may serve
+// the previous data, flagged stale, only within a bounded grace window; after
+// that it is 503. Demo data is never substituted for a failing source.
+import { validateDataset } from "./schema.mjs";
+import { buildViewModel } from "./viewmodel.mjs";
+import { deriveFromShipments } from "./shipments.mjs";
+import {
+  DataError, principalFor, resolvePrincipal, scopeSnapshot, authorizeCustomer, filterMatches, customerRef, taskRef,
+} from "./scope.mjs";
+import { createFixtureSource } from "./sources/fixture.mjs";
+import { createSyntheticSource } from "./sources/synthetic.mjs";
+import { createBitableSource, readMapping } from "./sources/bitable.mjs";
+
+const seconds = (raw, fallback, name) => {
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw Error(name + " 必须是非负秒数");
+  return n * 1000;
+};
+const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
+
+/**
+ * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
+ * figures) -> view-model. Exported for tests and offline checks.
+ */
+export function assemble(raw, { tenantKeys } = {}) {
+  const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
+  const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
+  return { report, dataset, vm: buildViewModel(dataset) };
+}
+
+// signals.mjs is owned by another module and may not exist yet.
+async function loadComputeSignals() {
+  try {
+    return (await import("./signals.mjs")).computeSignals ?? null;
+  } catch (e) {
+    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes("signals.mjs")) return null;
+    throw e;
+  }
+}
+
+/**
+ * @param {{config?: object, feishu?: import("../types.mjs").FeishuClient, env?: Record<string,string|undefined>,
+ *   source?: {name:string, load:() => Promise<object>}, clock?: () => number,
+ *   log?: (event: string, detail: object) => void}} opts
+ * @returns {Promise<import("../types.mjs").DataService & {refresh: () => Promise<void>}>}
+ */
+export async function createDataService({
+  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
+} = {}) {
+  if (computeSignals === undefined) computeSignals = await loadComputeSignals();
+  const kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
+  if (!source) {
+    if (kind === "fixture") source = createFixtureSource({ env });
+    else if (kind === "synthetic") source = createSyntheticSource({ env });
+    else if (kind === "bitable") {
+      if (!feishu) throw Error("bitable 数据源需要飞书客户端");
+      source = createBitableSource({
+        feishu, clock, asOf: env.CRM_AS_OF || undefined,
+        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING),
+      });
+    } else throw Error("未知数据源 " + kind);
+  }
+  const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
+  const grace = seconds(config.dataGraceSeconds ?? env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
+  const retry = seconds(config.dataRetrySeconds ?? env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
+  const debounce = seconds(config.dataDebounceSeconds ?? env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
+  // A sync job that half-failed must not silently shrink everyone's book.
+  // A typo (e.g. "0,2") must not turn the guard off: NaN never compares greater.
+  const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
+  const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
+  if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+  const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
+
+  let entry = null; // {dataset, vm, counts, errors, loadedAt}
+  let expiresAt = 0;
+  let inflight = null;
+  let failedAt = -Infinity;
+  let generation = 0; // bumped by invalidate(); detects events during a load
+
+  async function refresh() {
+    const started = generation;
+    const raw = await source.load();
+    // The fixture directory carries its own (fictional) tenant for rehearsal.
+    const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
+    const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
+    if (report.errors.length) log("data.validation", { source: kind, errors: report.errors.length, excluded: summary });
+    if (report.fatal) throw Error("数据校验失败：缺少有效设置记录");
+    for (const table of ["customers", "customerMetrics", "engagements", "samples"]) {
+      const c = report.counts[table];
+      if (c.loaded && c.excluded / c.loaded > maxReject) throw Error(`数据表 ${table} 被排除的行过多`);
+    }
+    let signals = null;
+    if (computeSignals) {
+      try {
+        signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];
+      } catch (e) {
+        // Prompts are an aid; their failure must not take the workbench down.
+        log("data.signals_failed", { reason: e?.message ?? String(e) });
+        signals = [];
+      }
+    }
+    const loadedAt = clock();
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
+    // An event that arrived mid-load may not be reflected: reload soon.
+    expiresAt = loadedAt + (generation === started ? ttl : debounce);
+    failedAt = -Infinity;
+  }
+
+  function startRefresh() {
+    inflight ??= refresh()
+      .catch((e) => {
+        failedAt = clock();
+        log("data.refresh_failed", { source: kind, reason: e?.message ?? String(e), code: e?.code });
+        throw e;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+    return inflight;
+  }
+
+  async function current() {
+    if (entry && clock() < expiresAt) return { entry, stale: false };
+    // Single flight; after a failure, wait `retry` before asking the source again.
+    if (inflight || clock() - failedAt >= retry) {
+      try {
+        await startRefresh();
+        return { entry, stale: false };
+      } catch {
+        // fall through to the grace window
+      }
+    }
+    if (entry && clock() - entry.loadedAt <= ttl + grace) return { entry, stale: true };
+    throw unavailable();
+  }
+
+  // Sessions carry a principal from login; dense indexes and permissions may
+  // have changed since, so every call re-derives it from the current data.
+  function refreshPrincipal(principal, dataset) {
+    const fresh = principal && principalFor(principal.staffCode, dataset);
+    if (!fresh) throw new DataError(403, "账号已停用或无权访问");
+    return fresh;
+  }
+
+  const iso = (ms) => new Date(ms).toISOString();
+
+  // Initial load: configuration errors stop startup; an unreachable source
+  // does not (requests get 503 until it recovers).
+  try {
+    await startRefresh();
+  } catch (e) {
+    if (e?.config) throw e;
+  }
+
+  return {
+    source: kind,
+    refresh: startRefresh,
+    async principal(identity) {
+      const { entry: e } = await current();
+      return resolvePrincipal(identity, e.dataset);
+    },
+    async snapshot(principal) {
+      const { entry: e, stale } = await current();
+      const snap = scopeSnapshot(refreshPrincipal(principal, e.dataset), e.vm, e.signals);
+      snap.meta = { ...snap.meta, loadedAt: iso(e.loadedAt), stale };
+      return snap;
+    },
+    async matches(principal, query = {}) {
+      const { entry: e } = await current();
+      const record = authorizeCustomer(refreshPrincipal(principal, e.dataset), query.customer, e.vm);
+      return filterMatches(record, {
+        status: query.status ?? "",
+        product: query.product ?? "",
+        page: query.page ?? 0,
+      });
+    },
+    /** Stable customer key for a browser id, re-authorised; null when out of scope. */
+    async customer(principal, id) {
+      const { entry: e } = await current();
+      return customerRef(refreshPrincipal(principal, e.dataset), id, e.vm);
+    },
+    /** A visible task by its view-model id: {id, caseId, customer (stable code), salesId}; else null. */
+    async task(principal, taskId) {
+      const { entry: e } = await current();
+      return taskRef(refreshPrincipal(principal, e.dataset), taskId, e.vm);
+    },
+    invalidate(event) {
+      generation++;
+      if (!entry) return;
+      // Bursts of events collapse into one reload at most every `debounce` ms.
+      expiresAt = Math.min(expiresAt, Math.max(clock(), entry.loadedAt + debounce));
+      log("data.invalidated", { type: String(event?.type ?? "unknown").slice(0, 64) });
+    },
+    async health() {
+      try {
+        const { entry: e, stale } = await current();
+        return {
+          ok: true,
+          source: kind,
+          asOf: e.dataset.asOf,
+          loadedAt: iso(e.loadedAt),
+          stale,
+          rows: {
+            sales: e.vm.sales.length,
+            portfolio: e.vm.portfolio.length,
+            samples: e.vm.samples.length,
+            staff: e.counts.staff.valid,
+            catalogLinks: e.counts.catalogLinks.valid,
+          },
+          validation: {
+            errors: e.errors.length,
+            excluded: Object.fromEntries(Object.entries(e.counts).map(([t, c]) => [t, c.excluded])),
+          },
+        };
+      } catch {
+        return { ok: false, source: kind, ...(entry && { loadedAt: iso(entry.loadedAt) }) };
+      }
+    },
+  };
+}

@@ -29,7 +29,7 @@ const paths = [
     "暂停寄样，取得引荐后跟进采购方。",
   ],
 ];
-export function mount(host, { customer, preview, close }) {
+export function mount(host, { customer, preview, close, downstreamNames, redirectUnauthorized }) {
   let status = "",
     product = "",
     page = 0,
@@ -77,7 +77,7 @@ export function mount(host, { customer, preview, close }) {
     const answer = paths[route];
     box.innerHTML =
       "<div><small>" +
-      esc([row.subject, row.source].filter(Boolean).join(" · ")) +
+      esc([downstreamNames && row.subject, row.source].filter(Boolean).join(" · ")) +
       "</small><h3>" +
       esc(row.name) +
       " × " +
@@ -125,7 +125,7 @@ export function mount(host, { customer, preview, close }) {
           '<tr><th scope="row">' +
           esc(r.name) +
           "<small>" +
-          esc(r.subject || r.source) +
+          esc((downstreamNames && r.subject) || r.source) +
           "</small></th>" +
           cols
             .map((s) => {
@@ -233,6 +233,7 @@ export function mount(host, { customer, preview, close }) {
         isDemoFile ? "/crm/demo/account-" + customer + ".json" : url,
         { signal: req.signal, cache: "no-store" },
       );
+      if (redirectUnauthorized?.(res)) return;
       if (!res.ok) throw Error("request");
       let json = await res.json();
       if (isDemoFile) json = filterDemo(json, status, product, page);

@@ -60,11 +60,11 @@ function draw(scroll = false) {
     title = ["我的工作台", "区域经营概览", "产品经营概览", "研发项目组合"][
       S.role
     ];
-  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", ["华南大区", "华东大区"], "大区") : S.role === 0 ? owners[S.person] : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>8 至 12 月寄样</small>" : pick("q", ["2026 年 12 月", "2026 年第四季度"], "期间")}</div></div>`;
+  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", areas.map((a) => a + "大区"), "大区") : S.role === 0 ? owners[S.person] : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>" + samplePeriod + "</small>" : pick("q", periods.map((p) => p.label), "期间")}</div></div>`;
   let content =
     S.catalogId != null
       ? catalogScreen()
-      : S.focusItem
+      : S.focusItem && feature("betRanking")
         ? resourceDetail(S.focusItem)
         : S.detail
           ? S.detail.type != null
@@ -87,6 +87,7 @@ function draw(scroll = false) {
                   : S.page === "commercial"
                     ? commercialPage()
                     : heading +
+                      (rd ? rdReplies(rs) : "") +
                       (S.track
                         ? rd
                           ? rdFocus(rs) + rdView(rs) + table(rs, "action", true)
@@ -96,7 +97,10 @@ function draw(scroll = false) {
                             rdView(rs) +
                             table(rs, "action", true)
                           : managerFocus(rs));
-  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${S.catalogId == null && S.info ? guideBox() : ""}${
+  const stale = access.meta.stale === true
+    ? `<small role="status">数据源暂不可用，显示的是 ${esc(access.meta.loadedAt)} 的数据</small>`
+    : "";
+  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${S.catalogId == null && S.info ? guideBox() : ""}${
     S.catalogId == null && (S.detail || S.list)
       ? `<div class="wrap">${cmd(
           () => {
@@ -116,7 +120,7 @@ function draw(scroll = false) {
           "act",
         )}<small>${roles[S.role]}　/　${S.track === 2 && S.channel === 0 ? "全部终端" : chs[S.channel]}</small></div>`
       : ""
-  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">只读演示</span><div class="row">${cmd(() => location.reload(), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
+  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">${access.preview ? "只读演示" : "数据截至 " + day}</span><div class="row">${cmd(() => location.reload(), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
   if (S.catalogId != null) showCatalog();
   if (observer) observer.disconnect();
   const plot = root.querySelector(".plot");
@@ -166,7 +170,7 @@ function bindTrend(el, data) {
     let w = el.clientWidth,
       h = el.clientHeight;
     if (!w || !h) return;
-    let raw = Math.max(...a, ...b, ...(p || []), 1) / 4,
+    let raw = Math.max(...a, ...(b || []), ...(p || []), 1) / 4,
       m = 10 ** Math.floor(Math.log10(raw)),
       step =
         m *
@@ -220,7 +224,7 @@ function bindTrend(el, data) {
         `<path d="${d}" fill="none" stroke="var(--${c})" stroke-width="${sw}" stroke-dasharray="${dash}" stroke-linecap="round"/>`,
       dot = (i, v, c) =>
         `<circle cx="${x(i)}" cy="${y(v)}" r="4.7" fill="var(--${c})" stroke="var(--paper)" stroke-width="2"/>`;
-    let out = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="本期与去年同期订单趋势（万元）"><defs><linearGradient id="mwsFade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--line)" stop-opacity=".2"/><stop offset="1" stop-color="var(--line)" stop-opacity=".015"/></linearGradient></defs><g fill="var(--mut)" font-size="12">`;
+    let out = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="本期${b ? "与去年同期" : ""}订单趋势（万元）"><defs><linearGradient id="mwsFade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--line)" stop-opacity=".2"/><stop offset="1" stop-color="var(--line)" stop-opacity=".015"/></linearGradient></defs><g fill="var(--mut)" font-size="12">`;
     for (let j = 0; j <= 4; j++) {
       let v = j * step;
       out +=
@@ -239,7 +243,7 @@ function bindTrend(el, data) {
     el.innerHTML =
       out +
       `</g><path d="${line}L${right} ${base}H${left}Z" fill="url(#mwsFade)"/>` +
-      path(curve(b), "prev", 2) +
+      (b ? path(curve(b), "prev", 2) : "") +
       (p ? path(curve(p), "gold", 1.8, "5 5") : "") +
       path(line, "line", 2.8) +
       dot(n - 1, a[n - 1], "line") +
@@ -262,14 +266,14 @@ function bindTrend(el, data) {
       mark.innerHTML =
         path(`M${xx} 9V${base}`, "prev", 1, "3 3") +
         (p ? dot(i, p[i], "gold") : "") +
-        dot(i, b[i], "prev") +
+        (b ? dot(i, b[i], "prev") : "") +
         dot(i, a[i], "line");
       let row = (t, v, c) =>
         `<div class="spread"><span>${t}</span><b style="color:var(--${c})">${num(v[i])}</b></div>`;
       tip.innerHTML =
         `<b>${labels[i]}</b>　万元` +
         row("本期", a, "ac") +
-        row("去年同期", b, "mut") +
+        (b ? row("去年同期", b, "mut") : "") +
         (p ? row("目标进度", p, "amber") : "");
       tip.hidden = false;
       tip.style.left =

@@ -1,68 +1,18 @@
 function dealerScopePlans() {
   const book = mine();
   return scope()
-    .filter((r) => r.ch === 1)
-    .map((r) => {
-      const i = r.id % 4,
-        stock = book.find((a) => a.type === 0 && a.baseId === r.id);
-      const target = part(3 * goal[r.p], i, shares),
-        actual = r.now[1],
-        prior = r.old[1],
-        base = Math.max(
-          prior,
-          Math.round(target * [0.72, 0.81, 0.74, 0.68][i]),
-        );
-      const quarters = [0.93, 1.12, 0.84, 1.04].map((t, j) =>
-        j === 3 ? actual : Math.round(target * t * [0.96, 1, 0.91, 0.85][i]),
-      );
-      const tier = "大客户",
-        policy = [
-          "管理层共同复盘，应用工程师陪访重点工厂",
-          "新品培训与联合试销，按终端补货复盘",
-          "按区域组织联合路演，验证新用途",
-          "标准工具包支持，优先跟踪异常",
-        ][i];
-      const launch = [31, 27, 18, 9][i],
-        launchGoal = [48, 32, 30, 24][i],
-        first = [24, 18, 12, 6][i],
-        repeat = [16, 7, 5, 2][i],
-        steady = [9, 3, 2, 1][i];
-      const focus = [
-        "北部团餐园区",
-        "西部卤味档口",
-        "新城连锁门店",
-        "近郊集中供餐点",
-      ][i];
-      return {
-        tier,
-        policy,
-        launch,
-        launchGoal,
-        first,
-        repeat,
-        steady,
-        focus,
-        r,
-        i,
-        stock,
-        target,
-        actual,
-        prior,
-        base,
-        quarters,
-        ytd: sum(quarters, (n) => n),
-        shops: [106, 83, 62, 37][i],
-        shopGoal: [120, 90, 80, 60][i],
-        items: [13, 11, 8, 6][i],
-        itemGoal: [16, 12, 12, 10][i],
-        market: ["餐饮配送", "卤味熟食", "连锁餐饮", "团餐供应"][i],
-        area: ["中心城区", "沿海片区", "城东片区", "城郊片区"][i],
-      };
-    });
+    .filter((r) => r.ch === 1 && r.dealerPlan)
+    .map((r) => ({
+      ...r.dealerPlan,
+      r,
+      stock: book.find((a) => a.type === 0 && a.baseId === r.id),
+      target: r.targets?.[1],
+      actual: r.now[1],
+      prior: r.old?.[1],
+    }));
 }
 function dealerPlans() {
-  const plans = dealerScopePlans().filter((x) => qualified(x.r)),
-    elapsed = 76 / 92;
+  const plans = dealerScopePlans().filter((x) => qualified(x.r));
   const jump = (id, text) =>
     cmd(
       () => {
@@ -75,46 +25,51 @@ function dealerPlans() {
   const wan = (n) => fmtWan(n / 10),
     gap = (a, b) =>
       a < b ? "还差 " + wan(b - a) : a > b ? "超出 " + wan(a - b) : "已达目标";
-  const progress = (a, b) =>
-    `<strong>${pct(a, b)}</strong>${meter(a / b, elapsed, a / b < elapsed ? "var(--gold)" : "var(--green)")}`;
   const p = plans.find((x) => x.r.id === S.plan);
-  const footer = "截至 12 月 15 日";
+  const footer = "截至 " + shortDate;
   if (!p) return customerList();
   const {
-    tier,
     policy,
-    launch,
+    launchOutlets: launch,
     launchGoal,
-    first,
-    repeat,
-    steady,
+    firstBuyers: first,
+    repeatBuyers: repeat,
+    thirdBuyers: steady,
     focus,
     r,
-    i,
     stock,
     target,
     actual,
     prior,
-    base,
-    quarters,
-    ytd,
-    shops,
+    priorQuarterTotal: base,
+    quarterlyOrders: quarters,
+    restoredItems: restored,
+    restoreGoal,
+    promotionBudget: budget,
+    promotionSpend: used,
+    activeOutlets: shops,
     shopGoal,
-    items,
+    activeItems: items,
     itemGoal,
     market,
     area,
   } = p;
-  const lead = esc(owners[r.p]),
+  if (![target, ...(hasPriorYear() ? [base] : []), shops, shopGoal, items, itemGoal, launch, launchGoal,
+    first, repeat, steady, restored, restoreGoal, budget, used].every(Number.isFinite) ||
+    !quarters?.length || !quarters.every(Number.isFinite))
+    return planShell(esc(r.client), footer, panel("年度计划", "暂无"), jump(null, "返回客户列表"));
+  const tier = tierLabels[tierOf(r)],
+    lead = esc(owners[r.p]),
     core = prods[r.product],
-    fresh = prods[(r.product + 1) % prods.length];
+    fresh = esc(p.launchProduct),
+    ytd = sum(quarters, (n) => n);
   const summary = facts([
-    ["年度累计订单", wan(ytd), "全年目标 " + wan(target * 4)],
-    ["季度目标", wan(target), "上年第四季度 " + wan(base)],
+    ["年度累计订单", wan(ytd), "全年目标 " + wan(r.annualTarget)],
+    ["季度目标", wan(target), baseline("上年" + quarterLabel + " " + wan(base))],
     [
       "季度累计订单",
       wan(actual),
-      "同比 " + (prior ? sign((actual / prior - 1) * 100) + "%" : "暂无"),
+      "同比 " + yearRate(actual, prior, "暂无"),
     ],
     ["季度达成率", pct(actual, target), gap(actual, target)],
   ]);
@@ -133,60 +88,34 @@ function dealerPlans() {
   const subdiv = panel(
     "渠道覆盖与品项",
     gridTable(
-      ["第四季度", "实际", "目标", "达成率"],
+      [quarterLabel, "实际", "目标", "达成率"],
       [
         ["有效网点", shops, shopGoal, pct(shops, shopGoal)],
         ["在售品项", items, itemGoal, pct(items, itemGoal)],
         ["新品铺货网点", launch, launchGoal, pct(launch, launchGoal)],
-        ["恢复采购品项", [2, 1, 0, 1][i], 3, pct([2, 1, 0, 1][i], 3)],
+        ["恢复采购品项", restored, restoreGoal, pct(restored, restoreGoal)],
       ],
     ),
-    "<small>" + area + " · " + market + "</small>",
+    "<small>" + esc(area) + " · " + esc(market) + "</small>",
   );
-  const weights = [
-    [20, 45, 25, 10],
-    [30, 25, 35, 10],
-    [36, 32, 22, 10],
-    [28, 25, 37, 10],
-  ][i];
-  const allocation = [
-    [15, 33, 42, 10],
-    [48, 22, 20, 10],
-    [34, 36, 30, 0],
-    [21, 18, 44, 17],
-  ][i];
-  const lines = ["新区域拓展", "新品导入", "流失品项恢复", "存量品项增长"];
-  const moves = [
-    "走访" + focus + "，确认首批铺货量",
-    "核对" + fresh + "到店与二次订货",
-    "复查停购清单，确认恢复采购条件",
-    stock ? stockSteps[stockClass(stock)] : "核实库存和动销",
-  ];
-  const planned = [weights[2], weights[1], weights[3], weights[0]],
-    credited = [allocation[2], allocation[1], allocation[3], allocation[0]];
   const inc = actual - prior;
   const growth = panel(
-    "第四季度增长拆解",
+    quarterLabel + "增长拆解",
     gridTable(
       ["来源", "计划增量", "同期净增", "下一步", "负责人", "截止日"],
-      lines.map((l, k) => [
-        l,
-        wan(part(target - base, k, planned)),
-        wan(part(inc, k, credited)),
-        moves[k],
+      (p.growth ?? []).map((line) => [
+        esc(line.source),
+        baseline(Number.isFinite(line.planned) ? wan(line.planned) : "暂无"),
+        baseline(Number.isFinite(line.credited) ? wan(line.credited) : "暂无"),
+        esc(line.action),
         lead,
-        [
-          "12/23",
-          "12/21",
-          "12/25",
-          stock ? stock.due.slice(5).replace("-", "/") : "12/17",
-        ][k],
+        esc(line.due),
       ]),
     ) +
-      `<p class="mut">目标比上年整季${target >= base ? "增加" : "减少"} ${wan(Math.abs(target - base))}，截至目前同比${inc < 0 ? "减少" : "增加"} ${wan(Math.abs(inc))}。订单按首个匹配的来源归类，不重复计算。</p>`,
-    demoFlow("拜访记录"),
+      `<p class="mut">${baseline(`目标比上年整季${target >= base ? "增加" : "减少"} ${wan(Math.abs(target - base))}，截至目前同比${inc < 0 ? "减少" : "增加"} ${wan(Math.abs(inc))}`)}。订单按首个匹配的来源归类，不重复计算。</p>`,
+    openFlow("拜访记录", { customer: r.id }),
   );
-  const box = (x) => (x == null ? "未采集" : x + " 箱");
+  const box = (x) => (x == null ? "未报" : x + " 箱");
   const health = panel(
     "库存与动销",
     stock
@@ -207,7 +136,7 @@ function dealerPlans() {
           " · 上期出货 " +
           box(stock.norm) +
           "</p>"
-      : "未采集",
+      : "未报",
     stock
       ? pill(
           stockTypes[stockClass(stock)],
@@ -216,23 +145,23 @@ function dealerPlans() {
         )
       : "",
   );
-  const budget = [20, 16, 12, 8][i],
-    used = [13, 12, 9, 4][i];
-  const targetApps = downstream(r);
+  const targetApps = r.downstream ?? [];
+  const names = feature("downstreamNames") && targetApps.some((x) => x.factory);
+  const destination = feature("downstreamNames") && p.visitFactory
+    ? p.visitFactory
+    : targetApps.find((x) => x.action === p.visitAction)?.app ?? core;
   const uses = panel(
     "下游终端与实际用途",
     gridTable(
-      ["终端", "成品或应用", "使用产品", "用量", "状态", "下一步"],
+      [...(names ? ["终端"] : []), "成品或应用", "使用产品", "用量", "状态", "下一步"],
       targetApps.map((x) =>
-        [x.factory, x.app, x.product, x.usage, x.status, x.action].map((v) =>
-          esc(v || "待核实"),
+        [...(names ? [x.factory] : []), x.app, x.product, x.usage, x.status, x.action].map((v) =>
+          esc(v),
         ),
       ),
     ) + '<p class="mut">终端用量不计入经销商订单。</p>',
-    demoFlow("拜访记录"),
+    openFlow("拜访记录", { customer: r.id }),
   );
-  const visit =
-    targetApps.find((x) => /验证|试|导入|待/.test(x.status)) || targetApps[0];
   const assign = panel(
     "渠道空白与联合行动",
     gridTable(
@@ -240,30 +169,30 @@ function dealerPlans() {
       [
         [
           "联合拜访",
-          esc(visit?.factory || "待确认终端"),
-          esc(visit?.action || "确认实际成品、采购人及当前用量"),
-          lead + " · 应用工程师" + esc(engineer(r)),
-          ["12/17", "12/18", "12/21", "12/22"][i],
+          esc(destination),
+          esc(p.visitAction),
+          lead + " · 应用工程师" + esc(r.engineer),
+          esc(p.visitDue),
         ],
         [
           "覆盖缺口",
-          focus,
+          esc(focus),
           "还差 " +
             (shopGoal - shops) +
             " 家有效网点，先核实配送半径，再决定是否引入新商",
           lead + " · 经销商",
-          "12/23",
+          esc(p.coverageDue),
         ],
         [
           "季度复盘",
           esc(r.client),
-          policy,
-          lead + " · " + (i === 0 ? esc(sponsor(r)) : "大区经理"),
-          "12/29",
+          esc(policy),
+          lead + " · " + esc(p.reviewPartner),
+          esc(p.reviewDue),
         ],
       ],
     ),
-    pill(tier),
+    pill(esc(tier)),
   );
   const rollout = panel(
     "新品试销 · " + fresh,
@@ -314,16 +243,16 @@ function dealerPlans() {
         ],
       ],
     ) + '<p class="mut">每家复购网点费用按本季活动支出除以复购网点数计算。</p>',
-    demoFlow("促销费用申请"),
+    openFlow("促销费用申请", { customer: r.id }),
   );
   return planShell(
     esc(r.client) + " · 年度计划",
     footer +
       " · " +
-      tier +
+      esc(tier) +
       " · 负责人 " +
       lead +
-      (i === 0 ? " · 管理层赞助人 " + esc(sponsor(r)) : ""),
+      (r.sponsor ? " · 管理层赞助人 " + esc(r.sponsor) : ""),
     summary +
       panel(
         "本季重点",
@@ -331,16 +260,16 @@ function dealerPlans() {
           .map(
             (b) =>
               "<strong>" +
-              b.name +
+              esc(b.name) +
               "</strong> · " +
-              b.proof +
+              esc(b.proof) +
               "<p>" +
-              b.next +
+              esc(b.next) +
               " · " +
-              b.due +
+              esc(b.due) +
               "</p>",
           )
-          .join("") || "核实本季补货与渠道覆盖",
+          .join("") || "暂无",
       ) +
       growth +
       roll("库存与终端动销", health + rollout + resources) +
