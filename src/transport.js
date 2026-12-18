@@ -38,6 +38,7 @@ async function logout() {
 let roleRequest = 0;
 const related = new Map();
 function useSnapshot(next) {
+  useMeta(next.meta);
   access = next;
   sales = next.sales;
   samples = next.samples;

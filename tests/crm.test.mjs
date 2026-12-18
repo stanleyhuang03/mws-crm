@@ -5,19 +5,22 @@ import { runInNewContext } from "node:vm";
 import { assemble, snapshot } from "../scripts/build.mjs";
 import { createCatalog } from "../demo/catalog.mjs";
 import { filterDemo } from "../src/catalog/matches.js";
+const meta = JSON.parse(
+  await readFile(new URL("../demo/masterdata.json", import.meta.url)),
+);
 const data = JSON.parse(
   await readFile(new URL("../demo/fixtures.json", import.meta.url)),
 );
 const catalog = createCatalog(data);
 const code = await assemble();
 test("岗位样本按需拆分，未知岗位被拒绝", () => {
-  const first = snapshot(data, 0);
+  const first = snapshot(data, 0, meta);
   assert.ok([...first.sales, ...first.portfolio].every((r) => r.p === 0));
   assert.equal(first.samples.length, 0);
-  assert.equal(snapshot(data, 1).samples.length, 0);
-  assert.equal(snapshot(data, 2).samples.length, data.samples.length);
-  assert.equal(snapshot(data, 3).sales.length, 0);
-  assert.throws(() => snapshot(data, 4));
+  assert.equal(snapshot(data, 1, meta).samples.length, 0);
+  assert.equal(snapshot(data, 2, meta).samples.length, data.samples.length);
+  assert.equal(snapshot(data, 3, meta).sales.length, 0);
+  assert.throws(() => snapshot(data, 4, meta));
 });
 test("每个客户的矩阵行唯一，来源、产品和业务依据齐全", () => {
   assert.equal(catalog.size, data.sales.length);
@@ -51,7 +54,7 @@ test("矩阵先筛选再分页，空结果不回退全量", () => {
     ),
   );
 });
-function mount(role) {
+function mount(role, state = snapshot(data, role, meta)) {
   const root = {
     dataset: { view: "static" },
     addEventListener() {},
@@ -68,11 +71,51 @@ function mount(role) {
     location: { hash: "", origin: "http://localhost" },
     fetch: async (url) => {
       assert.equal(url, "/crm/demo/role-0.json");
-      return { ok: true, json: async () => snapshot(data, role) };
+      return { ok: true, json: async () => state };
     },
   };
   return { env, root };
 }
+test("缺少主数据或必要数组为空时工作台加载失败", async () => {
+  const missing = snapshot(data, 0, meta);
+  delete missing.meta;
+  for (const state of [missing, snapshot(data, 0, { ...meta, staff: [] })]) {
+    const { env, root } = mount(0, state);
+    runInNewContext(code, env);
+    await new Promise(setImmediate);
+    assert.match(root.innerHTML, /未能加载工作台/);
+  }
+});
+
+test("流程只允许白名单中的 HTTPS 链接，其他地址保留说明按钮", async () => {
+  for (const url of [
+    "https://forms.example/start?a=1&b=2",
+    "https://forms.example.invalid/start",
+    "javascript:alert(1)",
+    "http://forms.example/start",
+  ]) {
+    const state = snapshot(data, 0, {
+      ...meta,
+      flows: { 初次拜访登记: { url, kind: "form" } },
+      flowHosts: ["forms.example"],
+    });
+    const { env, root } = mount(0, state);
+    runInNewContext(
+      code.replace("boot().catch", 'globalThis.ready=boot().then(()=>openPage("new",1)).catch'),
+      env,
+    );
+    await env.ready;
+    if (url.startsWith("https://forms.example/")) {
+      assert.ok(root.innerHTML.includes(
+        '<a class="link flowLink" href="https://forms.example/start?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">初次拜访登记 ↗</a>',
+      ));
+    } else {
+      assert.match(root.innerHTML, /<button [^>]*class="link flowLink"[^>]*>初次拜访登记 ↗<\/button>/);
+      assert.doesNotMatch(root.innerHTML, /<a class="link flowLink"/);
+    }
+  }
+});
+
 test("四个岗位可加载，首页仅保留一处演示说明", async () => {
   for (const role of [0, 1, 2, 3]) {
     const { env, root } = mount(role);

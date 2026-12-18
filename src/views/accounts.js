@@ -1,7 +1,7 @@
 // The thresholds, last-year purchases and resource estimates are illustrative only.
 const tierLabels = ["大客户", "重点培育", "常规服务"];
 const qualified = (r) =>
-  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= 100;
+  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
 function betsFor(r) {
   if (r.ch === 1) {
     const x = (related.get(r.id) || []).find((t) => t.type === 0),
@@ -76,7 +76,7 @@ function roll(name, body, opened = false) {
 function tierRules() {
   return roll(
     "分级依据",
-    "<p>上年净采购额满 100 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
+    "<p>上年净采购额满 " + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
   );
 }
 function customerList() {
@@ -221,7 +221,7 @@ function customerPage() {
             ],
           ],
         ),
-        demoFlow("拜访记录"),
+        openFlow("拜访记录"),
       )
     : "";
   const jobs = projects.length
@@ -256,7 +256,7 @@ function customerPage() {
                 "</p>",
             )
             .join(""),
-          demoFlow("拜访记录"),
+          openFlow("拜访记录"),
         )
       : "";
   return planShell(

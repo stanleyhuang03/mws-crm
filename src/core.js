@@ -1,55 +1,42 @@
 "use strict";
-const root = document.getElementById("mws"),
-  roles = ["一线业务", "大区经理", "项目负责人", "研发总监"],
-  owners = [
-    "林晓",
-    "陈诚",
-    "王佳",
-    "许宁",
-    "周航",
-    "叶青",
-    "苏禾",
-    "李洋",
-    "杨欣",
-    "钟远",
-  ],
-  areas = ["华南", "华东"],
-  prods = ["潮汕老卤膏", "肉香王膏", "金汤酱", "烧腊酱", "鲜味调味粉"],
-  chs = ["全部渠道", "经销商", "工业终端", "餐饮终端"],
-  rdnames = ["傅宁", "王言", "梁文", "方然"],
-  day = "2026-12-15";
-const city = [
-    "汕头",
-    "广州",
-    "深圳",
-    "佛山",
-    "东莞",
-    "杭州",
-    "宁波",
-    "南京",
-    "苏州",
-    "厦门",
-  ],
-  trades = [
-    "丰禾商行",
-    "成记副食",
-    "广源调味",
-    "佳盛商贸",
-    "瑞味食品",
-    "三和食品",
-    "好味餐饮",
-    "粤香厨房",
+const root = document.getElementById("mws");
+let roles, owners, areas, prods, chs, rdnames, day, goal, periods,
+  city, trades, dates, totals, prior, shares, flow, cityPrefix;
+let year, month, dateNumber, shortDate, weekday, quarterLabel, monthRange,
+  sampleMonths, samplePeriod;
+
+function useMeta(meta) {
+  const demo = meta?.demo;
+  const required = [
+    meta?.roles, meta?.staff, meta?.regions, meta?.products, meta?.channels,
+    meta?.engineers, meta?.monthlyTargets, meta?.periods, demo?.cities,
+    demo?.trades, demo?.dates, demo?.totals, demo?.prior, demo?.shares, demo?.flow,
   ];
-const dates = [
-  "2026-12-11",
-  "2026-12-13",
-  "2026-12-14",
-  "2026-12-15",
-  "2026-12-16",
-  "2026-12-17",
-  "2026-12-19",
-  "2026-12-22",
-];
+  if (
+    required.some((a) => !Array.isArray(a) || !a.length) ||
+    meta.periods.length < 2 ||
+    meta.periods.some((p) => !p?.label || !Number.isFinite(p.elapsed) || !(p.days > 0)) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(meta.asOf) ||
+    !Number.isFinite(Date.parse(meta.asOf)) ||
+    !Number.isFinite(meta.policy?.keyAccountWan)
+  ) throw Error("主数据缺失");
+
+  ({ roles, staff: owners, regions: areas, products: prods, channels: chs,
+    engineers: rdnames, asOf: day, monthlyTargets: goal, periods } = meta);
+  ({ cities: city, trades, dates, totals, prior, shares, flow } = demo);
+  const prefixes = city.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  cityPrefix = new RegExp("^(?:" + prefixes.join("|") + ")");
+
+  [year, month, dateNumber] = day.split("-").map(Number);
+  shortDate = `${month} 月 ${dateNumber} 日`;
+  weekday = "星期" + "日一二三四五六"[new Date(day).getUTCDay()];
+  quarterLabel = periods[1].label.replace(/^\d+ 年\s*/, "");
+  monthRange = `${month} 月 1 日至 ${dateNumber} 日`;
+  sampleMonths = range(5).map((i) =>
+    new Date(Date.UTC(year, month - 5 + i, 1)).toISOString().slice(0, 7),
+  );
+  samplePeriod = Number(sampleMonths[0].slice(-2)) + " 至 " + month + " 月寄样";
+}
 const S = {
   role: 0,
   channel: 1,
@@ -84,11 +71,6 @@ const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
   money = (x) => num(x / 10),
   idx = (a, i) => a[i % a.length];
-const totals = [650, 590, 480, 375, 290, 510, 460, 385, 320, 265],
-  prior = [510, 440, 462, 423, 389, 534, 389, 380, 343, 258],
-  goal = [1000, 1050, 950, 900, 800, 1000, 950, 800, 780, 700],
-  shares = [0.18, 0.26, 0.15, 0.08, 0.14, 0.06, 0.09, 0.04],
-  flow = [3, 6, 2, 8, 10, 4, 3, 8, 12, 4, 7, 6, 5, 14, 8];
 function part(t, i, weights) {
   let w = sum(weights, (x) => x),
     k = sum(weights.slice(0, i), (x) => x);
@@ -125,7 +107,7 @@ const task = (r) =>
 const people = (rs) => [...new Set(rs.map((r) => r.p))],
   target = (rs) =>
     S.channel ? 0 : sum(people(rs), (p) => goal[p]) * (S.q ? 3 : 1),
-  pace = () => (S.q ? 76 / 92 : 15 / 31);
+  pace = () => periods[S.q].elapsed / periods[S.q].days;
 const actions = [],
   cmd = (fn, label, cls = "", attr = "") =>
     `<button type="button" class="${cls}" data-do="${actions.push(fn) - 1}" ${attr}>${label}</button>`;
@@ -256,7 +238,12 @@ function gridTable(headers, rows) {
 function fmtWan(n) {
   return num(n) + " 万";
 }
-function demoFlow(name) {
+function openFlow(name) {
+  const { flows, flowHosts } = access.meta;
+  const url = URL.parse(flows?.[name]?.url);
+  if (url?.protocol === "https:" && Array.isArray(flowHosts) && flowHosts.includes(url.hostname))
+    return `<a class="link flowLink" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
+
   return cmd(
     () => {
       S.flow = name;
@@ -345,7 +332,7 @@ function salesPage() {
         "新商开发",
         "接洽、铺货、动销与二购",
         newDealers(),
-        demoFlow("初次拜访登记"),
+        openFlow("初次拜访登记"),
       );
     default:
       return frontPage();
@@ -440,5 +427,5 @@ function shell() {
          "rulesToggle",
        )
  }
- <div class="railBottom"><span>数据日期</span><small>2026.12.15</small></div></aside>`;
+ <div class="railBottom"><span>数据日期</span><small>${day.replaceAll("-", ".")}</small></div></aside>`;
 }

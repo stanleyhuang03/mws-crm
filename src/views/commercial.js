@@ -1,6 +1,6 @@
 function commercialPage() {
   const title = "新品商业化",
-    period = "2026 年 8 月至 12 月 15 日 · 全渠道";
+    period = `${sampleMonths[0].slice(0, 4)} 年 ${Number(sampleMonths[0].slice(-2))} 月至 ${shortDate} · 全渠道`;
   if (!samples.length)
     return planShell(title, period, panel("试样进展", "暂无试样记录。"));
   const addDays = (date, n) =>
@@ -88,7 +88,7 @@ function commercialPage() {
     gridTable(
       ["月份", "新增寄样", "新增首单", "首次复购", "累计买家", "累计达 10 万"],
       range(5).map((i) => {
-        const mo = "2026-" + String(8 + i).padStart(2, "0"),
+        const mo = sampleMonths[i],
           inMo = (d) => d && d.startsWith(mo),
           cum = won
             .filter((x) => x.first.slice(0, 7) <= mo)
@@ -97,7 +97,7 @@ function commercialPage() {
               v: x.repeat && x.repeat.slice(0, 7) > mo ? x.v / 3 : x.v,
             }));
         return [
-          i + 8 + " 月",
+          Number(mo.slice(-2)) + " 月",
           active.filter((x) => inMo(x.r.date)).length,
           won.filter((x) => inMo(x.first)).length,
           again.filter((x) => inMo(x.repeat)).length,
@@ -106,7 +106,7 @@ function commercialPage() {
         ];
       }),
     ),
-    "<small>按实际发生月计数 · 12 月截至 15 日</small>",
+    "<small>按实际发生月计数 · " + month + " 月截至 " + dateNumber + " 日</small>",
   );
   const groups = [
     ["满 30 天未转化", miss],

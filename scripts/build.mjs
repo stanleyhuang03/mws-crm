@@ -35,7 +35,7 @@ export async function assemble() {
   new Script(app);
   return app;
 }
-export function snapshot(data, role) {
+export function snapshot(data, role, meta) {
   if (![0, 1, 2, 3].includes(role)) throw RangeError("岗位不存在");
   const visible = (rows) =>
     role === 3 ? [] : role === 0 ? rows.filter((r) => r.p === 0) : rows;
@@ -44,13 +44,14 @@ export function snapshot(data, role) {
     person: 0,
     region: 0,
     preview: true,
+    meta,
     sales: visible(data.sales),
     portfolio: visible(data.portfolio),
     samples: role >= 2 ? data.samples : [],
   };
 }
 export async function build() {
-  const [app, html, css, matches, styles, json] = await Promise.all([
+  const [app, html, css, matches, styles, json, masterdata] = await Promise.all([
     assemble(),
     ...[
       "src/index.html",
@@ -58,9 +59,11 @@ export async function build() {
       "src/catalog/matches.js",
       "src/catalog/matches.css",
       "demo/fixtures.json",
+      "demo/masterdata.json",
     ].map(load),
   ]);
   const data = JSON.parse(json);
+  const meta = JSON.parse(masterdata);
   const assets = new Map([
     ["app.js", app],
     ["index.html", html],
@@ -71,7 +74,7 @@ export async function build() {
   for (const role of [0, 1, 2, 3])
     assets.set(
       "demo/role-" + role + ".json",
-      JSON.stringify(snapshot(data, role)),
+      JSON.stringify(snapshot(data, role, meta)),
     );
   for (const [id, record] of createCatalog(data)) {
     if (!Number.isSafeInteger(id) || id < 0) throw Error("客户编号无效");

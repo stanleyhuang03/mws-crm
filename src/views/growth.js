@@ -183,7 +183,7 @@ function crossGrid(rs) {
     "</tbody></table></div>";
   const foot =
     '<div class="xgFoot"><small>' +
-    (S.q ? "第四季度至 12 月 15 日" : "12 月 1 日至 15 日") +
+    (S.q ? quarterLabel + "至 " + shortDate : monthRange) +
     " · " +
     rows.length +
     " 户 · 占比按该户订单额计算，空格仅表示当期未购</small>" +
@@ -301,9 +301,9 @@ function growthPage(rs) {
       .join("") +
     "</select></label>" +
     (S.role === 1 && access.preview
-      ? pick("region", ["华南大区", "华东大区"], "大区")
+      ? pick("region", areas.map((a) => a + "大区"), "大区")
       : "") +
-    pick("q", ["2026 年 12 月", "2026 年第四季度"], "期间") +
+    pick("q", periods.map((p) => p.label), "期间") +
     "</div>";
   const summary = facts([
     ["本期订单额", wan(gross), "上年同期 " + wan(last)],
@@ -495,7 +495,7 @@ function growthPage(rs) {
     (S.role === 1 ? areas[S.region] + "大区" : "全部区域") +
       " · " +
       (S.track === 2 && !S.channel ? "全部终端" : chs[S.channel]) +
-      " · 截至 2026 年 12 月 15 日",
+      ` · 截至 ${year} 年 ${shortDate}`,
     summary +
       matrix +
       report +

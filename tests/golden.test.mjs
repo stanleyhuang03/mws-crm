@@ -9,6 +9,9 @@ import { runInNewContext } from "node:vm";
 import { assemble, snapshot } from "../scripts/build.mjs";
 
 const file = new URL("./golden.json", import.meta.url);
+const meta = JSON.parse(
+  await readFile(new URL("../demo/masterdata.json", import.meta.url)),
+);
 const data = JSON.parse(
   await readFile(new URL("../demo/fixtures.json", import.meta.url)),
 );
@@ -27,7 +30,7 @@ async function screens(role) {
     document: { getElementById: () => root },
     URL,
     location: { hash: "", origin: "http://localhost" },
-    fetch: async () => ({ ok: true, json: async () => snapshot(data, role) }),
+    fetch: async () => ({ ok: true, json: async () => snapshot(data, role, meta) }),
   };
   runInNewContext(
     code.replace(

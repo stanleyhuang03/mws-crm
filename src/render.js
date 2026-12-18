@@ -60,7 +60,7 @@ function draw(scroll = false) {
     title = ["我的工作台", "区域经营概览", "产品经营概览", "研发项目组合"][
       S.role
     ];
-  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", ["华南大区", "华东大区"], "大区") : S.role === 0 ? owners[S.person] : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>8 至 12 月寄样</small>" : pick("q", ["2026 年 12 月", "2026 年第四季度"], "期间")}</div></div>`;
+  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", areas.map((a) => a + "大区"), "大区") : S.role === 0 ? owners[S.person] : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>" + samplePeriod + "</small>" : pick("q", periods.map((p) => p.label), "期间")}</div></div>`;
   let content =
     S.catalogId != null
       ? catalogScreen()
@@ -116,7 +116,7 @@ function draw(scroll = false) {
           "act",
         )}<small>${roles[S.role]}　/　${S.track === 2 && S.channel === 0 ? "全部终端" : chs[S.channel]}</small></div>`
       : ""
-  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">只读演示</span><div class="row">${cmd(() => location.reload(), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
+  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">${access.preview ? "只读演示" : "数据截至 " + day}</span><div class="row">${cmd(() => location.reload(), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
   if (S.catalogId != null) showCatalog();
   if (observer) observer.disconnect();
   const plot = root.querySelector(".plot");

@@ -110,7 +110,7 @@ function funnelPage() {
             x.supportDays +
             " 人日。</div>"
           : "") +
-        panel("下一步", "<p>" + esc(x.next) + "</p>", demoFlow(x.flow)) +
+        panel("下一步", "<p>" + esc(x.next) + "</p>", openFlow(x.flow)) +
         intro +
         prior +
         panel(
@@ -282,7 +282,7 @@ function funnelPage() {
 function keyPlans() {
   const all = opportunities(),
     u = mine(),
-    elapsed = 76 / 92;
+    elapsed = periods[1].elapsed / periods[1].days;
   const plans = scope()
     .filter((r) => r.ch !== 1 && qualified(r))
     .map((r) => {
@@ -325,7 +325,7 @@ function keyPlans() {
       "link",
     );
   const p = plans.find((x) => x.r.id === S.plan),
-    period = "2026 年第四季度 · 截至 12 月 15 日 · 时间进度 " + pct(elapsed);
+    period = `${periods[1].label} · 截至 ${shortDate} · 时间进度 ` + pct(elapsed);
   if (!p) return customerList();
   const {
       r,
@@ -408,7 +408,7 @@ function keyPlans() {
       : "<p>未获客户采购总额，暂不计算份额。由" +
           owner +
           "在下次拜访时核实总部与门店的合并口径。</p>",
-    "<small>本季截至 12 月 15 日</small>",
+    "<small>本季截至 " + shortDate + "</small>",
   );
   const map = projects.map((d) => [
     dealLink(d, d.app),
@@ -502,7 +502,7 @@ function keyPlans() {
         ["项目", "机会来源", "发起人", "阶段", "预计年采购额", "跟进日期"],
         projectsRows,
       ),
-    demoFlow("商机跟进"),
+    openFlow("商机跟进"),
   );
   const relations = panel(
     "关键人关系",
@@ -535,7 +535,7 @@ function keyPlans() {
         ["复盘季度目标", "大区经理", "12-29", "待执行"],
       ],
     ),
-    demoFlow("拜访记录"),
+    openFlow("拜访记录"),
   );
   return planShell(
     esc(r.client) + " · 年度计划",
