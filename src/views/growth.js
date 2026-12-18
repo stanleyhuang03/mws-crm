@@ -1,0 +1,515 @@
+function crossGrid(rs) {
+  const data = rs.map((r) => {
+    const now = mixOf(r),
+      last = mixOf(r, true),
+      total = sum(now, (n) => n);
+    const cells = familyNames.map((family, j) => {
+      const o = opportunityFor(r, j),
+        v = now[j],
+        prior = last[j],
+        share = total ? v / total : 0;
+      const known = ["试样中", "已确认需求"].includes(o.state);
+      const marked =
+        known ||
+        (o.state === "已采购" && ["扩大份额", "新用途"].includes(o.kind));
+      const adopted = isCross(r, j);
+      return {
+        r,
+        j,
+        family,
+        v,
+        prior,
+        share,
+        marked,
+        adopted,
+        o,
+        key: r.id + ":" + j,
+        total,
+      };
+    });
+    return { r, total, cells, count: now.filter((n) => n > 0).length };
+  });
+  const filters = [
+    "全部",
+    "交叉销售",
+    "份额提升",
+    "新用途",
+    "首次跨购",
+    "待核实",
+  ];
+  const matches = (c, i) =>
+    [
+      true,
+      c.marked && c.o.kind === "交叉销售",
+      c.marked && c.o.kind === "扩大份额",
+      c.marked && c.o.kind === "新用途",
+      c.adopted,
+      c.o.state === "待核实",
+    ][i];
+  const f = S.xFilter || 0,
+    amount = S.xMode === 1,
+    rows = data.filter((x) => x.cells.some((c) => matches(c, f)));
+  const pages = Math.ceil(rows.length / 8),
+    page = Math.max(0, Math.min(pages - 1, S.xPage || 0)),
+    visible = rows.slice(8 * page, 8 * page + 8);
+  const cells = visible
+    .flatMap((row) => row.cells)
+    .filter((c) => matches(c, f));
+  const selected =
+    cells.find((c) => c.key === S.xCell) ||
+    cells.find((c) => c.marked) ||
+    cells.find((c) => c.v > 0) ||
+    cells[0];
+  function repaint(next, focus) {
+    const box = root.querySelector(".xgViewport"),
+      left = box?.scrollLeft || 0;
+    Object.assign(S, next);
+    draw();
+    const updated = root.querySelector(".xgViewport");
+    if (updated) updated.scrollLeft = next.xPage == null ? left : 0;
+    if (focus)
+      root.querySelector(".xgInfo")?.scrollIntoView?.({ block: "nearest" });
+  }
+  const mode =
+    '<div class="seg">' +
+    ["户内占比", "金额（万元）"]
+      .map((l, i) =>
+        cmd(
+          () => repaint({ xMode: i }),
+          l,
+          i === +amount ? "sel" : "",
+          `aria-pressed="${i === +amount}"`,
+        ),
+      )
+      .join("") +
+    "</div>";
+  const tabs =
+    '<div class="xgTabs">' +
+    filters
+      .map((l, i) =>
+        cmd(
+          () => repaint({ xFilter: i, xPage: 0, xCell: null }),
+          l,
+          "",
+          `aria-pressed="${i === f}"`,
+        ),
+      )
+      .join("") +
+    "</div>";
+  const keys =
+    '<div class="xgKeys">' +
+    [
+      ["None", "未购"],
+      ["Low", "<10%"],
+      ["Mid", "10–30%"],
+      ["High", "30–60%"],
+      ["Main", "≥60%"],
+      ["Dot", "可跟进"],
+    ]
+      .map(
+        ([cls, label]) =>
+          '<span><i class="xg' + cls + '"></i>' + esc(label) + "</span>",
+      )
+      .join("") +
+    "</div>";
+  const cell = (c) => {
+    const active = c.key === selected?.key,
+      show = matches(c, f),
+      intensity = !show
+        ? "Other"
+        : !c.v
+          ? "None"
+          : c.share >= 0.6
+            ? "Main"
+            : c.share >= 0.3
+              ? "High"
+              : c.share >= 0.1
+                ? "Mid"
+                : "Low";
+    const label =
+      c.r.client +
+      " · " +
+      c.family +
+      " · " +
+      money(c.v) +
+      " 万元 · " +
+      pct(c.v, c.total) +
+      " · " +
+      c.o.state;
+    const value = c.v ? (amount ? money(c.v) : pct(c.v, c.total)) : "·";
+    return (
+      "<td>" +
+      cmd(
+        () =>
+          repaint(
+            {
+              xCell: c.key,
+              ...(show
+                ? {}
+                : {
+                    xFilter: 0,
+                    xPage: Math.floor(
+                      data.findIndex((x) => x.r.id === c.r.id) / 8,
+                    ),
+                  }),
+            },
+            true,
+          ),
+        value,
+        "xg" + intensity + (show && c.marked ? " xgMarked" : ""),
+        `title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${active}"`,
+      ) +
+      "</td>"
+    );
+  };
+  const matrix =
+    '<div class="xgViewport"><table aria-label="客户与产品族订单矩阵"><thead><tr><th>客户 / 已购产品族</th>' +
+    familyNames.map((v) => '<th scope="col">' + esc(v) + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    visible
+      .map(
+        ({ r, cells, count, total }) =>
+          '<tr><th scope="row"><strong>' +
+          esc(r.client) +
+          "</strong><small>" +
+          count +
+          " 类 · " +
+          money(total) +
+          " 万</small></th>" +
+          cells.map(cell).join("") +
+          "</tr>",
+      )
+      .join("") +
+    "</tbody></table></div>";
+  const foot =
+    '<div class="xgFoot"><small>' +
+    (S.q ? "第四季度至 12 月 15 日" : "12 月 1 日至 15 日") +
+    " · " +
+    rows.length +
+    " 户 · 占比按该户订单额计算，空格仅表示当期未购</small>" +
+    (pages > 1
+      ? '<div class="row">' +
+        (page
+          ? cmd(() => repaint({ xPage: page - 1, xCell: null }), "上一页")
+          : "") +
+        "<small>" +
+        (page + 1) +
+        " / " +
+        pages +
+        "</small>" +
+        (page + 1 < pages
+          ? cmd(() => repaint({ xPage: page + 1, xCell: null }), "下一页")
+          : "") +
+        "</div>"
+      : "") +
+    "</div>";
+  function inspect({ r, o, family, v, prior, total, marked, adopted }) {
+    const action =
+      S.role === 0
+        ? cmd(
+            () => openPage("plans", r.ch === 1 ? 1 : 2, r.id),
+            qualified(r) ? "查看年度计划" : "查看客户",
+            "link",
+          )
+        : cmd(() => detail(r), "客户订单", "link");
+    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>去年同期 ${money(prior)} 万元</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(o.evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
+  }
+  return panel(
+    "客户 × 产品族",
+    '<div class="xg"><div class="xgBar">' +
+      tabs +
+      keys +
+      "</div>" +
+      (selected
+        ? matrix + foot + inspect(selected)
+        : '<div class="empty">当前范围没有符合条件的记录</div>') +
+      "</div>",
+    mode,
+  );
+}
+
+// Each mock order line belongs to exactly one growth quadrant.
+// Cross-selling and introductions are secondary labels on those same lines.
+function growthPage(rs) {
+  const gross = total(rs),
+    last = prev(rs),
+    month = S.q ? "季度" : "月度",
+    wan = (n) => fmtWan(n / 10);
+  const plan = (rs) =>
+    sum(rs, (r) => part(goal[r.p] * (S.q ? 3 : 1), r.id % 8, shares));
+  const targetValue = plan(rs),
+    lines = rs.flatMap((r) => {
+      const actual = mixOf(r, false, S.q),
+        prior = mixOf(r, true, S.q);
+      return actual
+        .map((a, j) => {
+          const old = prior[j],
+            cross = !r.isNew && a > 0 && isCross(r, j);
+          return {
+            r,
+            j,
+            a,
+            old,
+            cross,
+            group: (r.isNew ? 2 : 0) + (isNewFamily(r, j) ? 1 : 0),
+          };
+        })
+        .filter((x) => x.a || x.old);
+    });
+  const amt = (l) => sum(l, (x) => x.a),
+    prior = (l) => sum(l, (x) => x.old),
+    ct = (l) => new Set(l.filter((x) => x.a > 0).map((x) => x.r.id)).size;
+  const net = (n, o) =>
+    '<span class="' +
+    (n < o ? "neg" : n > o ? "pos" : "mut") +
+    '">' +
+    sign((n - o) / 10) +
+    " 万</span>";
+  const names = [
+    "老客户 · 现有产品",
+    "老客户 · 新产品",
+    "新客户 · 现有产品",
+    "新客户 · 新产品",
+    "交叉销售",
+    "跨团队协作",
+  ];
+  const cross = lines.filter((x) => x.cross),
+    joint = cross.filter((x) => (x.j + x.r.id) % 3 !== 1);
+  const subsets = range(4)
+    .map((i) => lines.filter((x) => x.group === i))
+    .concat([cross, joint]);
+  const chosen = S.gQuad ?? null,
+    subset = chosen == null ? lines : subsets[chosen],
+    view = S.gView || 0;
+  function change(opt) {
+    Object.assign(S, { gLimit: 10, gOwner: null, gFamily: null }, opt);
+    draw();
+  }
+  const grHeader =
+    '<div class="wrap"><label class="pick"><select aria-label="增长分析渠道" data-set="scopeChannel">' +
+    chs
+      .map(
+        (c, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (S.channel === i ? "selected" : "") +
+          ">" +
+          c +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>" +
+    (S.role === 1 && access.preview
+      ? pick("region", ["华南大区", "华东大区"], "大区")
+      : "") +
+    pick("q", ["2026 年 12 月", "2026 年第四季度"], "期间") +
+    "</div>";
+  const summary = facts([
+    ["本期订单额", wan(gross), "上年同期 " + wan(last)],
+    ["同比净增", net(gross, last), "变动 " + delta(gross, last)],
+    ["目标达成率", pct(gross, targetValue), month + "目标 " + wan(targetValue)],
+    [
+      "距离目标",
+      wan(Math.max(0, targetValue - gross)),
+      "时间进度 " + pct(pace()),
+    ],
+  ]);
+  const pickSubset = (i, html, cls) =>
+    cmd(
+      () => change({ gQuad: chosen === i ? null : i, gView: 0 }),
+      html,
+      cls + (chosen === i ? " grActive" : ""),
+      'aria-pressed="' + (chosen === i) + '"',
+    );
+  const cells = range(4)
+    .map((i) => {
+      const l = subsets[i],
+        a = amt(l),
+        p = prior(l);
+      return pickSubset(
+        i,
+        '<span class="spread wrap"><b>' +
+          names[i] +
+          "</b><small>" +
+          ct(l) +
+          ' 户</small></span><span class="spread wrap"><strong>' +
+          wan(a) +
+          "</strong><span>占 " +
+          pct(a, gross) +
+          "</span></span>" +
+          meter(a / (gross || 1), null, i % 2 ? "var(--green)" : "var(--ac)") +
+          '<span class="spread wrap"><small>同期 ' +
+          wan(p) +
+          "</small><span>净增 " +
+          net(a, p) +
+          "</span></span>",
+        "grCell",
+      );
+    })
+    .join("");
+  const extras = [4, 5]
+    .map((i) =>
+      pickSubset(
+        i,
+        "<span><b>" +
+          names[i] +
+          "</b>　" +
+          ct(subsets[i]) +
+          " 户</span><strong>" +
+          wan(amt(subsets[i])) +
+          "</strong>",
+        "grExtra",
+      ),
+    )
+    .join("");
+  const matrix = panel(
+    "增长来源",
+    '<div class="grMatrix">' +
+      cells +
+      '</div><div class="grExtras">' +
+      extras +
+      '</div><p class="mut">客户按首单年份分组，产品按配方分组。老客户首次跨品类采购计入交叉销售，其中引荐订单计入团队协作。两者均已计入上表。</p>',
+    chosen == null
+      ? ""
+      : cmd(() => change({ gQuad: null }), "清除筛选", "link"),
+  );
+  const owner = people(rs).includes(S.gOwner) ? S.gOwner : null,
+    family = S.gFamily ?? null;
+  const rows = subset.filter(
+    (x) =>
+      (owner == null || x.r.p === owner) && (family == null || x.j === family),
+  );
+  const tabs =
+    '<div class="seg">' +
+    ["客户", "产品族", "团队", "协作明细"]
+      .map((label, i) =>
+        cmd(
+          () => change({ gView: i }),
+          label,
+          view === i ? "sel" : "",
+          'aria-pressed="' + (i === view) + '"',
+        ),
+      )
+      .join("") +
+    "</div>";
+  const heading =
+    (chosen == null ? "全部订单" : names[chosen]) +
+    (owner != null ? " · " + owners[owner] : "") +
+    (family != null ? " · " + familyNames[family] : "");
+  const key = (x) => [x.r.id, x.j, x.r.p][view],
+    focus = view === 3 ? rows.filter((x) => joint.includes(x)) : rows;
+  const more = S.gLimit || 10;
+  let data, headers;
+  if (view === 3) {
+    headers = [
+      "客户",
+      "产品族",
+      "客户负责人",
+      "引荐团队",
+      "技术协作",
+      "订单额",
+    ];
+    data = focus
+      .slice()
+      .sort((a, b) => b.a - a.a)
+      .map((x) => [
+        cmd(() => detail(x.r), esc(x.r.client), "link"),
+        familyNames[x.j],
+        owners[x.r.p],
+        x.r.ch === 1 ? "工业团队" : "流通团队",
+        engineer(x.r),
+        wan(x.a),
+      ]);
+  } else {
+    headers = [
+      ["客户", "产品族", "负责人"][view],
+      ["所属团队", "购买客户", "成交客户"][view],
+      "订单额",
+      "同期订单额",
+      "净增",
+      "同比",
+      "交叉销售",
+    ];
+    const grouped = [...new Set(rows.map(key))]
+      .map((k) => rows.filter((x) => key(x) === k))
+      .sort((a, b) => amt(b) - amt(a));
+    data = grouped.map((l) => {
+      const x = l[0],
+        r = x.r,
+        a = amt(l),
+        p = prior(l);
+      const title =
+        view === 0
+          ? cmd(() => detail(r), esc(r.client), "link")
+          : view === 1
+            ? cmd(
+                () => change({ gFamily: x.j, gView: 0 }),
+                familyNames[x.j],
+                "link",
+              )
+            : cmd(() => change({ gOwner: r.p, gView: 0 }), owners[r.p], "link");
+      return [
+        title,
+        view === 0 ? areas[r.area] + " · " + owners[r.p] : ct(l) + " 户",
+        wan(a),
+        wan(p),
+        net(a, p),
+        delta(a, p),
+        wan(amt(l.filter((z) => z.cross))),
+      ];
+    });
+  }
+  const report = panel(
+    heading,
+    '<div class="grSummary">' +
+      ct(focus) +
+      " 户　" +
+      wan(amt(focus)) +
+      (view === 3
+        ? "　订单归属客户负责人"
+        : "　净增 " + net(amt(focus), prior(focus))) +
+      (owner != null || family != null
+        ? cmd(
+            () => change({ gView: owner != null ? 2 : 1 }),
+            "返回汇总",
+            "link",
+          )
+        : "") +
+      "</div>" +
+      gridTable(headers, data.slice(0, more)) +
+      (more < data.length
+        ? cmd(
+            () => {
+              S.gLimit = more + 10;
+              draw();
+            },
+            "查看更多 · 剩余 " + (data.length - more) + " 项",
+            "link grMore",
+          )
+        : ""),
+    tabs,
+  );
+  return planShell(
+    "增长分析",
+    (S.role === 1 ? areas[S.region] + "大区" : "全部区域") +
+      " · " +
+      (S.track === 2 && !S.channel ? "全部终端" : chs[S.channel]) +
+      " · 截至 2026 年 12 月 15 日",
+    summary +
+      matrix +
+      report +
+      (S.showGrid
+        ? crossGrid(rs)
+        : cmd(
+            () => {
+              S.showGrid = true;
+              draw();
+              root.querySelector(".xg")?.scrollIntoView?.({ block: "center" });
+            },
+            "查看客户与产品族矩阵",
+            "act",
+          )),
+    grHeader,
+  );
+}

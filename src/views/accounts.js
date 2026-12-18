@@ -1,0 +1,288 @@
+// The thresholds, last-year purchases and resource estimates are illustrative only.
+const tierLabels = ["大客户", "重点培育", "常规服务"];
+const qualified = (r) =>
+  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= 100;
+function betsFor(r) {
+  if (r.ch === 1) {
+    const x = (related.get(r.id) || []).find((t) => t.type === 0),
+      i = r.id % 4;
+    if (!x || i === 2) return [];
+    const [name, gain, days, proof, next] = [
+      [
+        "团餐园区扩点",
+        36,
+        6,
+        "两家食堂同意菜单测试",
+        "安排应用工程师联访，确认试用量",
+      ],
+      ["卤味档口试销", 12, 4, "三个档口已首购", "核实实际售出量，确认二次补货"],
+      [],
+      [
+        "便当配送导入",
+        16,
+        2,
+        "配送方已确认试吃时间",
+        "带标准样品联访，确认首批门店",
+      ],
+    ][i];
+    return [
+      {
+        r,
+        x,
+        name,
+        gain,
+        days,
+        proof,
+        next,
+        due: ["12/17", "12/18", "", "12/22"][i],
+      },
+    ];
+  }
+  return (related.get(r.id) || [])
+    .filter((t) => t.type === 3 && !t.done && t.stage >= 1 && t.stage < 5)
+    .map((x) => {
+      const gain = x.incrementWan,
+        days = x.supportDays;
+      return {
+        r,
+        x,
+        name: x.app + " · " + prods[x.product],
+        gain,
+        days,
+        proof: phase(x),
+        next: advice(x),
+        due: x.due.slice(5).replace("-", "/"),
+      };
+    });
+}
+function tierOf(r) {
+  return qualified(r) ? 0 : betsFor(r).length ? 1 : 2;
+}
+function tierBadge(r) {
+  const i = tierOf(r);
+  return '<span class="tier t' + i + '">' + tierLabels[i] + "</span>";
+}
+function roll(name, body, opened = false) {
+  return (
+    '<details class="fold"' +
+    (opened ? " open" : "") +
+    "><summary>" +
+    name +
+    '</summary><div class="stackPanels">' +
+    body +
+    "</div></details>"
+  );
+}
+function tierRules() {
+  return roll(
+    "分级依据",
+    "<p>上年净采购额满 100 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
+  );
+}
+function customerList() {
+  const rs = scope()
+    .slice()
+    .sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan);
+  const tabs =
+    '<div class="seg tierTabs">' +
+    ["全部", ...tierLabels]
+      .map((l, k) =>
+        cmd(
+          () => {
+            S.grade = k;
+            S.search = "";
+            draw();
+          },
+          l + " " + rs.filter((r) => !k || tierOf(r) === k - 1).length,
+          S.grade === k ? "sel" : "",
+        ),
+      )
+      .join("") +
+    "</div>";
+  const input =
+    '<input class="customerFind" type="search" name="lookup" placeholder="搜索客户" aria-label="搜索客户" value="' +
+    esc(S.search) +
+    '">';
+  return planShell(
+    S.track === 1 ? "我的经销商" : "我的终端客户",
+    rs.length + " 户",
+    '<div class="spread wrap clientTools">' +
+      tabs +
+      input +
+      '</div><div class="clientSheet" id="workRows">' +
+      customersTable(rs) +
+      "</div>" +
+      tierRules(),
+  );
+}
+function customersTable(rs) {
+  const list = rs.filter(
+    (r) =>
+      (!S.grade || tierOf(r) === S.grade - 1) &&
+      r.client.includes(S.search.trim()),
+  );
+  return gridTable(
+    ["客户", "服务分级", "上年净采购", "本月订单", "当前重点", "查看"],
+    list.map((r) => {
+      const x = mine().find((x) => x.baseId === r.id && x.type % 2 === 0),
+        b = betsFor(r).sort((a, b) => b.gain / b.days - a.gain / a.days)[0];
+      const open = () => {
+        S.plan = r.id;
+        draw(true);
+      };
+      return [
+        cmd(open, esc(r.client), "link"),
+        tierBadge(r),
+        r.isNew ? "本年新增" : fmtWan(r.priorYearWan),
+        money(r.now[0]) + " 万",
+        x && actionable(x) ? block(x) : b ? esc(b.name) : "常规跟进",
+        cmd(
+          open,
+          qualified(r) ? "年度计划" : b ? "项目跟进" : "客户详情",
+          "link",
+        ),
+      ];
+    }),
+  );
+}
+// Catalog queries and UI live in their own module. Keep the original
+// screen state while inspecting an application and release stale requests.
+let unmountCatalog = null;
+function catalogButton(r) {
+  if (!r || r.rd) return "";
+  return cmd(
+    () => {
+      S.catalogId = r.id;
+      draw(true);
+    },
+    icon("grid") + "成品 × 我方产品",
+    "matrixOpen",
+  );
+}
+function catalogScreen() {
+  return '<section class="matches" id="productMatches"><p>正在打开应用矩阵…</p></section>';
+}
+async function showCatalog() {
+  const node = root.querySelector("#productMatches");
+  if (!node) return;
+  const customer = S.catalogId;
+  try {
+    if (!document.getElementById("matchStyle")) {
+      const style = document.createElement("link");
+      style.id = "matchStyle";
+      style.rel = "stylesheet";
+      style.href = "/crm/matches.css";
+      style.onerror = () => style.remove();
+      document.head.append(style);
+    }
+    const { mount } = await import("/crm/matches.js");
+    if (!node.isConnected || S.catalogId !== customer) return;
+    unmountCatalog = mount(node, {
+      customer,
+      preview: access.preview,
+      close: () => {
+        S.catalogId = null;
+        draw(true);
+      },
+    });
+  } catch {
+    if (node.isConnected)
+      node.innerHTML =
+        "矩阵模块暂时不可用。" +
+        cmd(() => draw(), "重试", "link") +
+        cmd(
+          () => {
+            S.catalogId = null;
+            draw(true);
+          },
+          "返回上一页",
+          "link",
+        );
+  }
+}
+function customerPage() {
+  const r = scope().find((x) => x.id === S.plan);
+  if (!r) return customerList();
+  if (qualified(r)) return S.track === 1 ? dealerPlans() : keyPlans();
+  const x = mine().find((t) => t.baseId === r.id && t.type % 2 === 0),
+    projects =
+      r.ch === 1 ? [] : opportunities().filter((t) => t.baseId === r.id);
+  const base = x
+    ? panel(
+        "供货情况",
+        gridTable(
+          ["重点产品", "当前状态", "说明", "下一步"],
+          [
+            [
+              prods[x.product],
+              block(x),
+              reason(x),
+              cmd(() => detail(x), advice(x), "link"),
+            ],
+          ],
+        ),
+        demoFlow("拜访记录"),
+      )
+    : "";
+  const jobs = projects.length
+    ? panel(
+        "关联项目",
+        gridTable(
+          ["应用", "产品", "阶段", "下一步"],
+          projects.map((t) => [
+            dealLink(t, t.app),
+            prods[t.product],
+            phase(t),
+            t.next,
+          ]),
+        ),
+      )
+    : "";
+  const grow =
+    r.ch === 1 && betsFor(r).length
+      ? panel(
+          "重点跟进",
+          betsFor(r)
+            .map(
+              (b) =>
+                "<b>" +
+                b.name +
+                "</b> · " +
+                b.proof +
+                "<p>" +
+                b.next +
+                " · " +
+                b.due +
+                "</p>",
+            )
+            .join(""),
+          demoFlow("拜访记录"),
+        )
+      : "";
+  return planShell(
+    esc(r.client),
+    tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
+    facts([
+      ["本月订单", fmtWan(r.now[0] / 10), "去年同期 " + fmtWan(r.old[0] / 10)],
+      [
+        "订单同比",
+        delta(r.now[0], r.old[0]),
+        r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan),
+      ],
+    ]) +
+      grow +
+      jobs +
+      base,
+    '<div class="wrap">' +
+      catalogButton(r) +
+      cmd(
+        () => {
+          S.plan = null;
+          draw(true);
+        },
+        "返回客户列表",
+        "act",
+      ) +
+      "</div>",
+  );
+}

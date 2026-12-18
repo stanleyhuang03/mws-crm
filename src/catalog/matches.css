@@ -1,0 +1,211 @@
+#mws .matches {
+  display: grid;
+  gap: var(--s20);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#mws .matches header,
+#mws .match-options,
+#mws .match-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s12);
+  align-items: center;
+}
+#mws .matches header {
+  justify-content: space-between;
+}
+#mws .matches p {
+  margin-top: var(--s8);
+  line-height: 1.7;
+}
+#mws .matches select {
+  appearance: auto;
+  padding: var(--s8);
+  font-size: 14px;
+}
+#mws .match-scroll {
+  overflow: auto;
+  margin-block: var(--s16);
+}
+#mws .match-scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: var(--s4);
+}
+#mws .match-scroll th {
+  min-width: 96px;
+  font-weight: 550;
+  text-align: center;
+  font-size: 14px;
+}
+#mws .match-scroll th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper);
+  min-width: 136px;
+}
+#mws .match-scroll small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+#mws .match-scroll td {
+  text-align: center;
+  padding: 0;
+}
+#mws .match-scroll button {
+  width: 100%;
+  border-radius: 8px;
+  min-height: 44px;
+  text-align: center;
+  color: var(--ac);
+}
+#mws .match-scroll td button {
+  font-size: 13px;
+  background: #f3f5fa;
+  color: var(--mut);
+}
+#mws .match-scroll .mc-need {
+  background: #fff0db;
+  color: #8a5017;
+}
+#mws .match-scroll .mc-lead {
+  background: var(--soft);
+  color: var(--ac);
+}
+#mws .match-scroll .mc-supplied {
+  background: var(--tint);
+  color: var(--green);
+}
+#mws .match-scroll .mc-testing {
+  background: #e1edfc;
+  color: #205992;
+}
+#mws .match-scroll button:hover,
+#mws .match-scroll [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ac);
+}
+#mws .match-evidence {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s20);
+  margin-top: var(--s16);
+  border-top: 1px solid var(--edge);
+  padding-top: var(--s16);
+}
+#mws .match-evidence > div {
+  padding: var(--s16);
+  min-width: 0;
+}
+#mws .match-evidence > div:last-child {
+  background: var(--bg);
+  border-radius: 12px;
+}
+#mws .match-evidence h3 {
+  font-size: 17px;
+  margin-top: var(--s4);
+}
+#mws .match-options {
+  gap: var(--s8);
+  margin-top: var(--s12);
+}
+#mws .match-options small {
+  width: 100%;
+}
+#mws .match-options button {
+  border: 1px solid var(--edge);
+  padding: var(--s8);
+  border-radius: 8px;
+  font-size: 13px;
+}
+#mws .match-options button.picked {
+  background: var(--ac);
+  color: white;
+}
+
+@container (max-width:760px) {
+  #mws .match-evidence {
+    grid-template-columns: 1fr;
+    gap: var(--s8);
+  }
+  #mws .match-evidence > div {
+    padding: var(--s8);
+  }
+  #mws .match-scroll th:first-child {
+    min-width: 108px;
+  }
+  #mws .matches select {
+    max-width: 100%;
+  }
+}
+#mws .matches header:first-child {
+  padding-bottom: var(--s16);
+  border-bottom: 1px solid var(--edge);
+}
+#mws .matches .panel header {
+  border: 0;
+  padding: 0;
+}
+#mws .matches select {
+  width: auto;
+  min-height: 40px;
+  flex: 1;
+}
+#mws .match-scroll td .mc-empty {
+  background: var(--bg);
+  color: #92988f;
+}
+#mws .match-scroll td .mc-lead {
+  background: #f7f0df;
+  color: #77551c;
+}
+#mws .match-scroll td .mc-need {
+  background: #e5edf5;
+  color: #315c7a;
+}
+#mws .match-scroll td .mc-testing {
+  background: #ebe9f6;
+  color: #50457b;
+}
+#mws .match-scroll td .mc-supplied {
+  background: #dceee0;
+  color: #225139;
+}
+#mws .match-scroll td button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+  box-shadow: none;
+}
+#mws .match-evidence > div:last-child {
+  background: var(--soft);
+}
+#mws .match-pages small {
+  margin-right: auto;
+}
+#mws .match-scroll th button {
+  color: var(--ink);
+  font-weight: 550;
+}
+@container (max-width:720px) {
+  #mws .matches .panel header .wrap {
+    width: 100%;
+    gap: var(--s8);
+  }
+  #mws .match-scroll th:first-child {
+    min-width: 104px;
+    box-shadow: 4px 0 0 white;
+  }
+  #mws .match-scroll th {
+    min-width: 84px;
+    font-size: 13px;
+  }
+  #mws .match-scroll td button {
+    font-size: 12px;
+  }
+  #mws .matches p {
+    font-size: 13px;
+  }
+}
