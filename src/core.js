@@ -240,7 +240,10 @@ function fmtWan(n) {
 }
 function openFlow(name) {
   const { flows, flowHosts } = access.meta;
-  const url = URL.parse(flows?.[name]?.url);
+  let url = null;
+  try {
+    url = new URL(flows?.[name]?.url);
+  } catch {}
   if (url?.protocol === "https:" && Array.isArray(flowHosts) && flowHosts.includes(url.hostname))
     return `<a class="link flowLink" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
 
