@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+dist
+coverage
+tests
+docs
+*.md
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+.DS_Store
+.idea
+.vscode

@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fixtureTables } from "../server/data/sources/fixture.mjs";
+import { createDataService } from "../server/data/service.mjs";
+import { BitableConfigError } from "../server/data/sources/bitable.mjs";
+
+const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+const input = {
+  fixtures: await json("../demo/fixtures.json"),
+  masterdata: await json("../demo/masterdata.json"),
+  directory: await json("../demo/staff-directory.json"),
+};
+const base = fixtureTables(structuredClone(input));
+const LEAD = { openId: "ou_demo_m201", tenantKey: "demo-tenant" };
+
+// Scriptable source: each load() takes the next behaviour from `plan`
+// ("ok", an Error, or a deferred promise) and counts calls.
+function harness(env = {}) {
+  let now = 1_000_000;
+  const plan = [];
+  const source = {
+    name: "test",
+    loads: 0,
+    async load() {
+      source.loads++;
+      const step = plan.shift() ?? "ok";
+      if (step instanceof Error) throw step;
+      if (step?.promise) await step.promise;
+      return structuredClone(base);
+    },
+  };
+  const logs = [];
+  const make = () =>
+    createDataService({
+      source,
+      env: { CRM_DATA_TTL_SECONDS: "300", CRM_DATA_GRACE_SECONDS: "600", CRM_DATA_RETRY_SECONDS: "10", CRM_DATA_DEBOUNCE_SECONDS: "5", ...env },
+      clock: () => now,
+      log: (event, detail) => logs.push([event, detail]),
+    });
+  return { source, plan, logs, make, tick: (s) => (now += s * 1000), now: () => now };
+}
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+test("cache: serves within TTL, reloads after it", async () => {
+  const h = harness();
+  const svc = await h.make();
+  assert.equal(h.source.loads, 1);
+  const p = await svc.principal(LEAD);
+  h.tick(299);
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 1);
+  h.tick(2);
+  const snap = await svc.snapshot(p);
+  assert.equal(h.source.loads, 2);
+  assert.equal(snap.meta.stale, false);
+  assert.equal(snap.meta.loadedAt, new Date(h.now()).toISOString());
+});
+
+test("cache: concurrent expired reads share one load", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(301);
+  const gate = deferred();
+  h.plan.push(gate);
+  const reads = Array.from({ length: 5 }, () => svc.snapshot(p));
+  await new Promise((r) => setImmediate(r));
+  gate.resolve();
+  await Promise.all(reads);
+  assert.equal(h.source.loads, 2);
+});
+
+test("invalidate: debounced, bursts collapse into one reload", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  svc.invalidate({ type: "approval_instance" });
+  svc.invalidate({ type: "approval_instance" });
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 1, "within debounce of the last load");
+  h.tick(5);
+  for (let i = 0; i < 3; i++) svc.invalidate({ type: "task.updated" });
+  await svc.snapshot(p);
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 2);
+  h.tick(60);
+  svc.invalidate({ type: "bitable.record_changed" });
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 3, "an old load reloads at once");
+  assert.ok(h.logs.some(([e, d]) => e === "data.invalidated" && d.type === "bitable.record_changed"));
+});
+
+test("invalidate: an event during a load schedules a prompt reload", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(301);
+  const gate = deferred();
+  h.plan.push(gate);
+  const read = svc.snapshot(p);
+  await new Promise((r) => setImmediate(r));
+  svc.invalidate({ type: "task.updated" });
+  gate.resolve();
+  await read;
+  h.tick(6);
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 3);
+});
+
+test("failure: stale within grace, retry backoff, 503 after grace, recovery", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(301);
+  h.plan.push(Error("飞书超时"));
+  const stale = await svc.snapshot(p);
+  assert.equal(stale.meta.stale, true);
+  assert.equal(stale.meta.loadedAt, new Date(1_000_000).toISOString());
+  assert.ok(stale.sales.length > 0);
+  assert.equal(h.source.loads, 2);
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 2, "no retry inside backoff");
+  assert.deepEqual((await svc.health()).stale, true);
+  assert.equal((await svc.health()).ok, true);
+
+  h.tick(600);
+  h.plan.push(Error("飞书超时"));
+  await assert.rejects(svc.snapshot(p), { status: 503, message: "业务数据暂时不可用，请稍后重试" });
+  await assert.rejects(svc.matches(p, { customer: "0" }), { status: 503 });
+  await assert.rejects(svc.principal(LEAD), { status: 503 });
+  const health = await svc.health();
+  assert.deepEqual(health, { ok: false, source: "test", loadedAt: new Date(1_000_000).toISOString() });
+
+  h.tick(11);
+  const back = await svc.snapshot(p);
+  assert.equal(back.meta.stale, false);
+  assert.ok(h.logs.some(([e, d]) => e === "data.refresh_failed" && d.reason === "飞书超时"));
+});
+
+test("startup: unreachable source still starts and returns 503, never demo data", async () => {
+  const h = harness();
+  h.plan.push(Error("连接被拒绝"));
+  const svc = await h.make();
+  await assert.rejects(svc.principal(LEAD), { status: 503 });
+  assert.equal((await svc.health()).ok, false);
+  h.tick(10);
+  assert.ok(await svc.principal(LEAD));
+});
+
+test("startup: configuration errors stop the service", async () => {
+  const h = harness();
+  h.plan.push(new BitableConfigError(["数据表 customers：飞书错误码 1254045"]));
+  await assert.rejects(h.make(), BitableConfigError);
+  await assert.rejects(
+    createDataService({ env: { CRM_DATA_SOURCE: "bitable" }, feishu: {} }),
+    (e) => e instanceof BitableConfigError && /CRM_BITABLE_MAPPING/.test(e.message),
+  );
+  await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "bitable" } }), /飞书客户端/);
+  await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "csv" } }), /未知数据源/);
+  await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "fixture", CRM_DATA_TTL_SECONDS: "-1" } }), /非负/);
+});
+
+test("refresh guard: a source that loses most rows keeps the previous data", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(301);
+  const broken = structuredClone(base);
+  broken.tables.customers.forEach((c, i) => i % 2 && (c.ownerCode = "S999"));
+  h.source.load = async () => broken;
+  const snap = await svc.snapshot(p);
+  assert.equal(snap.meta.stale, true);
+  assert.equal(snap.sales.length, 80);
+  assert.ok(h.logs.some(([e]) => e === "data.validation"));
+  assert.ok(h.logs.some(([e, d]) => e === "data.refresh_failed" && /customers/.test(d.reason)));
+});
+
+test("health: counts and validation summary without business data", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const health = await svc.health();
+  assert.deepEqual(Object.keys(health).sort(), ["asOf", "loadedAt", "ok", "rows", "source", "stale", "validation"]);
+  assert.equal(health.asOf, "2026-12-15");
+  assert.deepEqual(health.rows, { sales: 80, portfolio: 164, samples: 120, staff: 19, catalogLinks: 484 });
+  assert.equal(health.validation.errors, 0);
+  assert.doesNotMatch(JSON.stringify(health), /[\u4e00-\u9fff]/, "no names or customer text");
+});
+
+test("tenant: configured tenant keys replace the fixture directory tenant", async () => {
+  const h = harness({ FEISHU_TENANT_KEYS: "tenant-a, tenant-b" });
+  const svc = await h.make();
+  assert.equal(await svc.principal(LEAD), null);
+  assert.ok(await svc.principal({ ...LEAD, tenantKey: "tenant-b" }));
+});

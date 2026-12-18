@@ -1,0 +1,163 @@
+{
+  "appToken": "bascnEXAMPLEAPPTOKEN0001",
+  "timezone": "Asia/Shanghai",
+  "flowHosts": ["applink.feishu.cn"],
+  "tables": {
+    "settings": {
+      "tableId": "tblEXAMPLESETTINGS",
+      "fields": {
+        "asOf": "数据日期",
+        "keyAccountWan": "年度计划门槛（万元）"
+      }
+    },
+    "regions": {
+      "tableId": "tblEXAMPLEREGIONS",
+      "fields": {
+        "code": "区域编码",
+        "name": "区域名称"
+      }
+    },
+    "staff": {
+      "tableId": "tblEXAMPLESTAFF",
+      "viewId": "vewEXAMPLEACTIVE",
+      "fields": {
+        "code": "员工工号",
+        "name": "姓名",
+        "openId": { "column": "飞书账号", "from": "person" },
+        "role": "CRM 岗位",
+        "regionCode": { "column": "所属区域", "from": "link" },
+        "monthlyTarget": "月度目标（千元）",
+        "active": "在职",
+        "engineer": "应用工程师"
+      }
+    },
+    "products": {
+      "tableId": "tblEXAMPLEPRODUCTS",
+      "fields": {
+        "code": "产品族编码",
+        "name": "产品族名称",
+        "need": "应用方向",
+        "reported": "纳入经营分析"
+      }
+    },
+    "flows": {
+      "tableId": "tblEXAMPLEFLOWS",
+      "fields": {
+        "name": "流程名称",
+        "url": "链接",
+        "kind": "类型"
+      }
+    },
+    "customers": {
+      "tableId": "tblEXAMPLECUSTOMERS",
+      "fields": {
+        "code": "金蝶客户编码",
+        "name": "客户名称",
+        "channel": "渠道",
+        "ownerCode": "负责业务员工号",
+        "regionCode": "区域编码",
+        "productCode": "主销产品族编码",
+        "priorYearNetWan": "上年净采购额（万元）",
+        "isNew": "新客户"
+      }
+    },
+    "customerMetrics": {
+      "tableId": "tblEXAMPLEMETRICS",
+      "fields": {
+        "customerCode": "金蝶客户编码",
+        "monthNow": "本月出库（千元）",
+        "quarterNow": "本季出库（千元）",
+        "monthPrior": "上年同月出库（千元）",
+        "quarterPrior": "上年同季出库（千元）",
+        "ageDays": "距上次订单天数",
+        "intervalDays": "常规补货间隔天数",
+        "lateDays": "超出补货天数",
+        "guidePrice": "指导价",
+        "price": "成交均价"
+      }
+    },
+    "customerTasks": {
+      "tableId": "tblEXAMPLETASKS",
+      "fields": {
+        "customerCode": { "column": "客户", "from": "link" },
+        "reason": "原因",
+        "next": "下一步",
+        "due": "截止日期",
+        "done": "已完成",
+        "assignee": { "column": "负责人", "from": "person" },
+        "priority": "优先",
+        "exec": "需执行",
+        "impact": "预计影响（千元）"
+      }
+    },
+    "engagements": {
+      "tableId": "tblEXAMPLEENGAGEMENTS",
+      "fields": {
+        "code": "跟进编号",
+        "type": "跟进类型",
+        "customerCode": { "column": "客户", "from": "link" },
+        "prospectName": "潜在客户名称",
+        "productCode": "产品族编码",
+        "stage": "阶段",
+        "age": "停留天数",
+        "impact": "预计影响（千元）",
+        "base": "基线用量",
+        "usage": "近期用量",
+        "cause": "原因",
+        "launch": "上市天数",
+        "stores": "门店数",
+        "app": "应用",
+        "due": "截止日期",
+        "assignee": { "column": "负责人", "from": "person" },
+        "done": "已完成",
+        "norm": "常规库存",
+        "sold": "动销",
+        "stock": "库存",
+        "transit": "在途",
+        "gap": "补货偏差天数",
+        "interval": "补货间隔天数",
+        "elapsed": "距上次补货天数",
+        "days": "进行天数",
+        "incrementWan": "预计增量（万元）",
+        "supportDays": "支持天数",
+        "production": "首次量产日期",
+        "amount": "首单数量"
+      }
+    },
+    "samples": {
+      "tableId": "tblEXAMPLESAMPLES",
+      "fields": {
+        "code": "试样编号",
+        "customerCode": { "column": "客户", "from": "link" },
+        "engineerCode": { "column": "应用工程师", "from": "person" },
+        "productCode": "产品族编码",
+        "date": "寄样日期",
+        "group": "进度",
+        "won": "已转化",
+        "days": "等待天数",
+        "hours": "投入工时",
+        "impact": "预计影响（千元）",
+        "reason": "原因",
+        "next": "下一步",
+        "due": "截止日期",
+        "done": "已完成"
+      }
+    },
+    "catalogLinks": {
+      "tableId": "tblEXAMPLECATALOG",
+      "fields": {
+        "code": "关联编号",
+        "customerCode": { "column": "客户", "from": "link" },
+        "subject": "下游主体",
+        "finishedProduct": "成品或应用",
+        "productCode": "我方产品族编码",
+        "status": "状态",
+        "basis": "依据",
+        "question": "待确认问题",
+        "next": "下一步",
+        "source": "证据来源",
+        "branch": "采购路径待定"
+      }
+    }
+  }
+}

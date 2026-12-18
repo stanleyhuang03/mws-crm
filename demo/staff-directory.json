@@ -1,0 +1,25 @@
+{
+  "说明": "虚构的演示员工目录，仅用于测试和本地员工模式演练。open_id、编码、租户均为编造，不得替换为真实账号后提交到仓库；演练真实登录时用 CRM_STAFF_DIRECTORY 指向仓库外的文件。sales/engineer 为 demo/masterdata.json 中 staff/engineers 的序号。",
+  "tenantKey": "demo-tenant",
+  "staff": [
+    { "code": "S001", "openId": "ou_demo_s001", "sales": 0 },
+    { "code": "S002", "openId": "ou_demo_s002", "sales": 1 },
+    { "code": "S003", "openId": "ou_demo_s003", "sales": 2 },
+    { "code": "S004", "openId": "ou_demo_s004", "sales": 3 },
+    { "code": "S005", "openId": "ou_demo_s005", "sales": 4 },
+    { "code": "S006", "openId": "ou_demo_s006", "sales": 5 },
+    { "code": "S007", "openId": "ou_demo_s007", "sales": 6 },
+    { "code": "S008", "openId": "ou_demo_s008", "sales": 7 },
+    { "code": "S009", "openId": "ou_demo_s009", "sales": 8 },
+    { "code": "S010", "openId": "ou_demo_s010", "sales": 9 },
+    { "code": "E01", "engineer": 0 },
+    { "code": "E02", "engineer": 1 },
+    { "code": "E03", "engineer": 2 },
+    { "code": "E04", "engineer": 3 },
+    { "code": "M101", "openId": "ou_demo_m101", "name": "演示华南大区经理", "role": 1, "region": 0 },
+    { "code": "M102", "openId": "ou_demo_m102", "name": "演示华东大区经理", "role": 1, "region": 1 },
+    { "code": "M201", "openId": "ou_demo_m201", "name": "演示项目负责人", "role": 2 },
+    { "code": "M202", "openId": "ou_demo_m202", "name": "演示已停用账号", "role": 2, "active": false },
+    { "code": "M301", "openId": "ou_demo_m301", "name": "演示研发总监", "role": 3 }
+  ]
+}
