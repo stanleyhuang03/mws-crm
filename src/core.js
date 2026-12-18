@@ -54,7 +54,8 @@ const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
   baseline = (text) => hasPriorYear() ? text : "无基期",
   yearRate = (a, b, empty = "同期无订单") =>
     baseline(b ? sign((a / b - 1) * 100) + "%" : empty);
-const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
+// Rounded to 1e-6 so decimal inputs (e.g. 2.3 hours) never print as 11058.099999999995.
+const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
   range = (n) => Array.from({ length: n }, (_, i) => i),
   esc = (s) =>
     String(s ?? "暂无")

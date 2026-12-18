@@ -1,37 +1,93 @@
 # 销售工作台
 
-`mws-crm` 是一线销售、区域经理、项目负责人和研发总监共用的客户经营前端。当前交付 **v0.1.1 只读演示**，使用虚构数据。可在 [现有站点](https://stanley-huang.com/crm/) 查看原型，线上版本可能与本仓库不同。
+`mws-crm` 是一线业务、大区经理、项目负责人和研发总监共用的客户经营工作台。它只读：浏览器从不写数据，所有新增和变更走飞书表单或审批。
 
-## 本地启动
+当前版本 **v0.2.0**。仓库包含两部分：
 
-使用 Node.js 24 和 npm。无第三方运行依赖，无需安装依赖、数据库或飞书账号。
+- **前端**（`src/`）：一个单页应用，静态演示和员工服务共用同一份代码。
+- **员工服务**（`server/`）：零第三方依赖的 Node.js 服务。负责飞书登录、读取数据源、按岗位裁剪数据、接收飞书事件。
+
+仓库是公开的。所有数据都是虚构的。不要提交真实客户、人员、订单或凭据。
+
+## 三种运行方式
+
+需要 Node.js 24（`package.json` 的 `engines`）。没有第三方依赖，不需要 `npm install`。
+
+### 1. 静态演示（界面评审）
 
 ```sh
 npm test
 npm run dev
 ```
 
-打开 [本地工作台](http://127.0.0.1:4173/crm/)。修改文件后停止并重新运行。端口冲突时用 `PORT=4180 npm run dev`。执行 `npm run build` 可在 `dist/crm/` 生成独立演示文件。静态站点须以 `dist/` 为根目录。禁止直接用文件协议打开，禁止将演示产物指向企业数据。
+打开 <http://127.0.0.1:4173/crm/>。端口冲突时用 `PORT=4180 npm run dev`。左上角可切换演示岗位。数据来自 `demo/`，每次启动都会重新构建 `dist/crm/`。改代码后停止并重新运行。
 
-## 从一次拜访开始验收
+`npm run build` 只生成 `dist/crm/`。静态站点须以 `dist/` 为根目录。不要用文件协议直接打开。
 
-1. 一线业务 → 经销商 → 今天要办。点事项核对负责人、下一步和来源。表单按钮仅提示当前流程未接入。
-2. 我的客户 → 汕头丰禾商行。核对铺货、动销、补货和联访，再进入成品矩阵核实下游终端。
-3. 终端客户 → 我的客户 → 汕头瑞味食品。核对大客户计划，进入成品矩阵，选择水饺、采购路径与验证问题。切换常规客户，确认没有年度计划。
-4. 左上角切换岗位，核对区域经营、项目增长和研发转化。岗位选择器仅供演示。
+### 2. 员工服务演练（虚构数据）
 
-## 团队入口
+用演示样本（fixture）或三年模拟数据（synthetic）走一遍与生产相同的服务端流程：校验 → 推导 → 裁剪 → 接口。以下是能启动的最小环境变量：
 
-| 工作 | 说明 |
+```sh
+CRM_BASE_URL=http://localhost:8787 \
+FEISHU_APP_ID=cli_demo FEISHU_APP_SECRET=demo \
+FEISHU_TENANT_KEYS=demo-tenant \
+SESSION_SECRET=0123456789abcdef0123456789abcdef \
+CRM_DATA_SOURCE=fixture CRM_ALLOW_FIXTURE=1 \
+npm run serve:staff
+```
+
+- 检查：`curl http://127.0.0.1:8787/healthz` 返回 `{"ok":true,"source":"fixture",...}`。
+- 换成模拟数据：`CRM_DATA_SOURCE=synthetic`（默认 1,400 个虚构客户、36 个月出库，启动约需数秒）。
+- 打开 `/crm/` 会跳转到飞书授权页。占位应用凭证无法真正登录。要在演练中登录，需填入试点应用的真实 `FEISHU_APP_ID`/`FEISHU_APP_SECRET`/`FEISHU_TENANT_KEYS`，并用 `CRM_STAFF_DIRECTORY` 指向仓库外的员工目录文件（格式见 `demo/staff-directory.json`）。
+- `CRM_ALLOW_FIXTURE=1` 只能在演练中使用。生产环境禁止设置。
+
+### 3. 员工服务接入多维表格（试点与生产）
+
+```sh
+cp config/bitable-mapping.example.json /安全目录/bitable-mapping.json   # 按实际表填写
+CRM_BASE_URL=https://crm.example.com \
+FEISHU_APP_ID=… FEISHU_APP_SECRET=… FEISHU_TENANT_KEYS=… SESSION_SECRET=… \
+CRM_BITABLE_MAPPING=/安全目录/bitable-mapping.json \
+npm run serve:staff
+```
+
+`CRM_DATA_SOURCE` 默认就是 `bitable`。完整步骤、全部环境变量、Docker、反向代理和回滚见[部署手册](docs/deploy.md)。
+
+## 架构一览
+
+```text
+金蝶（经同步任务）+ 飞书多维表格 ──┐
+                                   ▼  server/data/sources/{bitable,fixture,synthetic}.mjs
+                         规范化表 → 校验（schema.mjs）→ 出库推导（shipments.mjs）
+                                   ▼
+                 view-model + 字段白名单 + 策略开关（viewmodel.mjs）+ 系统信号（signals.mjs）
+                                   ▼  按登录身份裁剪（scope.mjs）
+     飞书 OAuth 登录（auth.mjs）→ GET /crm/state → 浏览器（src/，只读渲染）
+     写入：GET /crm/flow → 飞书表单/审批 → 飞书事件（feishu/events.mjs）→ 台账（flows.mjs）→ 缓存失效
+```
+
+详见[架构说明](docs/architecture.md)。
+
+## 文档索引
+
+| 读者与目的 | 文档 |
 | --- | --- |
-| 改功能、提交拉取请求 | [贡献指南](CONTRIBUTING.md) |
-| 熟悉模块、字段、业务和权限 | [代码与数据契约](docs/architecture.md) |
-| 配置 GitHub、版本和回滚 | [仓库管理](docs/releases.md) |
-| 对接原型站 | [站点交接](docs/site.md) |
-| 企业自建应用配置与验收 | [飞书上线手册](docs/feishu.md) |
-| 报告安全问题 | [安全手册](SECURITY.md) |
-| 查看改动 | [版本记录](CHANGELOG.md) |
+| 接手的编码代理和开发者（先读） | [AGENTS.md](AGENTS.md) |
+| 模块、数据流、安全模型、失败行为 | [架构说明](docs/architecture.md) |
+| 首次部署、环境变量、接入真实表格 | [部署手册](docs/deploy.md) |
+| 飞书应用配置、权限、事件、验收 | [飞书上线手册](docs/feishu.md) |
+| 规范化表、字段、出库推导、策略开关 | [数据契约](docs/data-contract.md) |
+| 系统信号规则 | [信号规则](docs/signals.md) |
+| 模拟数据与性能预算 | [性能基准](docs/performance.md) |
+| 演示数据的推导字段 | [演示推导说明](demo/DERIVED.md) |
+| 产品原则与待管理层决定的政策 | [产品原则](docs/product-principles.md) |
+| 提交改动、评审 | [贡献指南](CONTRIBUTING.md) |
+| 分支保护、版本、回滚 | [仓库管理](docs/releases.md) |
+| 同步到原站点 | [站点交接](docs/site.md) |
+| 安全问题 | [安全手册](SECURITY.md) |
+| 改动记录 | [版本记录](CHANGELOG.md) |
 
 ## 发布边界
 
-独立仓库只交付客户经营前端及模拟数据。原个人网站的 Astro 路由、身份服务和部署配置不在本仓库。不要将本仓库的静态文件当成员工系统。CRM 拉取请求完成合并后，原型站更新和飞书上线由对应维护人分别发布、验收、登记。
+本仓库交付工作台前端、员工服务和虚构数据。不包含：金蝶到多维表格的同步任务、真实映射文件、密钥、部署平台配置。原个人站点的路由和身份服务不在本仓库。合并代码不等于上线：员工服务部署和飞书应用发布分别审批、验收、登记。

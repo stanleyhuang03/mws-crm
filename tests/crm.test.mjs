@@ -621,3 +621,12 @@ test("演示出库：确定性、36 个月、末次出库与未出库天数一�
     }
   }
 });
+
+test("研发工时为小数时合计不出现浮点尾数", async () => {
+  const state = snapshot(data, 3, meta);
+  for (const r of state.samples) r.hours += 0.1; // decimal hours, as from a real timesheet
+  const app = await workbench(state);
+  const text = app.root.innerHTML.replace(/<[^>]*>/g, " ");
+  assert.match(text, /小时/);
+  assert.doesNotMatch(text, /\d\.\d{5,}/);
+});

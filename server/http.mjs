@@ -1,6 +1,8 @@
 // HTTP layer of the staff BFF: routing, session gate, security headers, CSRF,
 // rate limiting, Feishu event callback and audit logging.
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+import { brotliCompress, brotliCompressSync, constants as zlibConstants, gzip, gzipSync } from "node:zlib";
 import { createAuth, redirect, sendPage } from "./auth.mjs";
 import { createCookies } from "./sessions.mjs";
 import { parseCallback, createDeduper, normalizeEvent, EventError } from "./feishu/events.mjs";
@@ -33,9 +35,46 @@ class HttpError extends Error {
   }
 }
 
+// Compression -------------------------------------------------------------
+// Snapshots are large JSON (a project lead's is ~3 MB raw, ~250 KB gzipped)
+// and phones are on mobile networks, so text bodies are compressed when the
+// client asks. Small bodies are not worth the CPU.
+const COMPRESS_MIN = 1024;
+const BR_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
+const gzipAsync = promisify(gzip);
+const brotliAsync = promisify(brotliCompress);
+
+/** Picks "br", "gzip" or null from an Accept-Encoding header (q=0 means refused). */
+export function pickEncoding(header) {
+  const accepted = new Map();
+  for (const part of String(header ?? "").toLowerCase().split(",")) {
+    const [name, ...params] = part.split(";").map((s) => s.trim());
+    if (!name) continue;
+    const q = params.find((p) => p.startsWith("q="));
+    accepted.set(name, q ? Number(q.slice(2)) : 1);
+  }
+  const ok = (name) => (accepted.get(name) ?? accepted.get("*") ?? 0) > 0;
+  return ok("br") ? "br" : ok("gzip") ? "gzip" : null;
+}
+
+/** Writes a complete response, compressed when worthwhile and accepted. */
+async function send(res, status, headers, body, precompressed) {
+  res.setHeader("Vary", "Accept-Encoding");
+  let out = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const encoding = out.length >= COMPRESS_MIN ? pickEncoding(res.req?.headers?.["accept-encoding"]) : null;
+  if (encoding) {
+    out = precompressed?.[encoding] ?? (await (encoding === "br" ? brotliAsync(out, BR_OPTIONS) : gzipAsync(out)));
+    headers = { ...headers, "Content-Encoding": encoding };
+  }
+  if (res.destroyed) return;
+  res.writeHead(status, { ...headers, "Content-Length": out.length });
+  res.end(out);
+}
+
 function json(res, status, body, headers = {}) {
-  res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(body));
+  return send(res, status, { ...headers, "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body)).catch(
+    () => res.destroy(),
+  );
 }
 
 function readBody(req, limit) {
@@ -105,7 +144,12 @@ function prepareAssets(assets) {
         throw Error('index.html 缺少 data-view 属性，无法切换为员工模式');
       content = staff;
     }
-    files.set(name, { body: Buffer.from(content), type: TYPES[name.split(".").pop()] });
+    const buf = Buffer.from(content);
+    files.set(name, {
+      body: buf,
+      type: TYPES[name.split(".").pop()],
+      encoded: buf.length >= COMPRESS_MIN ? { gzip: gzipSync(buf), br: brotliCompressSync(buf, BR_OPTIONS) } : null,
+    });
   }
   if (!files.has("index.html")) throw Error("构建产物缺少 index.html");
   return files;
@@ -221,21 +265,19 @@ export function createApp({
   async function index(req, res, ctx) {
     if (!(await authenticate(req, ctx))) return redirect(res, "/crm/auth/login");
     const f = files.get("index.html");
-    res.writeHead(200, { "Content-Type": f.type });
-    res.end(f.body);
+    await send(res, 200, { "Content-Type": f.type }, f.body, f.encoded);
   }
 
   const asset = (name) => async (req, res, ctx) => {
     if (!(await authenticate(req, ctx))) return expired(req, res);
     const f = files.get(name);
-    res.writeHead(200, { "Content-Type": f.type });
-    res.end(f.body);
+    await send(res, 200, { "Content-Type": f.type }, f.body, f.encoded);
   };
 
   async function state(req, res, ctx) {
     const session = await authenticate(req, ctx);
     if (!session) return expired(req, res);
-    json(res, 200, await data.snapshot(session.principal));
+    await json(res, 200, await data.snapshot(session.principal));
   }
 
   async function matches(req, res, ctx, url) {
@@ -244,7 +286,7 @@ export function createApp({
     const query = parseMatchesQuery(url.searchParams);
     if (!query) throw new HttpError(400, "参数无效");
     ctx.customer = query.customer;
-    json(res, 200, await data.matches(session.principal, query));
+    await json(res, 200, await data.matches(session.principal, query));
   }
 
   async function logout(req, res, ctx) {

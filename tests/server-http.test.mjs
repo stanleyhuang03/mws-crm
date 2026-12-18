@@ -358,3 +358,54 @@ test("events: disabled without keys, body limit enforced", async (t) => {
   });
   assert.equal(big.status, 413);
 });
+
+// Compression ---------------------------------------------------------------
+
+test("compression: gzip/br on request for large JSON and assets, Vary set, small bodies plain", async (t) => {
+  const { pickEncoding } = await import("../server/http.mjs");
+  assert.equal(pickEncoding("gzip, deflate, br"), "br");
+  assert.equal(pickEncoding("gzip"), "gzip");
+  assert.equal(pickEncoding("br;q=0, gzip;q=0.5"), "gzip");
+  assert.equal(pickEncoding("*"), "br");
+  assert.equal(pickEncoding("identity"), null);
+  assert.equal(pickEncoding(undefined), null);
+
+  const { request } = await import("node:http");
+  const { gunzipSync, brotliDecompressSync } = await import("node:zlib");
+  const big = Array.from({ length: 5000 }, (_, i) => ({ id: "C" + i, name: "客户" + i }));
+  const ctx = await setup({ data: { snapshot: async () => ({ role: 0, sales: big }) } });
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  const port = new URL((await ctx.req("/healthz")).url).port;
+  const raw = (path, encoding) =>
+    new Promise((resolve, reject) => {
+      const headers = { cookie };
+      if (encoding) headers["accept-encoding"] = encoding;
+      request({ host: "127.0.0.1", port, path, headers }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c)).on("end", () => resolve({ res, body: Buffer.concat(chunks) }));
+      }).on("error", reject).end();
+    });
+
+  const plain = await raw("/crm/state");
+  assert.equal(plain.res.headers["content-encoding"], undefined);
+  assert.equal(plain.res.headers.vary, "Accept-Encoding");
+  assert.equal(JSON.parse(plain.body).sales.length, 5000);
+
+  const gz = await raw("/crm/state", "gzip");
+  assert.equal(gz.res.headers["content-encoding"], "gzip");
+  assert.equal(gz.res.headers.vary, "Accept-Encoding");
+  assert.equal(gz.res.headers["cache-control"], "no-store");
+  assert.equal(+gz.res.headers["content-length"], gz.body.length);
+  assert.ok(gz.body.length < plain.body.length / 4);
+  assert.deepEqual(JSON.parse(gunzipSync(gz.body)), JSON.parse(plain.body));
+
+  const br = await raw("/crm/state", "gzip, br");
+  assert.equal(br.res.headers["content-encoding"], "br");
+  assert.deepEqual(JSON.parse(brotliDecompressSync(br.body)), JSON.parse(plain.body));
+
+  // Small bodies (tiny assets, errors) are sent as-is.
+  const small = await raw("/crm/app.js", "gzip");
+  assert.equal(small.res.headers["content-encoding"], undefined);
+  assert.equal(String(small.body), "app()");
+});

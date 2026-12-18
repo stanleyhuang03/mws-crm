@@ -1,0 +1,165 @@
+# 部署手册（试点首次部署）
+
+本文写给运维和接手开发者。按顺序执行。飞书后台配置见[飞书上线手册](feishu.md)，架构见[架构说明](architecture.md)。
+
+原则：先用虚构数据演练，再接真实表格。接真实表格和表单只改两个配置文件和环境变量，不改代码。
+
+## 1. 准备
+
+| 项目 | 要求 |
+| --- | --- |
+| 运行环境 | Node.js 24，或 Docker（镜像基于 `node:24-alpine`） |
+| 网络 | 出站可达 `open.feishu.cn`、`accounts.feishu.cn`；入站只经反向代理 |
+| 域名 | 一个 HTTPS 源地址，例如 `https://crm.example.com`，桌面和手机网络都可达 |
+| 飞书 | 已创建企业自建应用，见[飞书上线手册第二节](feishu.md#二创建应用) |
+| 密钥管理 | 部署平台的密钥服务，存 App Secret、会话密钥、事件密钥 |
+| 实例数 | **只能单实例**。会话、事件去重和流程台账都在进程内存 |
+
+## 2. 环境变量
+
+由 `server/config.mjs`、`server/data/service.mjs` 和 `server/data/sources/*.mjs` 读取。配置错误时启动失败，并一次列出全部问题。`.env.example` 只列出了部分变量，以本表为准。
+
+### 必填
+
+| 变量 | 说明 |
+| --- | --- |
+| `CRM_BASE_URL` | 源地址（协议+域名+端口，不带路径）。必须 https，只有 `localhost`/`127.0.0.1`/`[::1]` 允许 http。回调地址由它拼出：`<CRM_BASE_URL>/crm/auth/callback` |
+| `FEISHU_APP_ID` | 应用 App ID |
+| `FEISHU_APP_SECRET` | 应用 App Secret（密钥） |
+| `FEISHU_TENANT_KEYS` | 允许登录的 `tenant_key`，逗号分隔 |
+| `SESSION_SECRET` | Cookie 签名密钥，至少 32 字节。生成：`openssl rand -base64 48` |
+| `CRM_BITABLE_MAPPING` | 多维表格映射文件路径。数据源为 `bitable`（默认）时必填 |
+
+### 可选
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | 监听地址。容器内为 `0.0.0.0`（Dockerfile 已设） |
+| `PORT` | `8787` | 监听端口 |
+| `SESSION_TTL_MINUTES` | `480` | 会话绝对有效期，5–10080 |
+| `FEISHU_EVENT_VERIFICATION_TOKEN` | 空 | 事件 Token。与下一项必须同时配置；都空则关闭事件回调 |
+| `FEISHU_EVENT_ENCRYPT_KEY` | 空 | 事件 Encrypt Key（密钥） |
+| `FEISHU_API_BASE` | `https://open.feishu.cn` | 一般不改 |
+| `FEISHU_ACCOUNTS_BASE` | `https://accounts.feishu.cn` | 一般不改 |
+| `CRM_TRUST_PROXY` | `0` | 设为 `1` 时按 `X-Forwarded-For` 最后一跳识别客户端 IP（限流用）。只在可信反向代理后开启 |
+| `CRM_DATA_SOURCE` | `bitable` | `bitable`、`fixture`、`synthetic` |
+| `CRM_ALLOW_FIXTURE` | `0` | `fixture`/`synthetic` 必须设为 `1`。**生产禁止** |
+| `CRM_DATA_TTL_SECONDS` | `300` | 数据缓存有效期 |
+| `CRM_DATA_GRACE_SECONDS` | `900` | 刷新失败后，TTL 之外继续返回旧数据（标 stale）的时长 |
+| `CRM_DATA_RETRY_SECONDS` | `15` | 刷新失败后多久再试 |
+| `CRM_DATA_DEBOUNCE_SECONDS` | `5` | 事件触发重读的去抖间隔 |
+| `CRM_DATA_MAX_REJECT_RATIO` | `0.2` | 客户、指标、跟进、试样表中被校验排除的行占比超过此值即视为刷新失败 |
+| `CRM_FLOWS_CONFIG` | 空 | 流程注册表路径。空则所有流程显示「流程尚未接入」 |
+| `CRM_FLOW_HOSTS` | `feishu.cn` | 流程网址允许的域名（含子域），逗号分隔 |
+| `CRM_FLOW_RECONCILE_MINUTES` | `15` | 对账间隔，0 关闭，最大 1440 |
+| `CRM_STAFF_DIRECTORY` | `demo/staff-directory.json` | 仅 `fixture`：员工目录文件。真实账号的目录放仓库外 |
+| `CRM_SYNTHETIC_SEED`、`_CUSTOMERS`、`_MONTHS`、`_AS_OF`、`_SCALE` | 7、1400、36、2026-12-15、1 | 仅 `synthetic`：模拟数据参数，见[性能基准](performance.md) |
+
+## 3. 先用虚构数据演练
+
+在目标机器上确认服务能启动、健康检查和登录跳转正常。
+
+```sh
+CRM_BASE_URL=http://localhost:8787 \
+FEISHU_APP_ID=cli_demo FEISHU_APP_SECRET=demo \
+FEISHU_TENANT_KEYS=synthetic-tenant \
+SESSION_SECRET=0123456789abcdef0123456789abcdef \
+CRM_DATA_SOURCE=synthetic CRM_ALLOW_FIXTURE=1 \
+npm run serve:staff
+```
+
+另开终端：
+
+```sh
+curl -s http://127.0.0.1:8787/healthz
+# {"ok":true,"source":"synthetic","asOf":"2026-12-15","loadedAt":"…"}
+curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/crm/auth/login
+# 302 https://accounts.feishu.cn/open-apis/authen/v1/authorize?client_id=cli_demo&…&code_challenge_method=S256
+```
+
+要在演练中真正登录：换成试点应用的真实凭据和租户，`CRM_BASE_URL` 换成已登记回调的地址，`CRM_DATA_SOURCE=fixture`，并用 `CRM_STAFF_DIRECTORY` 指向仓库外的目录文件，把测试账号的 open_id 写进去（格式同 `demo/staff-directory.json`，`tenantKey` 与 `FEISHU_TENANT_KEYS` 一致）。
+
+## 4. 接入真实多维表格和表单（不改代码）
+
+### 4.1 多维表格映射
+
+1. 复制 `config/bitable-mapping.example.json` 到仓库外的受控目录。
+2. 填 `appToken`（多维表格 URL 中 `/base/` 后的部分）、每张表的 `tableId`（可选 `viewId`）、模型字段到列名的映射。字段含义见[数据契约](data-contract.md)。人员列写 `{"column": "列名", "from": "person"}`，关联列写 `"from": "link"`。
+3. `flowHosts` 列出主数据 `flows` 表中链接允许的域名；`timezone` 默认 `Asia/Shanghai`。
+4. 在飞书中把应用添加为这些多维表格的协作者（可阅读）。
+5. 离线校验映射文件，一次列出所有问题：
+
+```sh
+node -e "import('./server/data/sources/bitable.mjs').then(m=>m.readMapping(process.argv[1])).then(()=>console.log('映射有效'),e=>{console.error(e.message);process.exit(1)})" /安全目录/bitable-mapping.json
+```
+
+6. 设置表（`settings`）中的策略开关默认全部关闭。管理层书面确认后才能逐项打开，见[产品原则](product-principles.md#策略开关)。
+
+### 4.2 流程注册表
+
+1. 复制 `config/flows.example.json` 到受控目录，填表单分享链接、`prefill`、`watch`（落表的 `appToken`、`tableId`、存放 `crm_ref` 的列名）。
+2. 校验：
+
+```sh
+CRM_FLOW_HOSTS=feishu.cn node -e "import('./server/flows.mjs').then(m=>m.loadFlowRegistry(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')),{hosts:(process.env.CRM_FLOW_HOSTS||'feishu.cn').split(',')})).then(r=>console.log('流程有效：'+[...r.keys()].join(', ')),e=>{console.error(e.message);process.exit(1)})" /安全目录/flows.json
+```
+
+3. 设置 `CRM_FLOWS_CONFIG=/安全目录/flows.json`。
+4. 注意：前端按主数据中的流程名称（目前是中文）请求 `/crm/flow`，而注册表名称只允许小写 ASCII，两边暂时对不上。见 [AGENTS.md 已知限制](../AGENTS.md#已知限制与待办)。
+
+## 5. Docker 部署
+
+> 本节命令未在仓库的 CI 环境中运行过（无 Docker 守护进程）。首次部署时在目标机器上逐条验证。
+
+```sh
+docker build -t mws-crm:0.2.0 .
+docker run -d --name mws-crm --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 \
+  --env-file /安全目录/crm.env \
+  -v /安全目录/crm-config:/app/secrets:ro \
+  mws-crm:0.2.0
+```
+
+- `crm.env` 中写 `CRM_BITABLE_MAPPING=/app/secrets/bitable-mapping.json`、`CRM_FLOWS_CONFIG=/app/secrets/flows.json`。密钥优先由部署平台注入，不写入镜像。
+- 镜像以 `node` 用户运行，只有 `/app/dist` 可写（启动时构建前端）。
+- 镜像自带 `HEALTHCHECK`，每 30 秒请求 `/healthz`。
+- 只发布到 `127.0.0.1`，由反向代理对外。
+
+## 6. 反向代理与 TLS
+
+- 由代理终止 TLS，转发到 `127.0.0.1:8787`。`CRM_BASE_URL` 写对外的 https 地址。
+- 设置 `CRM_TRUST_PROXY=1`。服务取 `X-Forwarded-For` 的**最后一跳**，即直接相连的代理写入的地址。只适用于一层代理；多层代理时，最外层之外的跳数会被当作客户端，需先调整代理配置。
+- 不要在代理层缓存任何 `/crm/` 响应。服务已返回 `Cache-Control: no-store`。
+- 代理超时不小于 30 秒（服务端请求超时 30 秒）。请求体：事件回调最大 1 MB。
+- `/crm/feishu/events` 必须可从公网访问（飞书推送）。`/healthz` 可只对内网开放。
+
+## 7. 健康检查
+
+`GET /healthz` 不需要登录、不限流。
+
+| 返回 | 含义 |
+| --- | --- |
+| 200 `{"ok":true,"source":…,"asOf":…,"loadedAt":…}` | 数据可用（可能是宽限期内的旧数据） |
+| 503 `{"ok":false,"source":…}` | 数据源不可用且超过宽限期，或从未成功加载 |
+
+日志为每行一个 JSON，写到标准输出。关注 `level:"error"`、`msg:"data.refresh_failed"`、`data.validation`、`flow.*`。
+
+## 8. 冒烟测试
+
+- [ ] `/healthz` 返回 200，`source` 为 `bitable`，`asOf` 是最新数据日期。
+- [ ] 未登录访问 `/crm/` 跳转到飞书授权页；`/crm/state` 返回 401。
+- [ ] 试点账号登录后看到本人客户；非试点账号看到「尚未开通」。
+- [ ] 两个不同区域的账号互相看不到对方客户；手工改 `customer` 参数得到 404。
+- [ ] `/crm/state` 响应中没有被关闭的策略开关字段，没有成本、利润字段。
+- [ ] 打开一个流程链接，飞书表单的预填值正确；提交后 `GET /crm/flows` 中状态变为 `submitted`。
+- [ ] 飞书后台保存事件请求地址时校验通过；修改一条多维表格记录后，去抖间隔（默认 5 秒）之后的请求读到新数据。
+- [ ] 断开数据源（如临时移除协作者）：宽限期内页面提示旧数据时间，之后 503，不出现演示数据。
+- [ ] `POST /crm/logout` 后再访问 `/crm/state` 返回 401。
+
+## 9. 回滚
+
+1. 保留上一个已验收镜像标签和配套的 `crm.env`、两个配置文件。
+2. 回滚：停止当前容器，用上一个镜像和配套配置重新 `docker run`。会话在内存中，回滚后全员重新登录，这是预期行为。
+3. 只回滚配置（映射或流程注册表）时，替换文件后重启容器。
+4. 越权或数据误公开：先停服务或在代理层阻断 `/crm/`，再按[安全手册](../SECURITY.md)处置。不要把公开演示站当替代入口。
+5. 飞书侧（权限、主页、事件）单独回滚，见[飞书上线手册第十节](feishu.md#十发布记录和回滚)。版本登记见[仓库管理](releases.md)。
