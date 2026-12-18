@@ -4,7 +4,13 @@
 // the base64-decoded payload.
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 
-const MAX_SKEW_S = 5 * 60;
+// Feishu redelivers a failed push after 15 s, 5 min, 1 h and 6 h (~7.1 h in
+// all), and does not document that the timestamp is refreshed. A tight window
+// would drop those retries, so the window matches the de-duplication TTL
+// instead: replay protection rests on the signature (which covers the
+// timestamp) plus event-id de-duplication, and any replay inside the window is
+// a duplicate id. Note: the de-dup memory is per process (lost on restart).
+const MAX_SKEW_S = 12 * 3600;
 
 export class EventError extends Error {
   constructor(status, message) {
@@ -105,7 +111,7 @@ export function parseCallback({ rawBody, headers, verificationToken, encryptKey,
 }
 
 /** Bounded, TTL-based memory of seen event ids (Feishu retries for up to ~7 h). */
-export function createDeduper({ max = 20_000, ttlMs = 12 * 3600_000, now = Date.now } = {}) {
+export function createDeduper({ max = 100_000, ttlMs = MAX_SKEW_S * 1000, now = Date.now } = {}) {
   const seen = new Map(); // id -> expiresAt, insertion-ordered
   return {
     /** @returns {boolean} true when the id was already seen */

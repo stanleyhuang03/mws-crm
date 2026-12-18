@@ -1,0 +1,43 @@
+{
+  "_说明": [
+    "流程注册表示例（CRM_FLOWS_CONFIG 指向本文件的实际副本）。仅为占位值。",
+    "urlTemplate：https 网址，域名须在 CRM_FLOW_HOSTS 白名单内（默认 feishu.cn 及其子域，多维表格表单分享链接形如 https://<租户>.feishu.cn/share/base/form/shrcn...）。可在路径或查询中使用 {来源} 占位符，值一律由服务端 URL 编码。",
+    "prefill：{表单参数名: 来源}，服务端把来源值编码后追加为查询参数。来源只能是 crmRef、customerCode、customerName、channel、staffCode、staffName、taskId、asOf。",
+    "多维表格表单的预填参数命名（例如是否为 prefill_字段名）尚未在飞书 iOS、Android、PC 三端实测，因此参数名完全由本配置决定，代码中不写死。上线前逐端验证。",
+    "预填值可被用户修改，服务端只信任 crm_ref，并核对提交人。",
+    "watch：提交落到的数据表及存放 crm_ref 的字段名。form 流程必须配置，服务端据此确认提交（打开表单不算完成）。",
+    "approval 流程：由服务端以应用身份代发起审批，uuid 等于 crm_ref，审批结果经 approval_instance 事件回传。"
+  ],
+  "flows": {
+    "visit": {
+      "kind": "form",
+      "urlTemplate": "https://example.feishu.cn/share/base/form/shrcnEXAMPLEVISITFORM",
+      "prefill": {
+        "prefill_CRM编号": "crmRef",
+        "prefill_客户编码": "customerCode",
+        "prefill_客户名称": "customerName",
+        "prefill_渠道": "channel",
+        "prefill_待办ID": "taskId"
+      },
+      "watch": {
+        "appToken": "bascnEXAMPLEAPPTOKEN0001",
+        "tableId": "tblEXAMPLEVISITS",
+        "refField": "CRM编号"
+      }
+    },
+    "sample": {
+      "kind": "form",
+      "urlTemplate": "https://example.feishu.cn/share/base/form/shrcnEXAMPLESAMPLEFORM",
+      "prefill": {
+        "prefill_CRM编号": "crmRef",
+        "prefill_客户编码": "customerCode",
+        "prefill_申请日期": "asOf"
+      },
+      "watch": {
+        "appToken": "bascnEXAMPLEAPPTOKEN0001",
+        "tableId": "tblEXAMPLESAMPLES",
+        "refField": "CRM编号"
+      }
+    }
+  }
+}

@@ -185,7 +185,8 @@ test("signature: valid, wrong and stale", () => {
   assert.ok(verifySignature({ timestamp, nonce: "n1", signature, encryptKey: KEY, rawBody, now }));
   assert.ok(!verifySignature({ timestamp, nonce: "n2", signature, encryptKey: KEY, rawBody, now }));
   assert.ok(!verifySignature({ timestamp, nonce: "n1", signature: "0".repeat(64), encryptKey: KEY, rawBody, now }));
-  assert.ok(!verifySignature({ timestamp, nonce: "n1", signature, encryptKey: KEY, rawBody, now: now + 301_000 }));
+  assert.ok(!verifySignature({ timestamp, nonce: "n1", signature, encryptKey: KEY, rawBody, now: now + 12 * 3600_000 + 1000 }))
+  assert.ok(verifySignature({ timestamp, nonce: "n1", signature, encryptKey: KEY, rawBody, now: now + 7.2 * 3600_000 }), "Feishu retries up to ~7.1 h");;
   assert.ok(!verifySignature({ nonce: "n1", signature, encryptKey: KEY, rawBody, now }));
 });
 
@@ -223,7 +224,7 @@ test("parseCallback: challenge, v1/v2 events, bad token/signature, plaintext", (
   evt.header.token = VTOKEN;
   assert.throws(() => parseCallback(wrap(evt, { sig: "f".repeat(64) })), { status: 401 });
   const stale = wrap(evt);
-  assert.throws(() => parseCallback({ ...stale, now: stale.now + 10 * 60_000 }), { status: 401 });
+  assert.throws(() => parseCallback({ ...stale, now: stale.now + 13 * 3600_000 }), { status: 401 });
   assert.throws(
     () => parseCallback({ ...wrap(evt), rawBody: Buffer.from(JSON.stringify(evt)) }),
     { status: 400 },
@@ -267,4 +268,18 @@ test("normalizeEvent keeps identifiers only", () => {
   assert.deepEqual(del.invalidate, { type: "user.deleted", openId: "ou_x" });
   assert.equal(normalizeEvent({ type: "contact.user.updated_v3", body: { event: { object: { open_id: "ou_y" } } } }).revokeOpenId, "ou_y");
   assert.equal(normalizeEvent({ type: "im.message.receive_v1", body: { event: {} } }), null);
+});
+
+test("batchGetRecords asks for creator open_id via automatic fields", async () => {
+  const f = fakeFetch(({ url, body }) => {
+    if (url.pathname.endsWith("/internal")) return reply(TOKEN_OK);
+    assert.equal(url.pathname, "/open-apis/bitable/v1/apps/app/tables/tbl/records/batch_get");
+    assert.deepEqual(JSON.parse(body), { record_ids: ["r1"], user_id_type: "open_id", automatic_fields: true });
+    return reply({ code: 0, data: { records: [{ record_id: "r1", fields: { a: 1 }, created_by: { id: "ou_1", name: "x" } }] } });
+  });
+  const c = createFeishuClient({ appId: "a", appSecret: "s", fetch: f.fn });
+  assert.deepEqual(await c.batchGetRecords("app", "tbl", ["r1", "bad id"]), [
+    { record_id: "r1", fields: { a: 1 }, created_by: { id: "ou_1" } },
+  ]);
+  await assert.rejects(c.batchGetRecords("app", "tbl", Array.from({ length: 101 }, (_, i) => "r" + i)));
 });

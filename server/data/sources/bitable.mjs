@@ -9,7 +9,7 @@
 // url -> {link, text}, link -> {link_record_ids: [...]}, formula/lookup ->
 // {type, value: [...]}, auto number -> string.
 import { readFile } from "node:fs/promises";
-import { TABLES, TABLE_NAMES, OPTIONAL_TABLES } from "../schema.mjs";
+import { TABLES, TABLE_NAMES, OPTIONAL_TABLES, keyOf } from "../schema.mjs";
 
 export class BitableConfigError extends Error {
   constructor(problems) {
@@ -94,11 +94,29 @@ export const cell = {
     if (ids.length === 0) return undefined;
     return ids.length === 1 && typeof ids[0] === "string" ? ids[0] : bad("应只关联一条记录");
   },
+  /** Multi-select ["a","b"], or text "a, b" / "a、b" / one per line. */
+  list(raw, of = "text") {
+    const v = unwrap(raw);
+    if (isEmpty(v)) return undefined;
+    let items;
+    if (Array.isArray(v) && v.every((x) => typeof x === "string" || typeof x === "number")) items = v;
+    else items = cell.text(raw).split(/[,，、\n]/).map((x) => x.trim()).filter(Boolean);
+    if (of !== "number") return items.map(String);
+    return items.map((x) => (typeof x === "number" ? x : /^-?\d+(\.\d+)?$/.test(x) ? Number(x) : bad("列表应为数字")));
+  },
+  /** "YYYY-MM" text, or a date cell (any day of the month). */
+  month(raw, timeZone) {
+    const v = single(unwrap(raw));
+    if (isEmpty(v)) return undefined;
+    if (typeof v === "string" && /^\d{4}-\d{2}$/.test(v.trim())) return v.trim();
+    return cell.date(raw, timeZone).slice(0, 7);
+  },
 };
 
 const COERCE = {
   code: cell.text, ref: cell.text, assignee: cell.text, text: cell.text,
   number: cell.number, int: cell.number, bool: cell.bool, date: cell.date, url: cell.url,
+  month: cell.month,
   enum: (raw) => {
     const v = single(unwrap(raw));
     return typeof v === "number" ? v : cell.text(raw);
@@ -144,6 +162,18 @@ export function validateMapping(json) {
         problems.push(`${name}.fields.${field} 不是模型字段`);
         continue;
       }
+      if (specs[field].type === "record") {
+        // A record maps each of its sub-fields to a column of the same row.
+        const sub = {};
+        for (const [k, c] of Object.entries(m && typeof m === "object" ? m : {})) {
+          if (!specs[field].fields[k]) problems.push(`${name}.fields.${field}.${k} 不是模型字段`);
+          else if (typeof c !== "string" || !c.trim()) problems.push(`${name}.fields.${field}.${k} 缺少列名`);
+          else sub[k] = c;
+        }
+        if (!Object.keys(sub).length) problems.push(`${name}.fields.${field} 应为子字段到列名的映射`);
+        fields[field] = { record: sub, columns: Object.values(sub) };
+        continue;
+      }
       const column = typeof m === "string" ? m : m?.column;
       const from = typeof m === "string" ? undefined : m?.from;
       if (typeof column !== "string" || !column.trim()) {
@@ -156,7 +186,7 @@ export function validateMapping(json) {
         problems.push(`${name}.fields.${field} 不能使用关联列`);
       else if (from !== undefined && from !== "person" && from !== "link")
         problems.push(`${name}.fields.${field}.from 只能是 person 或 link`);
-      fields[field] = { column, from };
+      fields[field] = { column, from, columns: [column] };
     }
     for (const [field, spec] of Object.entries(specs))
       if (mandatory(spec) && !fields[field]) problems.push(`${name}.fields.${field} 未映射（必填）`);
@@ -182,13 +212,24 @@ export async function readMapping(path) {
   }
 }
 
+function coerceRecord(spec, columns, fields) {
+  const out = {};
+  for (const [k, column] of Object.entries(columns)) {
+    const sub = spec.fields[k];
+    const v = COERCE[sub.type](fields[column]);
+    if (v !== undefined) out[k] = v;
+    else if (sub.type === "bool") out[k] = false; // mapped, unchecked
+  }
+  return out;
+}
+
 /**
  * @param {{feishu: import("../../types.mjs").FeishuClient, mapping: ReturnType<typeof validateMapping>}} opts
  */
 export function createBitableSource({ feishu, mapping }) {
   async function readTable(name) {
     const t = mapping.tables[name];
-    const fieldNames = [...new Set(Object.values(t.fields).map((f) => f.column))];
+    const fieldNames = [...new Set(Object.values(t.fields).flatMap((f) => f.columns))];
     const rows = [];
     for await (const record of feishu.bitableRecords(t.appToken, t.tableId, { fieldNames, viewId: t.viewId })) {
       rows.push(record);
@@ -222,11 +263,19 @@ export function createBitableSource({ feishu, mapping }) {
       for (const { record_id: recordId, fields } of settled[i].value) {
         const out = { $recordId: recordId };
         const problems = [];
-        for (const [field, { column, from }] of Object.entries(t.fields)) {
+        for (const [field, { column, from, record }] of Object.entries(t.fields)) {
           try {
-            const raw = fields?.[column];
             const spec = TABLES[name].fields[field];
-            out[field] = from ? cell[from](raw) : COERCE[spec.type](raw, mapping.timeZone);
+            if (record) {
+              out[field] = coerceRecord(spec, record, fields ?? {});
+              continue;
+            }
+            const raw = fields?.[column];
+            out[field] = from
+              ? cell[from](raw)
+              : spec.type === "list"
+                ? cell.list(raw, spec.of)
+                : COERCE[spec.type](raw, mapping.timeZone);
             // A mapped checkbox column with no value is unchecked, never "default".
             if (spec.type === "bool" && out[field] === undefined) out[field] = false;
             if (from) out["$" + field] = from;
@@ -235,10 +284,11 @@ export function createBitableSource({ feishu, mapping }) {
             problems.push({ field, reason: e.message });
           }
         }
-        const key = (keyField && typeof out[keyField] === "string" && out[keyField]) || recordId;
+        const k = keyOf(name, out);
+        const key = k.startsWith("#") ? recordId : k;
         // Links to an excluded row still resolve, so validation reports the
         // dependants as "referenced row excluded" instead of a broken link.
-        if (keyField && key !== recordId) keyByRecordId[name].set(recordId, key);
+        if (typeof keyField === "string" && key !== recordId) keyByRecordId[name].set(recordId, key);
         if (problems.length) {
           for (const p of problems) errors.push({ table: name, key, ...p });
           excluded[name] = (excluded[name] ?? 0) + 1;
@@ -270,7 +320,7 @@ export function createBitableSource({ feishu, mapping }) {
           if (resolved === undefined) {
             errors.push({
               table: name,
-              key: (TABLES[name].key && row[TABLES[name].key]) || row.$recordId,
+              key: keyOf(name, row).startsWith("#") ? row.$recordId : keyOf(name, row),
               field,
               reason: from === "person" ? "人员不在员工目录" : "关联记录不存在",
             });

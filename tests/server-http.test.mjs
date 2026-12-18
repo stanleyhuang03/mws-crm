@@ -300,7 +300,7 @@ test("events: challenge, signature, staleness, plaintext", async (t) => {
 
   const evt = v2("e-1", "task.task.updated_v1", { task_id: "t1" });
   assert.equal((await ctx.req("/crm/feishu/events", eventRequest(evt, { sig: "0".repeat(64) }))).status, 401);
-  assert.equal((await ctx.req("/crm/feishu/events", eventRequest(evt, { now: ctx.clock.t - 6 * 60_000 }))).status, 401);
+  assert.equal((await ctx.req("/crm/feishu/events", eventRequest(evt, { now: ctx.clock.t - 13 * 3600_000 }))).status, 401);
   const plain = await ctx.req("/crm/feishu/events", {
     method: "POST",
     headers: { "content-type": "application/json" },

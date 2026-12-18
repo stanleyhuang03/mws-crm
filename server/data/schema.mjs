@@ -2,6 +2,14 @@
 // Pure: no I/O. validateDataset() never throws on bad rows; it reports every
 // problem as {table, key, field, reason}, excludes the row and counts it.
 // Reasons never echo cell values, so reports can be logged safely.
+//
+// Conventions (read before adding a field):
+// - Optional text defaults to "" (the UI treats "" as "nothing recorded").
+// - Optional numbers, booleans and dates marked `omit` stay ABSENT when empty:
+//   an absent field means "the source cannot supply this" and the UI shows 暂无.
+// - `nullable` fields are emitted as null when empty (the UI distinguishes null).
+// - Nested records are flat child tables keyed by stable codes; the view-model
+//   assembles them. Only single-row groups (settings.features) use `record`.
 
 export const ROLES = ["一线业务", "大区经理", "项目负责人", "研发总监"];
 // Index 0 is the "all channels" filter of the UI, not a real channel.
@@ -18,6 +26,12 @@ export const FLOW_KINDS = { form: "表单", approval: "审批", task: "任务" }
 // Task assignees are a staff code or one of these role queues (the UI routes
 // on the literal labels).
 export const ASSIGNEE_ROLES = ["区域经理", "项目负责人"];
+/** Policy gates (types.mjs Features). Missing in master data = off. */
+export const FEATURES = ["downstreamNames", "keyContacts", "walletShare", "customerStrategy", "betRanking"];
+export const SIGNAL_POLICY = [
+  "minOrdersForInterval", "lateRatio", "declinePct", "declineWindows",
+  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan",
+];
 
 const f = (type, opts = {}) => ({ type, required: true, ...opts });
 const opt = (type, value, opts = {}) => f(type, { required: false, default: value, ...opts });
@@ -26,16 +40,34 @@ const text = f("text");
 const nonNeg = f("number", { min: 0 });
 const count = f("int", { min: 0 });
 const enumOf = (values, labels, opts = {}) => f("enum", { values, labels, ...opts });
+const note = opt("text", "");
+const maybe = (type, opts = {}) => opt(type, undefined, { omit: true, ...opts });
+const ref = (table, opts = {}) => f("ref", { table, ...opts });
 
 /**
- * key: field holding the stable key (null = single-record table).
- * Fields with `only` exist on some engagement types only; `need` lists the
- * types on which they are mandatory; `omit` fields stay absent when empty.
+ * key: field (or fields, for composite keys) holding the stable key;
+ * null = single-record table. Fields with `only` exist on some engagement
+ * types only; `need` lists the types on which they are mandatory.
  */
 export const TABLES = {
   settings: {
     key: null,
-    fields: { asOf: f("date"), keyAccountWan: nonNeg },
+    fields: {
+      asOf: f("date"),
+      keyAccountWan: nonNeg,
+      // Set by management: true only when a prior-year baseline exists in the
+      // supplied metrics. Overridden by shipments when that table is present.
+      priorYear: opt("bool", false),
+      features: f("record", {
+        required: false,
+        fields: Object.fromEntries(FEATURES.map((k) => [k, opt("bool", false)])),
+      }),
+      signals: f("record", {
+        required: false,
+        omit: true,
+        fields: Object.fromEntries(SIGNAL_POLICY.map((k) => [k, maybe("number", { min: 0 })])),
+      }),
+    },
   },
   regions: { key: "code", fields: { code, name: text } },
   staff: {
@@ -53,8 +85,10 @@ export const TABLES = {
   },
   products: {
     key: "code",
-    fields: { code, name: text, need: opt("text", ""), reported: opt("bool", true) },
+    fields: { code, name: text, need: note, reported: opt("bool", true) },
   },
+  // Purchase-matrix product families (sales.newFamily[j] etc.); j = order by code.
+  families: { key: "code", fields: { code, name: text } },
   flows: {
     key: "name",
     fields: {
@@ -69,17 +103,23 @@ export const TABLES = {
       code,
       name: text,
       channel: enumOf([1, 2, 3], CHANNELS.slice(1)),
-      ownerCode: f("ref", { table: "staff" }),
-      regionCode: f("ref", { table: "regions" }),
-      productCode: f("ref", { table: "products" }),
+      ownerCode: ref("staff"),
+      regionCode: ref("regions"),
+      productCode: ref("products"),
       priorYearNetWan: nonNeg,
       isNew: opt("bool", false),
+      engineerCode: maybe("ref", { table: "staff" }),
+      sponsor: opt("text", null, { nullable: true }),
+      mainFamilyCode: maybe("ref", { table: "families" }),
+      monthTarget: maybe("number", { min: 0 }),
+      quarterTarget: maybe("number", { min: 0 }),
+      annualTarget: maybe("number", { min: 0 }),
     },
   },
   customerMetrics: {
     key: "customerCode",
     fields: {
-      customerCode: f("ref", { table: "customers" }),
+      customerCode: ref("customers"),
       monthNow: nonNeg,
       quarterNow: nonNeg,
       monthPrior: nonNeg,
@@ -91,12 +131,31 @@ export const TABLES = {
       price: nonNeg,
     },
   },
+  // Customer × family: all families or none (the UI needs complete arrays).
+  customerFamilies: {
+    key: ["customerCode", "familyCode"],
+    fields: {
+      customerCode: ref("customers"),
+      familyCode: ref("families"),
+      isNewFamily: opt("bool", false),
+      firstPurchase: opt("bool", false),
+      referringTeam: opt("text", null, { nullable: true }),
+      monthNow: nonNeg,
+      monthPrior: nonNeg,
+      quarterNow: nonNeg,
+      quarterPrior: nonNeg,
+      // Assessment per period: month (m*) and quarter (q*).
+      ...Object.fromEntries(
+        ["m", "q"].flatMap((p) => ["State", "Kind", "Evidence", "Action", "App", "Owner"].map((k) => [p + k, note])),
+      ),
+    },
+  },
   customerTasks: {
     key: "customerCode",
     fields: {
-      customerCode: f("ref", { table: "customers" }),
-      reason: opt("text", ""),
-      next: opt("text", ""),
+      customerCode: ref("customers"),
+      reason: note,
+      next: note,
       due: f("date"),
       done: opt("bool", false),
       assignee: f("assignee"),
@@ -105,26 +164,86 @@ export const TABLES = {
       impact: opt("number", 0, { min: 0 }),
     },
   },
+  downstream: {
+    key: "code",
+    fields: {
+      code,
+      customerCode: ref("customers"),
+      factory: note,
+      app: note,
+      product: note,
+      usage: note,
+      status: note,
+      action: note,
+    },
+  },
+  dealerPlans: {
+    key: "customerCode",
+    fields: {
+      customerCode: ref("customers"),
+      area: note, market: note, focus: note, policy: note, reviewPartner: note,
+      priorQuarterTotal: maybe("number", { min: 0 }),
+      quarterlyOrders: maybe("list", { of: "number" }),
+      activeOutlets: maybe("int", { min: 0 }), launchOutlets: maybe("int", { min: 0 }),
+      shopGoal: maybe("int", { min: 0 }), launchGoal: maybe("int", { min: 0 }),
+      activeItems: maybe("int", { min: 0 }), restoredItems: maybe("int", { min: 0 }),
+      itemGoal: maybe("int", { min: 0 }), restoreGoal: maybe("int", { min: 0 }),
+      launchProduct: note,
+      firstBuyers: maybe("int", { min: 0 }), repeatBuyers: maybe("int", { min: 0 }), thirdBuyers: maybe("int", { min: 0 }),
+      promotionBudget: maybe("number", { min: 0 }), promotionSpend: maybe("number", { min: 0 }),
+      visitFactory: note, visitAction: note,
+      visitDue: note, coverageDue: note, reviewDue: note,
+    },
+  },
+  dealerGrowth: {
+    key: "code",
+    fields: {
+      code,
+      customerCode: ref("customers"),
+      source: text,
+      planned: maybe("number"),
+      credited: maybe("number"),
+      action: note,
+      due: note,
+    },
+  },
+  terminalPlans: {
+    key: "customerCode",
+    fields: {
+      customerCode: ref("customers"),
+      direction: note, focus: note, proposal: note, hypothesis: note, risk: note,
+      categoryPurchasesWan: opt("number", null, { min: 0, nullable: true }),
+    },
+  },
+  terminalContacts: {
+    key: "code",
+    fields: { code, customerCode: ref("customers"), role: text, topic: note, liaison: note, status: note },
+  },
+  terminalMilestones: {
+    key: "code",
+    fields: { code, customerCode: ref("customers"), action: text, owner: note, status: note, due: note },
+  },
   engagements: {
     key: "code",
     fields: {
       code,
       type: enumOf([0, 1, 2, 3], ENGAGEMENT_TYPES),
-      customerCode: f("ref", { table: "customers" }),
+      customerCode: ref("customers"),
       prospectName: opt("text", null, { only: [1], need: [1] }),
-      productCode: f("ref", { table: "products" }),
+      productCode: ref("products"),
       stage: f("int", { min: 0, max: 6 }),
       age: count,
       impact: opt("number", 0, { min: 0 }),
       base: nonNeg,
       usage: nonNeg,
-      cause: opt("text", ""),
+      cause: note,
       launch: count,
       stores: count,
-      app: opt("text", ""),
+      app: note,
       due: f("date"),
       assignee: f("assignee"),
       done: opt("bool", false),
+      shortName: note,
       norm: opt("number", null, { min: 0, only: [0], need: [0] }),
       sold: opt("number", null, { min: 0, only: [0], nullable: true }),
       stock: opt("number", null, { min: 0, only: [0], nullable: true }),
@@ -133,52 +252,123 @@ export const TABLES = {
       interval: opt("int", null, { min: 0, only: [0], need: [0] }),
       elapsed: opt("int", null, { min: 0, only: [0], need: [0] }),
       days: opt("int", null, { min: 0, only: [1, 3], need: [1, 3] }),
+      coverageArea: opt("text", "", { only: [1] }),
       // Project milestones: present only once reached, absent (not null) before.
-      incrementWan: opt("number", undefined, { min: 0, only: [3], omit: true }),
-      supportDays: opt("int", undefined, { min: 0, only: [3], omit: true }),
-      production: opt("date", undefined, { only: [3], omit: true }),
-      amount: opt("number", undefined, { min: 0, only: [3], omit: true }),
+      incrementWan: maybe("number", { min: 0, only: [3] }),
+      supportDays: maybe("int", { min: 0, only: [3] }),
+      production: maybe("date", { only: [3] }),
+      amount: maybe("number", { min: 0, only: [3] }),
+      growth: opt("text", "", { only: [3] }),
+      source: opt("text", "", { only: [3] }),
+      proposer: opt("text", "", { only: [3] }),
+      proactive: maybe("bool", { only: [3] }),
+      adopted: maybe("bool", { only: [3] }),
+      failure: opt("text", "", { only: [3] }),
+      followUpFlow: opt("text", "", { only: [3] }),
+    },
+  },
+  // At most one per existing-dealer stock case; none = explicit null.
+  dealerBets: {
+    key: "engagementCode",
+    fields: {
+      engagementCode: ref("engagements"),
+      name: text,
+      proof: note,
+      gain: maybe("number", { min: 0 }),
+      days: maybe("number", { min: 0 }),
+      next: note,
+      due: note,
+    },
+  },
+  caseTasks: {
+    key: "code",
+    fields: {
+      code,
+      engagementCode: ref("engagements"),
+      // The case's own task: shown with the case id. At most one per case.
+      primary: opt("bool", false),
+      due: f("date"),
+      bucket: f("int", { min: 0, max: 2 }),
+      title: text,
+      assignee: note,
+      flow: note,
+      next: note,
     },
   },
   samples: {
     key: "code",
     fields: {
       code,
-      customerCode: f("ref", { table: "customers" }),
-      engineerCode: f("ref", { table: "staff" }),
-      productCode: f("ref", { table: "products" }),
+      customerCode: ref("customers"),
+      engineerCode: ref("staff"),
+      productCode: ref("products"),
       date: f("date"),
       group: f("int", { min: 0, max: 4 }),
       won: opt("bool", false),
       days: count,
       hours: nonNeg,
       impact: opt("number", 0, { min: 0 }),
-      reason: opt("text", ""),
-      next: opt("text", ""),
+      reason: note,
+      next: note,
       due: f("date"),
       done: opt("bool", false),
+      sampleNumber: maybe("int", { min: 0 }),
+      focusCategory: note,
+      firstOrderDate: opt("date", null, { nullable: true }),
+      repeatOrderDate: opt("date", null, { nullable: true }),
+      firstShipment: maybe("number", { min: 0 }),
+      repeatShipment: maybe("number", { min: 0 }),
     },
   },
   catalogLinks: {
     key: "code",
     fields: {
       code,
-      customerCode: f("ref", { table: "customers" }),
-      subject: opt("text", ""),
+      customerCode: ref("customers"),
+      subject: note,
       finishedProduct: text,
-      productCode: f("ref", { table: "products" }),
+      productCode: ref("products"),
       status: enumOf(Object.keys(LINK_STATUS), Object.values(LINK_STATUS)),
-      basis: opt("text", ""),
-      question: opt("text", ""),
-      next: opt("text", ""),
-      source: opt("text", ""),
+      basis: note,
+      question: note,
+      next: note,
+      source: note,
       branch: opt("bool", false),
+    },
+  },
+  // Order trend series computed by the sync job for each selectable scope.
+  trendSeries: {
+    key: "code",
+    fields: { code, customerCodes: f("list", { of: "code" }) },
+  },
+  trendPoints: {
+    key: ["seriesCode", "period", "offset"],
+    fields: {
+      seriesCode: ref("trendSeries"),
+      period: enumOf([0, 1], ["月", "季"]),
+      offset: f("int", { min: 1, max: 92 }),
+      now: f("number"),
+      old: f("number"),
+    },
+  },
+  // 金蝶出库 aggregated per customer × product × month, net of returns, 千元.
+  shipments: {
+    key: ["customerCode", "productCode", "month"],
+    fields: {
+      customerCode: ref("customers"),
+      productCode: ref("products"),
+      month: f("month"),
+      amount: f("number"),
+      orders: count,
+      lastOrderDate: maybe("date"),
     },
   },
 };
 export const TABLE_NAMES = Object.keys(TABLES);
-// Absent tables are treated as empty; every other table must be supplied.
-export const OPTIONAL_TABLES = new Set(["flows", "customerTasks", "catalogLinks"]);
+// Absent tables are treated as empty (shipments: absent = not used at all).
+export const OPTIONAL_TABLES = new Set(
+  TABLE_NAMES.filter((t) => !["settings", "regions", "staff", "products", "customers", "customerMetrics", "engagements", "samples"].includes(t)),
+);
 
 const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -193,7 +383,7 @@ export function isDate(value) {
 
 const empty = (v) => v === undefined || v === null || v === "";
 
-// Returns [value] or [undefined, reason].
+// Returns [value] or [undefined, reason, field-suffix].
 function check(spec, value, ctx) {
   switch (spec.type) {
     case "code":
@@ -222,6 +412,8 @@ function check(spec, value, ctx) {
       return typeof value === "boolean" ? [value] : [undefined, "应为是/否"];
     case "date":
       return isDate(value) ? [value] : [undefined, "日期应为 YYYY-MM-DD"];
+    case "month":
+      return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? [value] : [undefined, "月份应为 YYYY-MM"];
     case "url": {
       let url;
       try {
@@ -242,39 +434,62 @@ function check(spec, value, ctx) {
       if (typeof v === "string" && /^\d+$/.test(v) && spec.values.includes(+v)) return [+v];
       return [undefined, "取值不在允许范围"];
     }
+    case "list": {
+      if (!Array.isArray(value)) return [undefined, "应为列表"];
+      const out = [];
+      for (const [i, item] of value.entries()) {
+        const [v, reason] = check({ type: spec.of }, item, ctx);
+        if (reason) return [undefined, reason, `[${i}]`];
+        out.push(v);
+      }
+      return [out];
+    }
+    case "record": {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [undefined, "应为记录"];
+      const { out, errors } = validateFields(spec.fields, value, ctx);
+      return errors.length ? [undefined, errors[0].reason, "." + errors[0].field] : [out];
+    }
     default:
       throw TypeError("unknown field type " + spec.type);
   }
 }
 
-/** Shape-validates one record. Unknown properties are dropped. */
-export function validateRecord(table, raw, ctx = { flowHosts: [] }) {
-  const { fields } = TABLES[table];
+function validateFields(fields, raw, ctx, type) {
   const errors = [];
   const out = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { errors: [{ field: "*", reason: "记录格式无效" }] };
-  const type = table === "engagements" ? check(fields.type, raw.type, ctx)[0] : undefined;
   for (const [name, spec] of Object.entries(fields)) {
     if (spec.only && type !== undefined && !spec.only.includes(type)) continue;
     const value = raw[name];
     if (empty(value)) {
       const needed = spec.need ? type !== undefined && spec.need.includes(type) : spec.required;
       if (needed) errors.push({ field: name, reason: "必填" });
+      else if (spec.type === "record" && !spec.omit) out[name] = validateFields(spec.fields, {}, ctx).out;
       else if (!spec.omit) out[name] = spec.default ?? null;
       continue;
     }
-    const [v, reason] = check(spec, value, ctx);
-    if (reason) errors.push({ field: name, reason });
+    const [v, reason, suffix = ""] = check(spec, value, ctx);
+    if (reason) errors.push({ field: name + suffix, reason });
     else out[name] = v;
   }
+  return { out, errors };
+}
+
+/** Shape-validates one record. Unknown properties are dropped. */
+export function validateRecord(table, raw, ctx = { flowHosts: [] }) {
+  const { fields } = TABLES[table];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { errors: [{ field: "*", reason: "记录格式无效" }] };
+  const type = table === "engagements" ? check(fields.type, raw.type, ctx)[0] : undefined;
+  const { out, errors } = validateFields(fields, raw, ctx, type);
   return errors.length ? { errors } : { value: out };
 }
 
-const keyOf = (table, record, index) => {
+/** Stable key of a record as one string ("a/b" for composite keys). */
+export function keyOf(table, record, index = 0) {
   const k = TABLES[table].key;
-  const v = k && record && record[k];
-  return typeof v === "string" && v ? v.trim() : "#" + (index + 1);
-};
+  if (!k || !record) return "#" + (index + 1);
+  const parts = (Array.isArray(k) ? k : [k]).map((f) => record[f]);
+  return parts.every((v) => (typeof v === "string" && v) || typeof v === "number") ? parts.join("/") : "#" + (index + 1);
+}
 
 /**
  * @param {{tables: Record<string, object[]>, flowHosts?: string[], tenantKeys?: string[],
@@ -311,13 +526,13 @@ export function validateDataset(raw) {
       } else ok.push(value);
     });
     // Ambiguous keys are excluded entirely rather than picking a winner.
-    const k = TABLES[table].key;
-    if (k) {
+    if (TABLES[table].key) {
       const seen = new Map();
-      for (const r of ok) seen.set(r[k], (seen.get(r[k]) ?? 0) + 1);
+      for (const r of ok) seen.set(keyOf(table, r), (seen.get(keyOf(table, r)) ?? 0) + 1);
+      const keyField = [TABLES[table].key].flat().join("/");
       valid[table] = ok.filter((r) => {
-        if (seen.get(r[k]) === 1) return true;
-        fail(table, r[k], k, "编码重复");
+        if (seen.get(keyOf(table, r)) === 1) return true;
+        fail(table, keyOf(table, r), keyField, "编码重复");
         return false;
       });
     } else valid[table] = ok;
@@ -327,7 +542,7 @@ export function validateDataset(raw) {
     valid[table] = valid[table].filter((r) => {
       const problem = predicate(r);
       if (!problem) return true;
-      fail(table, keyOf(table, r, 0), problem[0], problem[1]);
+      fail(table, keyOf(table, r), problem[0], problem[1]);
       return false;
     });
   };
@@ -338,6 +553,7 @@ export function validateDataset(raw) {
     fatal = true;
     errors.push({ table: "settings", key: "*", field: "*", reason: "必须恰好有一条有效设置记录" });
   }
+  const settings = valid.settings[0];
 
   const regions = index("regions");
   keep("staff", (s) =>
@@ -358,6 +574,7 @@ export function validateDataset(raw) {
   });
   const staff = index("staff");
   const products = index("products");
+  const families = index("families");
   const reported = (codeValue) =>
     !products.has(codeValue)
       ? "产品不存在"
@@ -371,56 +588,103 @@ export function validateDataset(raw) {
     if (owner.role !== 0 || owner.engineer) return ["ownerCode", "负责人不是一线业务"];
     if (!regions.has(c.regionCode)) return ["regionCode", "区域不存在"];
     const p = reported(c.productCode);
-    return p ? ["productCode", p] : null;
+    if (p) return ["productCode", p];
+    if (c.engineerCode !== undefined && !staff.get(c.engineerCode)?.engineer) return ["engineerCode", "应用工程师不存在"];
+    if (c.mainFamilyCode !== undefined && !families.has(c.mainFamilyCode)) return ["mainFamilyCode", "产品族不存在"];
+    return null;
   });
   let customers = index("customers");
-  keep("customerMetrics", (m) => (customers.has(m.customerCode) ? null : ["customerCode", "客户不存在或已排除"]));
+  const known = (c) => (customers.has(c) ? null : ["customerCode", "客户不存在或已排除"]);
+  keep("customerMetrics", (m) => known(m.customerCode));
   const metrics = index("customerMetrics");
   keep("customers", (c) => (metrics.has(c.code) ? null : ["customerMetrics", "缺少期间指标"]));
   customers = index("customers");
+  const dealer = (c) => known(c) ?? (customers.get(c).channel === 1 ? null : ["customerCode", "仅适用于经销商"]);
+  const terminal = (c) => known(c) ?? (customers.get(c).channel !== 1 ? null : ["customerCode", "仅适用于终端客户"]);
 
   const assignee = (a) => ASSIGNEE_ROLES.includes(a) || staff.has(a);
-  keep("customerTasks", (t) =>
-    !customers.has(t.customerCode)
-      ? ["customerCode", "客户不存在或已排除"]
-      : assignee(t.assignee)
-        ? null
-        : ["assignee", "负责人不存在"],
+  keep("customerTasks", (t) => known(t.customerCode) ?? (assignee(t.assignee) ? null : ["assignee", "负责人不存在"]));
+  keep("customerFamilies", (r) => known(r.customerCode) ?? (families.has(r.familyCode) ? null : ["familyCode", "产品族不存在"]));
+  // Arrays indexed by family must be complete; a partial set is dropped whole.
+  const perCustomer = Map.groupBy(valid.customerFamilies, (r) => r.customerCode);
+  keep("customerFamilies", (r) =>
+    perCustomer.get(r.customerCode).length === families.size ? null : ["familyCode", "该客户的产品族数据不完整"],
   );
+  keep("downstream", (r) => dealer(r.customerCode));
+  keep("dealerPlans", (r) => dealer(r.customerCode));
+  keep("dealerGrowth", (r) => dealer(r.customerCode));
+  keep("terminalPlans", (r) => terminal(r.customerCode));
+  keep("terminalContacts", (r) => terminal(r.customerCode));
+  keep("terminalMilestones", (r) => terminal(r.customerCode));
+
   keep("engagements", (e) => {
-    if (!customers.has(e.customerCode)) return ["customerCode", "客户不存在或已排除"];
+    const k = known(e.customerCode);
+    if (k) return k;
     const p = reported(e.productCode);
     if (p) return ["productCode", p];
     return assignee(e.assignee) ? null : ["assignee", "负责人不存在"];
   });
+  const engagements = index("engagements");
+  keep("dealerBets", (b) =>
+    engagements.get(b.engagementCode)?.type === 0 ? null : ["engagementCode", "须关联经销商存量跟进"],
+  );
+  const primaries = new Set();
+  keep("caseTasks", (t) => {
+    if (!engagements.has(t.engagementCode)) return ["engagementCode", "跟进记录不存在或已排除"];
+    if (!t.primary) return null;
+    if (primaries.has(t.engagementCode)) return ["primary", "同一跟进只能有一个主任务"];
+    primaries.add(t.engagementCode);
+    return null;
+  });
   keep("samples", (s) => {
-    if (!customers.has(s.customerCode)) return ["customerCode", "客户不存在或已排除"];
+    const k = known(s.customerCode);
+    if (k) return k;
     if (!staff.get(s.engineerCode)?.engineer) return ["engineerCode", "应用工程师不存在"];
     const p = reported(s.productCode);
     return p ? ["productCode", p] : null;
   });
   const pairs = new Set();
   keep("catalogLinks", (l) => {
-    if (!customers.has(l.customerCode)) return ["customerCode", "客户不存在或已排除"];
+    const k = known(l.customerCode);
+    if (k) return k;
     if (!products.has(l.productCode)) return ["productCode", "产品不存在"];
     const pair = [l.customerCode, l.subject, l.finishedProduct, l.productCode].join("\u0000");
     if (pairs.has(pair)) return ["productCode", "同一成品与产品的关联重复"];
     pairs.add(pair);
     return null;
   });
+  keep("trendSeries", (s) =>
+    s.customerCodes.length && s.customerCodes.every((c) => customers.has(c)) ? null : ["customerCodes", "客户不存在或已排除"],
+  );
+  const series = index("trendSeries");
+  keep("trendPoints", (p) => (series.has(p.seriesCode) ? null : ["seriesCode", "趋势序列不存在或已排除"]));
+  const asOfMonth = settings?.asOf.slice(0, 7);
+  keep("shipments", (s) => {
+    const k = known(s.customerCode);
+    if (k) return k;
+    if (!products.has(s.productCode)) return ["productCode", "产品不存在"];
+    return asOfMonth && s.month > asOfMonth ? ["month", "月份晚于数据日期"] : null;
+  });
 
   for (const table of TABLE_NAMES) counts[table].valid = valid[table].length;
-  const settings = valid.settings[0];
+  const features = Object.fromEntries(FEATURES.map((k) => [k, settings?.features?.[k] === true]));
   return {
     fatal,
     errors,
     counts,
     dataset: {
       asOf: settings?.asOf ?? null,
-      policy: { keyAccountWan: settings?.keyAccountWan ?? 0 },
+      policy: {
+        keyAccountWan: settings?.keyAccountWan ?? 0,
+        ...(settings?.signals && { signals: settings.signals }),
+      },
+      features,
+      dataQuality: { priorYear: settings?.priorYear === true },
       tenantKeys: [...(raw.tenantKeys ?? [])],
       flowHosts,
       ...Object.fromEntries(TABLE_NAMES.filter((t) => t !== "settings").map((t) => [t, valid[t]])),
+      // null = the source does not supply shipments; [] = supplied but empty.
+      shipments: Array.isArray(raw.tables?.shipments) ? valid.shipments : null,
     },
   };
 }

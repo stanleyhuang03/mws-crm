@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { fixtureTables } from "../server/data/sources/fixture.mjs";
 import { cell, validateMapping, readMapping, createBitableSource, BitableConfigError } from "../server/data/sources/bitable.mjs";
 import { TABLES, validateDataset } from "../server/data/schema.mjs";
-import { buildViewModel } from "../server/data/viewmodel.mjs";
+import { assemble } from "../server/data/service.mjs";
 
 const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
 const example = await json("../config/bitable-mapping.example.json");
@@ -91,10 +91,23 @@ function bitableFromFixtures(mapping) {
     const key = TABLES[table].key;
     byTableId[t.tableId] = (raw.tables[table] ?? []).map((row, i) => {
       const fields = {};
-      for (const [field, { column, from }] of Object.entries(t.fields)) {
+      for (const [field, { column, from, record }] of Object.entries(t.fields)) {
         const v = row[field];
         if (v === undefined || v === null || v === "" || v === false) continue; // empty cells are omitted
         const spec = TABLES[table].fields[field];
+        if (record) {
+          for (const [k, col] of Object.entries(record)) if (v[k] !== undefined && v[k] !== false) fields[col] = v[k];
+          continue;
+        }
+        if (spec.type === "list") {
+          // Code lists as multi-select, number lists as comma text.
+          fields[column] = spec.of === "number" ? [{ type: "text", text: v.join(",") }] : [...v];
+          continue;
+        }
+        if (spec.type === "month") {
+          fields[column] = [{ type: "text", text: v }];
+          continue;
+        }
         if (from === "person") fields[column] = [{ id: field === "openId" ? v : openIdOf.get(v), name: "某人" }];
         else if (from === "link") fields[column] = { link_record_ids: [recId(field === "assignee" ? "staff" : spec.table, v)] };
         else if (spec.type === "date") fields[column] = Date.UTC(...v.split("-").map((n, j) => +n - (j === 1))) - 8 * 3600_000;
@@ -104,7 +117,7 @@ function bitableFromFixtures(mapping) {
         else if (field === "price") fields[column] = { type: 2, value: [v] }; // formula column
         else fields[column] = v;
       }
-      return { record_id: recId(table, key ? row[key] : i), fields };
+      return { record_id: recId(table, typeof key === "string" ? row[key] : i), fields };
     });
   }
   return { raw, byTableId };
@@ -135,6 +148,8 @@ function fakeFeishu(byTableId, { pageSize = 7, fail = {} } = {}) {
 
 test("bitable source: round trip through Bitable cell shapes reproduces the fixture view-model", async () => {
   const mapping = validateMapping(example);
+  // The fixtures carry supplied order figures, not shipments.
+  delete mapping.tables.shipments;
   const { raw, byTableId } = bitableFromFixtures(mapping);
   const feishu = fakeFeishu(byTableId);
   const loaded = await createBitableSource({ feishu, mapping }).load();
@@ -144,12 +159,32 @@ test("bitable source: round trip through Bitable cell shapes reproduces the fixt
   const staffCall = feishu.calls.find((c) => c.tableId === mapping.tables.staff.tableId);
   assert.equal(staffCall.viewId, "vewEXAMPLEACTIVE");
   assert.ok(staffCall.fieldNames.includes("飞书账号"));
-  const fromBitable = validateDataset({ ...loaded, tenantKeys: ["t"] });
-  assert.deepEqual(fromBitable.errors, []);
-  const expected = buildViewModel(validateDataset({ ...raw, flowHosts: mapping.flowHosts }).dataset);
-  const actual = buildViewModel(fromBitable.dataset);
-  for (const key of ["meta", "sales", "portfolio", "samples", "staffRegion"]) assert.deepStrictEqual(actual[key], expected[key], key);
+  const settingsCall = feishu.calls.find((c) => c.tableId === mapping.tables.settings.tableId);
+  assert.ok(settingsCall.fieldNames.includes("开放关键联系人"), "record sub-columns requested");
+  const fromBitable = assemble({ ...loaded, tenantKeys: ["t"] });
+  assert.deepEqual(fromBitable.report.errors, []);
+  const expected = assemble({ ...raw, flowHosts: mapping.flowHosts }).vm;
+  const actual = fromBitable.vm;
+  for (const key of ["meta", "sales", "portfolio", "samples", "trends", "staffRegion"]) assert.deepStrictEqual(actual[key], expected[key], key);
   assert.deepStrictEqual([...actual.catalogByCustomer], [...expected.catalogByCustomer]);
+  assert.equal(actual.meta.features.keyContacts, true);
+});
+
+test("bitable source: shipments come from an aggregate table with month and composite keys", async () => {
+  const mapping = validateMapping(example);
+  const { byTableId } = bitableFromFixtures(mapping);
+  const cols = mapping.tables.shipments.fields;
+  byTableId[mapping.tables.shipments.tableId] = [
+    { record_id: "recS1", fields: { [cols.customerCode.column]: [{ type: "text", text: "K0000" }], [cols.productCode.column]: [{ type: "text", text: "M01" }], [cols.month.column]: Date.UTC(2025, 11, 31, 16), [cols.amount.column]: 12.5, [cols.orders.column]: 2 } },
+    { record_id: "recS2", fields: { [cols.customerCode.column]: [{ type: "text", text: "K0000" }], [cols.productCode.column]: [{ type: "text", text: "M01" }], [cols.month.column]: "2026-01", [cols.amount.column]: 1, [cols.orders.column]: 1 } },
+  ];
+  const loaded = await createBitableSource({ feishu: fakeFeishu(byTableId), mapping }).load();
+  assert.deepEqual(loaded.tables.shipments.map((x) => x.month), ["2026-01", "2026-01"]);
+  const { report } = assemble({ ...loaded, tenantKeys: [] });
+  assert.deepEqual(report.errors.map((e) => [e.table, e.key, e.reason]), [
+    ["shipments", "K0000/M01/2026-01", "编码重复"],
+    ["shipments", "K0000/M01/2026-01", "编码重复"],
+  ]);
 });
 
 test("bitable source: bad cells and unknown people exclude the row with a precise error", async () => {

@@ -118,10 +118,18 @@ export function createFeishuClient({
     return json.data ?? {};
   }
 
-  async function* bitableRecords(appToken, tableId, { fieldNames, filter, viewId } = {}) {
+  const recordOut = (item) => {
+    const r = { record_id: item.record_id, fields: item.fields ?? {} };
+    if (item.created_by) r.created_by = { id: item.created_by.id };
+    if (item.created_time) r.created_time = item.created_time;
+    return r;
+  };
+
+  // automaticFields adds created_by/created_time; user ids are open_id (the default user_id_type).
+  async function* bitableRecords(appToken, tableId, { fieldNames, filter, viewId, automaticFields = false } = {}) {
     if (!SAFE_ID.test(appToken) || !SAFE_ID.test(tableId)) throw new FeishuError("多维表格标识无效");
     const path = `/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/records/search`;
-    const body = { automatic_fields: false };
+    const body = { automatic_fields: automaticFields };
     if (fieldNames) body.field_names = fieldNames;
     if (filter) body.filter = filter;
     if (viewId) body.view_id = viewId;
@@ -133,12 +141,25 @@ export function createFeishuClient({
         query: { page_size: 500, page_token: pageToken },
         body,
       });
-      for (const item of data.items ?? []) yield { record_id: item.record_id, fields: item.fields ?? {} };
+      for (const item of data.items ?? []) yield recordOut(item);
       if (!data.has_more || !data.page_token) return;
       if (seen.has(data.page_token)) throw new FeishuError("多维表格分页标记重复");
       seen.add(data.page_token);
       pageToken = data.page_token;
     }
+  }
+
+  /** Up to 100 records by id, with creator (open_id). */
+  async function batchGetRecords(appToken, tableId, recordIds) {
+    if (!SAFE_ID.test(appToken) || !SAFE_ID.test(tableId)) throw new FeishuError("多维表格标识无效");
+    const ids = recordIds.filter((id) => SAFE_ID.test(id));
+    if (!ids.length) return [];
+    if (ids.length > 100) throw new FeishuError("单次最多读取 100 条记录");
+    const data = await request(`/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/records/batch_get`, {
+      method: "POST",
+      body: { record_ids: ids, user_id_type: "open_id", automatic_fields: true },
+    });
+    return (data.records ?? []).map(recordOut);
   }
 
   // Current token endpoint (v2 /open-apis/authen/v2/oauth/token is marked
@@ -173,5 +194,5 @@ export function createFeishuClient({
     return identity;
   }
 
-  return { tenantToken, request, bitableRecords, exchangeCode, userInfo };
+  return { tenantToken, request, bitableRecords, batchGetRecords, exchangeCode, userInfo };
 }

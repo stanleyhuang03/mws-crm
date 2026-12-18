@@ -56,19 +56,26 @@ function visible(principal) {
   }
 }
 
-/** @returns {import("../types.mjs").Snapshot} */
-export function scopeSnapshot(principal, vm) {
+/**
+ * @param {object} [signals] computed Signal[] for the whole dataset, if any
+ * @returns {import("../types.mjs").Snapshot}
+ */
+export function scopeSnapshot(principal, vm, signals) {
   const see = visible(principal);
   const { role, person, region } = principal;
+  const sales = vm.sales.filter(see);
+  const ids = new Set(sales.map((r) => r.id));
   // Targets are only needed for people whose rows are visible.
   const targetVisible = (i) =>
     role === 2 || (role === 0 && i === person) || (role === 1 && vm.staffRegion[i] === region);
-  return {
+  const snapshot = {
     role,
     person,
     region,
     preview: false,
-    sales: vm.sales.filter(see),
+    sales,
+    // A series is shown only when every customer in it is visible.
+    trends: (vm.trends ?? []).filter((t) => t.salesIds.every((id) => ids.has(id))),
     portfolio: vm.portfolio.filter(see),
     samples: role >= 2 ? vm.samples : [],
     meta: {
@@ -76,15 +83,43 @@ export function scopeSnapshot(principal, vm) {
       monthlyTargets: vm.meta.monthlyTargets.map((t, i) => (targetVisible(i) ? t : null)),
     },
   };
+  if (signals)
+    snapshot.signals = signals.filter((x) => (role === 3 ? x.kind === "rdReply" : ids.has(x.salesId)));
+  return snapshot;
 }
 
-/** Catalog record of a customer the principal may see; 404 otherwise. */
-export function authorizeCustomer(principal, customerId, vm) {
+/** Sales row of a customer the principal may see; 404 otherwise. */
+function visibleCustomer(principal, customerId, vm) {
   const raw = String(customerId ?? "");
   if (!/^\d{1,9}$/.test(raw)) throw notFound();
   const row = vm.sales[Number(raw)];
   if (!row || row.id !== Number(raw) || !visible(principal)(row)) throw notFound();
-  return vm.catalogByCustomer.get(row.id);
+  return row;
+}
+
+/** Catalog record of a customer the principal may see; 404 otherwise. */
+export function authorizeCustomer(principal, customerId, vm) {
+  return vm.catalogByCustomer.get(visibleCustomer(principal, customerId, vm).id);
+}
+
+/** Stable source key of a visible customer, for prefilling forms; null otherwise. */
+export function customerRef(principal, customerId, vm) {
+  try {
+    const row = visibleCustomer(principal, customerId, vm);
+    return { code: vm.customerCodes[row.id], name: row.client, channel: row.ch };
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** A task the principal may see (through its case), or null. */
+export function taskRef(principal, taskId, vm) {
+  const i = vm.taskIndex.get(String(taskId ?? ""));
+  const row = i === undefined ? undefined : vm.portfolio[i];
+  if (!row || !visible(principal)(row)) return null;
+  const task = row.tasks.find((t) => String(t.id) === String(taskId));
+  return { id: task.id, caseId: row.id, customer: vm.customerCodes[row.baseId], salesId: row.baseId };
 }
 
 export const PAGE_SIZE = 5;

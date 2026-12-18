@@ -114,6 +114,9 @@
  * @property {(principal: Principal) => Promise<Snapshot>} snapshot
  * @property {(principal: Principal, query: {customer:string, status:string, product:string, page:number}) => Promise<object>} matches
  *   same shape as src/catalog/matches.js filterDemo(): {customer, channel, solutions, rows, total, offset}; 5 rows per page; re-authorises the customer id on every call
+ * @property {(principal: Principal, id: string) => Promise<{code:string, name:string, channel:number}|null>} customer
+ *   re-authorises like matches(); code is the stable source-system customer code (金蝶客户编码)
+ * @property {(principal: Principal, taskId: string) => Promise<{id:string, caseId:number, customer:string, salesId:number}|null>} task
  * @property {(event: {type:string, [k:string]:unknown}) => void} invalidate  called by the Feishu event webhook
  * @property {() => Promise<{ok:boolean, source:string, asOf?:string, loadedAt?:string}>} health
  */

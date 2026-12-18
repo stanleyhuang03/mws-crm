@@ -1,0 +1,106 @@
+# 系统信号规则（signals）
+
+代码：`server/data/signals.mjs`　测试：`tests/server-signals.test.mjs`　类型：`Signal`（`server/types.mjs`）
+
+## 原则
+
+- 信号是“系统先给”：告诉业务员**今天联系谁、为什么**，附带数字和来源，业务员不用录入任何东西。
+- **只用系统记录**：金蝶出库（`dataset.shipments`，客户 × 产品 × 月）和飞书审批 / 样品记录上的案例日期。
+- **从不读取**：业务员自报的库存、动销、用量（`engagements.stock/sold/usage/norm/transit…`）、
+  预计算指标（`customerMetrics.*`、`sales.late/interval/age`），也不调用任何模型。测试用 NaN/垃圾值
+  污染这些字段，断言输出不变。
+- 历史不够就**不出信号**，绝不猜。
+- 纯函数、确定性：同一输入输出完全相同；`id = kind + ":" + caseId ?? salesId`；排序为
+  严重度降序 → salesId 升序 → 规则类型 → caseId。
+
+## 入口与输入
+
+`computeSignals({ dataset, viewmodel, asOf, policy })` → `Signal[]`
+
+| 参数 | 用到的字段 | 来源 |
+| --- | --- | --- |
+| `dataset.shipments[]` | `customerCode, productCode, month(YYYY-MM), amount(千元), orders, lastOrderDate` | 金蝶出库（T−1 同步） |
+| `dataset.customers[]` | `code, name, channel`（1 经销商 / 2 工业终端 / 3 餐饮终端） | 主数据 |
+| `dataset.staff[]` | `code, engineer` | 主数据 |
+| `dataset.engagements[]` | `code, type, customerCode, stage, assignee, done` + 日期字段（见规则 3、4） | 飞书审批 |
+| `dataset.samples[]` | `code, customerCode, done, won` + 日期字段 | 样品记录 |
+| `viewmodel.sales / portfolio / samples` | `id`（有 `code` 时按 code 对应，否则按 code 排序位置对应并核对客户名） | `buildViewModel()` |
+| `policy` | 主数据 `policy`：`keyAccountWan` 与 `signals.*` | `demo/masterdata.json` |
+
+对不上视图模型的客户或案例一律不出信号；`asOf` 之后的出库行、无效月份/日期的行被忽略。
+
+## 阈值（主数据 `policy.signals`，缺省值见代码 `DEFAULT_SIGNAL_POLICY`）
+
+| 键 | 缺省 | 含义 |
+| --- | --- | --- |
+| `keyAccountWan`（在 `policy` 顶层） | 100 | 上一自然年出库 ≥ 此值（万元）为重点客户 |
+| `minOrdersForInterval` | 3 | 估算补货节奏所需的最少出库单数 |
+| `lateRatio` | 1.5 | 未出库天数 > 节奏 × 此值 → 断崖；(1, 此值] → 补货提醒 |
+| `declinePct` | 20 | 月出库环比下降超过此百分比算一次下降 |
+| `declineWindows` | 2 | 连续下降的月数 |
+| `sampleStallDays` | 14 | 案例在同一阶段停留天数上限 |
+| `rdReplyDays` | 7 | 等待研发答复天数上限 |
+| `dealerMinAnnualWan` | 5 | 经销商近 12 个月出库低于此值（万元）不发补货卡 |
+
+代码常量：前 80% 营收覆盖率 `TOP_REVENUE_SHARE`，节奏估算用最近 13 个有出库月份 `CADENCE_MONTHS`。
+
+## 公共计算
+
+- **索引**：出库行只遍历一次，按客户 → 月份聚合（金额、单数、最后出库日、品种集合）。总复杂度 O(出库行数)；
+  15 万行 × 1,400 客户约 90 ms，测试上限 1,500 ms。
+- **补货节奏（中位间隔）**：取最近 13 个有出库的月份；相邻两月最后出库日之差，按后一个月的单数 n
+  均分成 n 个间隔，对全部间隔取加权中位数。总单数 < `minOrdersForInterval` 或不足两个出库月 → 无节奏。
+- **未出库天数** = asOf − 最近一次出库日（UTC 日历日，含闰年、跨年）。
+- **本月折算**：当月金额 × 当月天数 ÷ asOf 日（如 12 月 15 日：× 31/15），原因里注明“本月按 15/31 天折算”。
+
+## 规则 1 `cliff` 重点客户断崖雷达（严重度 2–3，流程“拜访记录”）
+
+- 目的：公司最大的风险是大客户/大经销商突然流失，要在第一张单没来时就发现。
+- 监控范围：上一自然年出库 ≥ `keyAccountWan` 万元，**或** 近 12 个月（含本月）出库额从高到低累计到总额 80% 的客户。
+- 触发（任一）：
+  - (a) 未出库天数 > `lateRatio` × 中位间隔（无节奏则不判断）；
+  - (b) 最近 `declineWindows` 个月每月环比都下降超过 `declinePct`%（本月折算；前一月为 0 则不判断）；
+  - (c) 近 3 个月（t−2..t）出库品种数 < 前 3 个月（t−5..t−3）。
+- 严重度 3：触发 ≥ 2 项，或重点客户触发 (a)；否则 2。
+- 业务员看到：`重点客户（去年出库 120 万元）：惯常 21 天补货，已 38 天未出库；近 2 个月出库环比 −34%、−27%。`
+  行动：今天联系决策人，确认停单/减量原因并约定下一单。
+
+## 规则 2 `replenish` 经销商补货提醒（严重度 2，流程“拜访记录”）
+
+- 目的：在“晚了一点”时就提醒，避免拖成断崖；与 `src/caseRules.js` 的“补货晚于惯例”语义一致（晚于节奏即提醒）。
+- 范围：渠道 = 经销商，且近 12 个月出库 ≥ `dealerMinAnnualWan` 万元（长尾经销商不发拜访卡）。
+- 触发：1.0 < 未出库天数 ÷ 中位间隔 ≤ `lateRatio`。
+- 建议量 = 最近 3 个有出库月份的平均金额（万元），原因中标注“推算”。只有金额，没有件数（出库行不含数量）。
+- 同一客户若已有 `cliff`，不再出 `replenish`（一客一卡）。
+
+## 规则 3 `sampleStall` 案例阶段停滞 → 负责业务（严重度 2；超过 2 倍阈值为 3）
+
+- 范围：`engagements` 中 `type` 为 1（经销商开发）或 3（终端项目），未完成、`stage < 6`，负责人不是研发。
+- 日期：依次取 `stageSince, stageEnteredAt, stageDate, updatedAt, lastUpdate` 中第一个有效日期
+  （`STAGE_DATE_FIELDS`）。**都没有则不出信号**（不使用业务员维护的 `age`）。
+- 触发：asOf − 阶段日期 > `sampleStallDays`。原因：`第 3 阶段已停留 15 天（阈值 14 天）。`
+
+## 规则 4 `rdReply` 等待研发答复 → 研发（研发总监视角，严重度 2；超过 2 倍阈值为 3）
+
+- 范围：未完成且未成交的 `samples` 行；以及负责人是研发（`staff.engineer`）的 `engagements` 行。
+- 日期：`rdSince, rdRequestedAt, requestedAt`，再回退到规则 3 的字段（`RD_DATE_FIELDS`）。都没有 → 不出信号。
+- 触发：asOf − 日期 > `rdReplyDays`。`Signal` 没有接收人字段，按 `kind` 分发：`rdReply` 给角色 3。
+
+## 已知盲区
+
+- **经销商采购 ≠ 终端销量**：出库只反映经销商进货；经销商自身库存高时，正常也会晚补货。
+- **出库是 T−1**：当天的出库要第二天才看到；月初折算系数大，(b) 在月初更敏感。
+- **月度聚合**：一个月多单时，月内间隔按均匀分布估算；真实间隔可能不均匀。
+- **新客户没有历史**：不足 3 单不判断节奏，前一月为 0 不判断环比，因此新客户基本只会被 (c) 或不被覆盖。
+- **退货冲减**：金额为净额，大额退货会表现为下降。
+- **季节性**：环比未做季节调整；春节等月份可能误报，可调高 `declinePct` 或 `declineWindows`。
+- **品种口径**：(c) 只看产品编码个数，不看金额占比；本月未结束时近 3 个月品种可能偏少。
+- 案例规则依赖审批/样品记录写入阶段日期；没有该字段的数据源不会产生 `sampleStall` / `rdReply`。
+
+## 如何新增一条规则
+
+1. 在 `Signal.kind`（`server/types.mjs`）加新类型；在 `signals.mjs` 写 `export function 新规则(ctx, measures)`，
+   只读取上文“输入”表中的系统记录字段，返回用 `signal({...})` 构造的数组；`reason` 必须带触发数字，`source` 写明系统和截至日期。
+2. 加入 `RULES`、`KIND_ORDER` 和 `computeSignals()` 的合并列表；需要逐客户的量放进 `measure()`，保持 O(出库行数)。
+3. 阈值放进主数据 `policy.signals` 并在 `DEFAULT_SIGNAL_POLICY` 写缺省值，更新本文件阈值表。
+4. 测试：边界值触发/不触发、历史不足不触发、污染自报字段输出不变、性能测试仍通过。

@@ -1,0 +1,436 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  computeSignals, signalContext, cliff, replenish, sampleStall, rdReply,
+  cadence, decline, dayNumber, daysInMonth, monthIndex, weightedMedian, indexShipments, resolvePolicy,
+} from "../server/data/signals.mjs";
+
+// ---------------------------------------------------------------- helpers
+const ISO = (day) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+const addDays = (iso, n) => ISO(dayNumber(iso) + n);
+/** Every `step` days from `start` (inclusive) up to `end` (inclusive). */
+const every = (start, step, end) => {
+  const out = [];
+  for (let d = dayNumber(start); d <= dayNumber(end); d += step) out.push(ISO(d));
+  return out;
+};
+/** Individual shipment documents -> monthly Shipment aggregates (the 金蝶 sync shape). */
+function monthly(customerCode, docs) {
+  const rows = new Map();
+  for (const { date, amount, product = "P1" } of docs) {
+    const k = date.slice(0, 7) + "|" + product;
+    const r = rows.get(k) ?? { customerCode, productCode: product, month: date.slice(0, 7), amount: 0, orders: 0, lastOrderDate: date };
+    r.amount += amount;
+    r.orders += 1;
+    if (date > r.lastOrderDate) r.lastOrderDate = date;
+    rows.set(k, r);
+  }
+  return [...rows.values()];
+}
+const docs = (dates, amount, product) => dates.map((date) => ({ date, amount, product }));
+/** One row per month with a single order on `day`, amounts given per month "YYYY-MM". */
+const months = (customerCode, amounts, day = 28, product = "P1") =>
+  Object.entries(amounts).map(([month, amount]) => ({
+    customerCode, productCode: product, month, amount, orders: 1, lastOrderDate: `${month}-${String(day).padStart(2, "0")}`,
+  }));
+
+const STAFF = [
+  { code: "S1", name: "张三", role: 0, engineer: false },
+  { code: "E1", name: "研发甲", role: null, engineer: true },
+];
+/** Minimal dataset + matching view-model (rows ordered by code, as buildViewModel does). */
+function world({ customers, shipments = [], engagements = [], samples = [], asOf, policy }) {
+  const byCode = (a, b) => (a.code < b.code ? -1 : 1);
+  const cs = customers.map((c) => ({ channel: 2, ownerCode: "S1", ...c }));
+  const dataset = { asOf, staff: STAFF, customers: cs, shipments, engagements, samples };
+  const viewmodel = {
+    meta: { asOf },
+    sales: [...cs].sort(byCode).map((c, id) => ({ id, client: c.name, ch: c.channel })),
+    portfolio: [...engagements].sort(byCode).map((e, i) => ({ id: 500 + i, type: e.type, stage: e.stage })),
+    samples: [...samples].sort(byCode).map((s, i) => ({ id: 100 + i, rd: true })),
+  };
+  return { dataset, viewmodel, asOf, policy: policy ?? { keyAccountWan: 100, signals: {} } };
+}
+const NO_DECLINE = { keyAccountWan: 100, signals: { declinePct: 100 } }; // a change can never be < −100%
+const kinds = (signals) => signals.map((s) => s.kind + ":" + s.salesId);
+
+// Key account K (≈ 120 万元 per calendar year) ordering every 30 days through `last`.
+const keyAccount = (last, extra = {}) => ({
+  name: "大客户", code: "K", ...extra,
+  docs: docs(every(addDays(last, -30 * 24), 30, last), 100),
+});
+function keyWorld(last, asOf, opts = {}) {
+  const k = keyAccount(last, opts.customer);
+  return world({ customers: [k], shipments: monthly("K", k.docs), asOf, policy: opts.policy ?? NO_DECLINE });
+}
+
+// ---------------------------------------------------------------- date math
+test("date math: leap years, month lengths, year boundary", () => {
+  assert.equal(daysInMonth(2028, 2), 29);
+  assert.equal(daysInMonth(2026, 2), 28);
+  assert.equal(daysInMonth(2000, 2), 29);
+  assert.equal(daysInMonth(2100, 2), 28);
+  assert.equal(dayNumber("2028-03-01") - dayNumber("2028-02-28"), 2);
+  assert.equal(dayNumber("2027-01-03") - dayNumber("2026-12-20"), 14);
+  assert.equal(dayNumber("2026-02-29"), null);
+  assert.equal(dayNumber("garbage"), null);
+  assert.equal(monthIndex("2027-01") - monthIndex("2026-12"), 1);
+  assert.equal(monthIndex("2026-13"), null);
+  assert.equal(weightedMedian([[10, 1], [20, 1]]), 15);
+  assert.equal(weightedMedian([[10, 3], [20, 1]]), 10);
+});
+
+test("cadence: evenly spaced orders give the exact interval even with two orders in one month", () => {
+  const rows = monthly("K", docs(every("2026-01-01", 30, "2026-12-27"), 10));
+  const ctxIdx = indexShipments(rows, dayNumber("2026-12-31"), monthIndex("2026-12"));
+  const c = cadence(ctxIdx.get("K").months, dayNumber("2026-12-31"), 3);
+  assert.equal(c.median, 30);
+  assert.equal(c.daysSince, 4);
+});
+
+// ---------------------------------------------------------------- cliff (a)
+test("cliff (a): fires only when days since last shipment > lateRatio × median", () => {
+  const last = "2026-10-20";
+  assert.deepEqual(computeSignals(keyWorld(last, addDays(last, 45))), []); // 45 = 1.5 × 30: not yet
+  const out = computeSignals(keyWorld(last, addDays(last, 46)));
+  assert.deepEqual(kinds(out), ["cliff:0"]);
+  assert.equal(out[0].severity, 3, "key account + late = act today");
+  assert.match(out[0].reason, /惯常 30 天补货，已 46 天未出库/);
+  assert.match(out[0].reason, /去年出库 \d+(\.\d)? 万元/);
+  assert.match(out[0].source, /^金蝶出库 · 截至 2026-12-05$/);
+  assert.equal(out[0].id, "cliff:0");
+  assert.equal(out[0].flow, "拜访记录");
+});
+
+test("cliff (a): insufficient history -> no signal (never guess)", () => {
+  const shipments = monthly("K", docs(["2025-03-01", "2025-06-01"], 700)); // 2 orders, 140 万元 in 2025
+  const w = world({ customers: [{ code: "K", name: "大客户" }], shipments, asOf: "2026-01-20", policy: NO_DECLINE });
+  assert.deepEqual(computeSignals(w), []);
+  const w3 = world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", docs(["2025-03-01", "2025-04-01", "2025-05-01"], 500)),
+    asOf: "2025-06-20", policy: { keyAccountWan: 100, signals: { declinePct: 100 } },
+  });
+  // 3 orders -> cadence known (≈30 d), 50 days late, top-80% customer (no prior year) -> severity 2
+  const out = computeSignals(w3);
+  assert.deepEqual(kinds(out), ["cliff:0"]);
+  assert.equal(out[0].severity, 2);
+  assert.match(out[0].reason, /前 80% 营收客户/);
+});
+
+test("cliff: year boundary — prior calendar year and day counts cross 31 Dec", () => {
+  const last = "2026-12-20";
+  const out = computeSignals(keyWorld(last, "2027-02-05"));
+  assert.deepEqual(kinds(out), ["cliff:0"]);
+  assert.match(out[0].reason, /已 47 天未出库/);
+  assert.match(out[0].reason, /重点客户（去年出库/); // 2026 is the prior year as of 2027
+});
+
+// ---------------------------------------------------------------- cliff (b)
+const prior2025 = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`2025-${String(i + 1).padStart(2, "0")}`, 100]));
+test("cliff (b): two consecutive monthly declines beyond declinePct; exactly −20% does not fire", () => {
+  const mk = (oct, nov) =>
+    world({
+      customers: [{ code: "K", name: "大客户" }],
+      shipments: months("K", { ...prior2025, "2026-09": 100, "2026-10": oct, "2026-11": nov }),
+      asOf: "2026-11-30",
+    });
+  assert.deepEqual(computeSignals(mk(80, 64)), []);
+  const out = computeSignals(mk(66, 48));
+  assert.deepEqual(kinds(out), ["cliff:0"]);
+  assert.match(out[0].reason, /近 2 个月出库环比 −34%、−27%/);
+  assert.doesNotMatch(out[0].reason, /折算/, "full month: no proration note");
+  assert.equal(out[0].severity, 2, "single trigger, not (a)");
+  assert.deepEqual(computeSignals(mk(66, 60)), [], "only one window declined");
+});
+
+test("cliff (b): current partial month is prorated by asOf day / days in month", () => {
+  const mk = (dec) =>
+    world({
+      customers: [{ code: "K", name: "大客户" }],
+      shipments: [...months("K", { ...prior2025, "2026-10": 100, "2026-11": 75 }), ...months("K", { "2026-12": dec }, 14)],
+      asOf: "2026-12-15",
+    });
+  assert.deepEqual(computeSignals(mk(30)), [], "30 × 31/15 = 62 -> −17%");
+  const out = computeSignals(mk(25)); // 25 × 31/15 = 51.7 -> −31%
+  assert.match(out[0].reason, /−25%、−31%（本月按 15\/31 天折算）/);
+});
+
+test("cliff (b): leap-year February prorates over 29 days", () => {
+  const ctx = signalContext(world({ customers: [{ code: "K", name: "K" }], asOf: "2028-02-15" }));
+  assert.equal(ctx.dim, 29);
+  const m = new Map([[monthIndex("2027-12"), { amount: 100 }], [monthIndex("2028-01"), { amount: 70 }], [monthIndex("2028-02"), { amount: 29 }]]);
+  const d = decline(m, monthIndex("2028-02"), 15, 29, 2, 20);
+  assert.deepEqual(d.changes.map((x) => Math.round(x * 100)), [-30, -20]); // 29 × 29/15 = 56.07 vs 70
+  assert.equal(d.prorated, true);
+});
+
+test("cliff (b): missing predecessor month -> not enough history, no signal", () => {
+  const w = world({ customers: [{ code: "K", name: "K" }], shipments: months("K", { ...prior2025, "2026-10": 50, "2026-11": 20 }), asOf: "2026-11-30" });
+  assert.deepEqual(computeSignals(w), []); // 2026-09 is empty
+});
+
+// ---------------------------------------------------------------- cliff (c)
+test("cliff (c): distinct products in trailing 3 months drop vs the 3 months before", () => {
+  const base = { ...prior2025, "2026-06": 100, "2026-07": 100, "2026-08": 100, "2026-09": 100, "2026-10": 100, "2026-11": 100 };
+  const rows = (recentProducts) => [
+    ...months("K", base, 28, "P1"),
+    ...months("K", { "2026-06": 5, "2026-07": 5, ...(recentProducts ? { "2026-10": 5 } : {}) }, 28, "P2"),
+    ...months("K", { "2026-08": 5, ...(recentProducts ? { "2026-11": 5 } : {}) }, 28, "P3"),
+  ];
+  const mk = (r) => world({ customers: [{ code: "K", name: "K" }], shipments: rows(r), asOf: "2026-11-30" });
+  assert.deepEqual(computeSignals(mk(false)).map((s) => s.reason), ["重点客户（去年出库 120 万元）：近 3 个月出库品种 1 个，前 3 个月 3 个。"]);
+  assert.deepEqual(computeSignals(mk(true)), [], "same breadth (3 vs 3): no signal");
+});
+
+// ---------------------------------------------------------------- monitored set
+test("cliff: customers outside key accounts and the top-80% set are not monitored", () => {
+  const big = docs(every("2025-01-05", 10, "2026-12-01"), 400);
+  const small = docs(every("2025-01-05", 30, "2026-09-01"), 5); // late, tiny, terminal
+  const w = world({
+    customers: [{ code: "A", name: "大" }, { code: "B", name: "小" }],
+    shipments: [...monthly("A", big), ...monthly("B", small)],
+    asOf: "2026-12-05", policy: NO_DECLINE,
+  });
+  assert.deepEqual(computeSignals(w), []);
+  const ctx = signalContext({ ...w, policy: { keyAccountWan: 1, signals: { declinePct: 100 } } });
+  assert.deepEqual(kinds(cliff(ctx)), ["cliff:1"], "once B is a key account it is monitored");
+});
+
+// ---------------------------------------------------------------- replenish
+const dealer = (code, amount, last) => ({
+  customer: { code, name: "经销商" + code, channel: 1 },
+  rows: monthly(code, docs(every(addDays(last, -30 * 15), 30, last), amount)),
+});
+function dealerWorld(amount, last, asOf, extra = []) {
+  const big = dealer("Z", 3000, asOf); // dominant account keeps D out of the top-80% set
+  const d = dealer("D", amount, last);
+  return world({ customers: [big.customer, d.customer, ...extra.map((x) => x.customer)], shipments: [...big.rows, ...d.rows, ...extra.flatMap((x) => x.rows)], asOf, policy: NO_DECLINE });
+}
+
+test("replenish: dealer due/slightly late, ratio in (1, lateRatio]", () => {
+  const last = "2026-11-01";
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 30))), [], "ratio 1.0: on time");
+  const out = computeSignals(dealerWorld(20, last, addDays(last, 31)));
+  assert.deepEqual(kinds(out), ["replenish:0"]);
+  assert.equal(out[0].id, "replenish:0");
+  assert.match(out[0].reason, /惯常 30 天补货，已 31 天未出库/);
+  assert.match(out[0].reason, /推算/);
+  assert.equal(out[0].flow, "拜访记录");
+  assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 45)))[0].kind, "replenish", "ratio 1.5 still replenish");
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 46))), [], "beyond lateRatio, not monitored for cliff");
+});
+
+test("replenish: suggested amount = mean of the last 3 order-months", () => {
+  const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 30, "2026-10": 70 }, 1); // mean(20,30,70)=40 千元 = 4 万
+  const big = dealer("Z", 3000, "2026-11-05");
+  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-05", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
+  const out = computeSignals(w);
+  assert.deepEqual(kinds(out), ["replenish:0"]);
+  assert.match(out[0].action, /建议补货约 4 万元（推算）/);
+  assert.match(out[0].reason, /建议量 4 万元为推算（近 3 个有出库月份的平均额）/);
+});
+
+test("replenish: long-tail dealers (< dealerMinAnnualWan) and terminals get no card", () => {
+  const last = "2026-11-01";
+  assert.deepEqual(computeSignals(dealerWorld(2, last, addDays(last, 35))), [], "≈ 2.6 万/yr < 5 万"); // 13 orders × 2 千
+  const t = dealer("T", 20, last);
+  t.customer.channel = 2;
+  assert.deepEqual(computeSignals(dealerWorld(2, last, addDays(last, 35), [t])), []);
+});
+
+test("one card per customer: a cliff supersedes replenishment due", () => {
+  const rows = [...months("D", { ...prior2025, "2026-09": 100, "2026-10": 60 }, 1), ...months("D", { "2026-11": 30 }, 1)];
+  const w = world({ customers: [{ code: "D", name: "经销商D", channel: 1 }], shipments: rows, asOf: "2026-11-30" });
+  const ctx = signalContext(w);
+  assert.equal(replenish(ctx).length, 0, "29 days since, ~30 cadence -> not due");
+  const due = signalContext({ ...w, asOf: "2026-12-05" });
+  assert.equal(replenish(due).length, 1);
+  assert.equal(cliff(due).length, 1);
+  assert.deepEqual(kinds(computeSignals({ ...w, asOf: "2026-12-05" })), ["cliff:0"]);
+});
+
+// ---------------------------------------------------------------- case rules
+const asOf = "2026-12-15";
+const caseWorld = (engagements, samples = []) =>
+  world({ customers: [{ code: "C1", name: "甲" }, { code: "C2", name: "乙" }], engagements, samples, asOf });
+const eng = (code, extra) => ({ code, type: 3, customerCode: "C2", stage: 2, assignee: "S1", done: false, ...extra });
+
+test("sampleStall: stage date older than sampleStallDays -> owning rep; boundary and missing dates", () => {
+  const out = computeSignals(caseWorld([
+    eng("E1", { stageSince: addDays(asOf, -15) }),
+    eng("E2", { stageSince: addDays(asOf, -14) }),
+    eng("E3", {}), // no date field: never guess from `age`
+    eng("E4", { stageSince: addDays(asOf, -40), done: true }),
+    eng("E5", { stageSince: addDays(asOf, -40), type: 0 }),
+    eng("E6", { updatedAt: addDays(asOf, -30) }),
+  ]));
+  assert.deepEqual(out.map((s) => [s.id, s.severity, s.salesId]), [["sampleStall:505", 3, 1], ["sampleStall:500", 2, 1]]);
+  assert.match(out[1].reason, /第 3 阶段已停留 15 天（阈值 14 天）/);
+  assert.equal(out[1].caseId, 500);
+});
+
+test("rdReply: case waiting on R&D > rdReplyDays -> R&D, not sampleStall", () => {
+  const out = computeSignals(caseWorld(
+    [eng("E1", { assignee: "E1", stageSince: addDays(asOf, -20) })],
+    [
+      { code: "X1", customerCode: "C1", engineerCode: "E1", rdSince: addDays(asOf, -8), done: false, won: false },
+      { code: "X2", customerCode: "C1", engineerCode: "E1", rdSince: addDays(asOf, -7), done: false, won: false },
+      { code: "X3", customerCode: "C1", engineerCode: "E1", rdSince: addDays(asOf, -30), done: false, won: true },
+    ],
+  ));
+  assert.deepEqual(out.map((s) => s.id), ["rdReply:500", "rdReply:100"]);
+  assert.match(out[1].reason, /等待研发答复已 8 天（阈值 7 天）/);
+  assert.match(out[1].source, /^样品记录 · 截至 2026-12-15$/);
+});
+
+// ---------------------------------------------------------------- invariants
+function mulberry32(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** ~150k monthly rows: customers × 36 months × products, seeded. */
+function generate(nCustomers, seed = 42, asOfStr = "2026-12-15") {
+  const rnd = mulberry32(seed);
+  const customers = [];
+  const shipments = [];
+  const end = monthIndex(asOfStr.slice(0, 7));
+  for (let i = 0; i < nCustomers; i++) {
+    const code = "C" + String(i).padStart(5, "0");
+    customers.push({ code, name: "客户" + i, channel: 1 + Math.floor(rnd() * 3) });
+    const scale = rnd() < 0.05 ? 400 : rnd() * 30;
+    const churnAt = rnd() < 0.1 ? end - Math.floor(rnd() * 6) : end + 1;
+    for (let mi = end - 35; mi <= end; mi++) {
+      const y = Math.floor(mi / 12), m = (mi % 12) + 1;
+      const month = `${y}-${String(m).padStart(2, "0")}`;
+      const maxDay = mi === end ? 14 : daysInMonth(y, m);
+      for (let p = 0; p < 3; p++) {
+        if (mi >= churnAt && rnd() < 0.8) continue;
+        const day = 1 + Math.floor(rnd() * maxDay);
+        shipments.push({
+          customerCode: code, productCode: "P" + ((i + p) % 12), month,
+          amount: Math.round(scale * (0.5 + rnd()) * 10) / 10, orders: 1 + Math.floor(rnd() * 3),
+          lastOrderDate: `${month}-${String(day).padStart(2, "0")}`,
+        });
+      }
+    }
+  }
+  return world({ customers, shipments, asOf: asOfStr });
+}
+
+test("determinism: same input -> identical output; shuffled shipments -> identical output; stable ids", () => {
+  const w = generate(200, 7);
+  const a = computeSignals(w);
+  const b = computeSignals(structuredClone(w));
+  assert.deepStrictEqual(a, b);
+  const shuffled = structuredClone(w);
+  const rnd = mulberry32(99);
+  shuffled.dataset.shipments.sort(() => rnd() - 0.5);
+  shuffled.dataset.customers.reverse();
+  assert.deepStrictEqual(computeSignals(shuffled), a);
+  assert.ok(a.length > 0, "the generator produces some signals");
+  assert.equal(new Set(a.map((s) => s.id)).size, a.length, "ids unique");
+  for (const s of a) assert.equal(s.id, s.kind + ":" + (s.caseId ?? s.salesId));
+  for (let i = 1; i < a.length; i++)
+    assert.ok(a[i - 1].severity > a[i].severity || (a[i - 1].severity === a[i].severity && a[i - 1].salesId <= a[i].salesId), "sorted");
+});
+
+test("reasons and actions carry the triggering numbers", () => {
+  for (const s of computeSignals(generate(200, 7))) {
+    assert.match(s.reason, /\d/, s.id);
+    assert.match(s.source, /截至 2026-12-15/);
+    if (s.kind === "replenish") assert.match(s.action, /\d+(\.\d)? 万元（推算）/);
+  }
+});
+
+test("no signal references a customer absent from the view-model", () => {
+  const w = generate(50, 3);
+  // Shipments for an unknown customer are ignored.
+  w.dataset.shipments.push(...monthly("GHOST", docs(every("2025-01-01", 20, "2026-09-01"), 9999)));
+  const ids = new Set(w.viewmodel.sales.map((r) => r.id));
+  const out = computeSignals(w);
+  for (const s of out) assert.ok(ids.has(s.salesId), s.id);
+  // A view-model that does not line up with the dataset yields nothing rather than a wrong row.
+  const broken = { ...w, viewmodel: { ...w.viewmodel, sales: w.viewmodel.sales.slice(1) } };
+  assert.deepEqual(computeSignals(broken).filter((s) => s.kind === "cliff" || s.kind === "replenish"), []);
+  // Code-keyed view-model rows (future shape) are honoured.
+  const coded = { ...w, viewmodel: { ...w.viewmodel, sales: [...w.dataset.customers].sort((a, b) => (a.code < b.code ? -1 : 1)).map((c, id) => ({ id, code: c.code })) } };
+  assert.deepStrictEqual(computeSignals(coded), out);
+});
+
+test("signals never read self-reported stock/usage or precomputed metrics", () => {
+  const w = generate(120, 11);
+  w.dataset.engagements = [eng("E1", { customerCode: "C00001", stageSince: addDays(asOf, -20) }), eng("E2", { customerCode: "C00002", type: 0, stage: 1 })];
+  w.viewmodel.portfolio = [{ id: 500 }, { id: 501 }];
+  w.dataset.customerMetrics = w.dataset.customers.map((c) => ({ customerCode: c.code, lateDays: 1, intervalDays: 30, ageDays: 3, monthNow: 1 }));
+  const clean = computeSignals(w);
+  const garbage = [NaN, "垃圾", -1e9, Infinity, null, { x: 1 }];
+  const poisoned = structuredClone(w);
+  let g = 0;
+  const junk = () => garbage[g++ % garbage.length];
+  for (const e of poisoned.dataset.engagements)
+    for (const f of ["stock", "sold", "usage", "base", "norm", "transit", "gap", "interval", "elapsed", "age", "impact", "launch", "stores"]) e[f] = junk();
+  for (const m of poisoned.dataset.customerMetrics) for (const f of Object.keys(m)) if (f !== "customerCode") m[f] = junk();
+  for (const c of poisoned.dataset.customers) Object.assign(c, { priorYearNetWan: junk(), isNew: junk(), downstream: [{ usage: junk() }] });
+  for (const r of poisoned.viewmodel.sales) Object.assign(r, { interval: junk(), late: junk(), age: junk(), now: [junk(), junk()], old: [junk()], impact: junk() });
+  for (const r of poisoned.viewmodel.portfolio) Object.assign(r, { stock: junk(), sold: junk(), usage: junk(), base: junk(), age: junk() });
+  for (const s of poisoned.dataset.shipments) Object.assign(s, { stock: junk(), usage: junk(), sellThrough: junk() });
+  assert.deepStrictEqual(computeSignals(poisoned), clean);
+  assert.ok(clean.some((s) => s.kind === "sampleStall"));
+});
+
+test("garbage shipment rows are ignored, not crashed on", () => {
+  const w = world({ customers: [{ code: "K", name: "K" }], asOf: "2026-12-15", shipments: [
+    null, { customerCode: "K", month: "2026-13", amount: 5, orders: 1, lastOrderDate: "2026-13-01" },
+    { customerCode: "K", month: "2027-01", amount: 5, orders: 1, lastOrderDate: "2027-01-02" }, // after asOf
+    { customerCode: "K", month: "2026-11", amount: NaN, orders: "x", lastOrderDate: "bad" },
+  ] });
+  assert.deepEqual(computeSignals(w), []);
+});
+
+test("policy: master-data overrides are applied, invalid values fall back to defaults", () => {
+  const p = resolvePolicy({ keyAccountWan: 50, signals: { lateRatio: 2, declinePct: "x", rdReplyDays: -1 } });
+  assert.equal(p.keyAccountWan, 50);
+  assert.equal(p.lateRatio, 2);
+  assert.equal(p.declinePct, 20);
+  assert.equal(p.rdReplyDays, 7);
+  const last = "2026-10-20";
+  const w = keyWorld(last, addDays(last, 50), { policy: { keyAccountWan: 100, signals: { lateRatio: 2, declinePct: 100 } } });
+  assert.deepEqual(computeSignals(w), [], "50 days < 2 × 30");
+});
+
+test("asOf is required to be a real date", () => {
+  assert.throws(() => computeSignals({ dataset: {}, viewmodel: {}, asOf: "2026-02-30" }), TypeError);
+});
+
+test("performance: ~150k shipment rows × 1,400 customers stays linear", () => {
+  const w = generate(1400, 2026);
+  assert.ok(w.dataset.shipments.length > 145_000, String(w.dataset.shipments.length));
+  computeSignals(w); // warm-up
+  const t0 = performance.now();
+  const out = computeSignals(w);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 1500, `computeSignals took ${ms.toFixed(0)} ms`);
+  assert.ok(out.length > 0);
+});
+
+test("works on the real normalized dataset + buildViewModel output (demo fixtures)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { fixtureTables } = await import("../server/data/sources/fixture.mjs");
+  const { validateDataset } = await import("../server/data/schema.mjs");
+  const { buildViewModel } = await import("../server/data/viewmodel.mjs");
+  const json = async (p) => JSON.parse(await readFile(new URL(p, import.meta.url), "utf8"));
+  const [fixtures, masterdata, directory] = await Promise.all(["../demo/fixtures.json", "../demo/masterdata.json", "../demo/staff-directory.json"].map(json));
+  const ds = validateDataset(fixtureTables({ fixtures, masterdata, directory })).dataset;
+  const vm = buildViewModel(ds);
+  const first = [...ds.customers].sort((a, b) => (a.code < b.code ? -1 : 1))[0];
+  ds.shipments = monthly(first.code, docs(every("2025-01-03", 15, addDays(ds.asOf, -60)), 5000));
+  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, policy: masterdata.policy });
+  assert.deepEqual(kinds(out), ["cliff:0"]);
+  assert.equal(vm.sales[out[0].salesId].client, first.name);
+});

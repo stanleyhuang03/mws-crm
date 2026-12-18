@@ -1,9 +1,10 @@
 // HTTP layer of the staff BFF: routing, session gate, security headers, CSRF,
 // rate limiting, Feishu event callback and audit logging.
 import { randomUUID } from "node:crypto";
-import { createAuth, redirect } from "./auth.mjs";
+import { createAuth, redirect, sendPage } from "./auth.mjs";
 import { createCookies } from "./sessions.mjs";
 import { parseCallback, createDeduper, normalizeEvent, EventError } from "./feishu/events.mjs";
+import { createFlows, createLedger, FlowError } from "./flows.mjs";
 
 const PRINCIPAL_RECHECK_MS = 5 * 60_000;
 const EVENT_BODY_LIMIT = 1024 * 1024;
@@ -129,6 +130,7 @@ export function parseMatchesQuery(params) {
 /**
  * @param {{config:any, feishu:any, sessions:ReturnType<import("./sessions.mjs").createSessionStore>,
  *   data:import("./types.mjs").DataService, assets:Map<string,string|Buffer>,
+ *   flows?:ReturnType<import("./flows.mjs").createFlows>,
  *   log?:(entry:object)=>void, now?:()=>number, rate?:{capacity:number, perSecond:number}}} deps
  */
 export function createApp({
@@ -137,10 +139,13 @@ export function createApp({
   sessions,
   data,
   assets,
+  flows,
   log = () => {},
   now = Date.now,
   rate = { capacity: 120, perSecond: 2 },
 }) {
+  // Without a flow registry every flow reports "流程尚未接入".
+  flows ??= createFlows({ registry: new Map(), ledger: createLedger({ now }), data, feishu, hosts: [], log, now });
   const cookies = createCookies({ secret: config.sessionSecret, secure: config.secure });
   const auth = createAuth({ config, feishu, sessions, data, cookies, now });
   const dedupe = createDeduper({ now });
@@ -277,15 +282,45 @@ export function createApp({
     // order, so a slow handler would block every later event.
     json(res, 200, {});
     const action = normalizeEvent(parsed);
-    if (!action) return;
     setImmediate(async () => {
       try {
-        if (action.revokeOpenId) sessions.revokeUser(action.revokeOpenId);
-        if (action.invalidate) await data.invalidate(action.invalidate);
+        if (action?.revokeOpenId) sessions.revokeUser(action.revokeOpenId);
+        if (action?.invalidate) await data.invalidate(action.invalidate);
+        await flows.onEvent(parsed);
       } catch (err) {
         logError(ctx, err);
       }
     });
+  }
+
+  const wantsHtml = (req) => String(req.headers.accept ?? "").includes("text/html");
+
+  async function openFlow(req, res, ctx, url) {
+    const session = await authenticate(req, ctx);
+    if (!session) return redirect(res, "/crm/auth/login");
+    const p = url.searchParams;
+    for (const k of p.keys()) if (!["name", "customer", "task"].includes(k) || p.getAll(k).length > 1) throw new HttpError(400, "参数无效");
+    const name = p.get("name") ?? "";
+    const customer = p.get("customer") ?? "";
+    const task = p.has("task") ? p.get("task") : undefined;
+    if (!name || name.length > 32 || !customer || customer.length > 64 || CONTROL.test(customer))
+      throw new HttpError(400, "参数无效");
+    ctx.customer = customer;
+    ctx.note = name;
+    try {
+      const { url: target } = await flows.open(session, { name, customer, task });
+      redirect(res, target);
+    } catch (err) {
+      if (!(err instanceof FlowError) || err.status >= 500) throw err;
+      if (wantsHtml(req)) return sendPage(res, err.status, err.status === 404 ? "无法打开" : "请求无效", err.message);
+      json(res, err.status, { error: err.message });
+    }
+  }
+
+  async function listFlows(req, res, ctx) {
+    const session = await authenticate(req, ctx);
+    if (!session) return expired(req, res);
+    json(res, 200, { flows: flows.list(session) });
   }
 
   // Routing ----------------------------------------------------------------
@@ -300,6 +335,8 @@ export function createApp({
     ["/crm/state", { limit: true, GET: state }],
     ["/crm/state/matches", { limit: true, GET: matches }],
     ["/crm/logout", { limit: true, POST: logout }],
+    ["/crm/flow", { limit: true, GET: openFlow }],
+    ["/crm/flows", { limit: true, GET: listFlows }],
     ["/crm/auth/login", { limit: true, GET: auth.login }],
     ["/crm/auth/callback", { limit: true, GET: auth.callback }],
     ["/crm/feishu/events", { limit: false, POST: events }],

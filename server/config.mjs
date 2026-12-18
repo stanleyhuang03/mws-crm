@@ -95,6 +95,15 @@ export function loadConfig(env = process.env) {
   const trustProxy = text("CRM_TRUST_PROXY");
   if (trustProxy && !["0", "1"].includes(trustProxy)) problems.push("CRM_TRUST_PROXY 只能是 0 或 1");
 
+  const flowsConfig = text("CRM_FLOWS_CONFIG");
+  const flowHosts = (text("CRM_FLOW_HOSTS") || "feishu.cn")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  for (const h of flowHosts)
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) problems.push(`CRM_FLOW_HOSTS 含无效域名 ${h}`);
+  const reconcileMinutes = integer("CRM_FLOW_RECONCILE_MINUTES", text("CRM_FLOW_RECONCILE_MINUTES"), 15, 0, 24 * 60, problems);
+
   if (problems.length) throw new ConfigError(problems);
 
   const baseUrl = base.origin;
@@ -117,5 +126,8 @@ export function loadConfig(env = process.env) {
     host,
     dataSource,
     trustProxy: trustProxy === "1",
+    flowsConfig: flowsConfig || null,
+    flowHosts: Object.freeze(flowHosts),
+    flowReconcileMs: reconcileMinutes * 60_000,
   });
 }

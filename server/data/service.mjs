@@ -4,7 +4,10 @@
 // that it is 503. Demo data is never substituted for a failing source.
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
-import { DataError, principalFor, resolvePrincipal, scopeSnapshot, authorizeCustomer, filterMatches } from "./scope.mjs";
+import { deriveFromShipments } from "./shipments.mjs";
+import {
+  DataError, principalFor, resolvePrincipal, scopeSnapshot, authorizeCustomer, filterMatches, customerRef, taskRef,
+} from "./scope.mjs";
 import { createFixtureSource } from "./sources/fixture.mjs";
 import { createBitableSource, readMapping } from "./sources/bitable.mjs";
 
@@ -18,12 +21,35 @@ const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(B
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
 
 /**
+ * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
+ * figures) -> view-model. Exported for tests and offline checks.
+ */
+export function assemble(raw, { tenantKeys } = {}) {
+  const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
+  const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
+  return { report, dataset, vm: buildViewModel(dataset) };
+}
+
+// signals.mjs is owned by another module and may not exist yet.
+async function loadComputeSignals() {
+  try {
+    return (await import("./signals.mjs")).computeSignals ?? null;
+  } catch (e) {
+    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes("signals.mjs")) return null;
+    throw e;
+  }
+}
+
+/**
  * @param {{config?: object, feishu?: import("../types.mjs").FeishuClient, env?: Record<string,string|undefined>,
  *   source?: {name:string, load:() => Promise<object>}, clock?: () => number,
  *   log?: (event: string, detail: object) => void}} opts
  * @returns {Promise<import("../types.mjs").DataService & {refresh: () => Promise<void>}>}
  */
-export async function createDataService({ config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {} } = {}) {
+export async function createDataService({
+  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
+} = {}) {
+  if (computeSignals === undefined) computeSignals = await loadComputeSignals();
   const kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
@@ -50,7 +76,7 @@ export async function createDataService({ config = {}, feishu, env = process.env
     const started = generation;
     const raw = await source.load();
     // The fixture directory carries its own (fictional) tenant for rehearsal.
-    const report = validateDataset({ ...raw, tenantKeys: configuredTenants.length ? configuredTenants : (raw.tenantKeys ?? []) });
+    const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
     const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
     if (report.errors.length) log("data.validation", { source: kind, errors: report.errors.length, excluded: summary });
     if (report.fatal) throw Error("数据校验失败：缺少有效设置记录");
@@ -58,8 +84,18 @@ export async function createDataService({ config = {}, feishu, env = process.env
       const c = report.counts[table];
       if (c.loaded && c.excluded / c.loaded > maxReject) throw Error(`数据表 ${table} 被排除的行过多`);
     }
+    let signals = null;
+    if (computeSignals) {
+      try {
+        signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy.signals ?? {} }) ?? [];
+      } catch (e) {
+        // Prompts are an aid; their failure must not take the workbench down.
+        log("data.signals_failed", { reason: e?.message ?? String(e) });
+        signals = [];
+      }
+    }
     const loadedAt = clock();
-    entry = { dataset: report.dataset, vm: buildViewModel(report.dataset), counts: report.counts, errors: report.errors, loadedAt };
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
     failedAt = -Infinity;
@@ -120,7 +156,7 @@ export async function createDataService({ config = {}, feishu, env = process.env
     },
     async snapshot(principal) {
       const { entry: e, stale } = await current();
-      const snap = scopeSnapshot(refreshPrincipal(principal, e.dataset), e.vm);
+      const snap = scopeSnapshot(refreshPrincipal(principal, e.dataset), e.vm, e.signals);
       snap.meta = { ...snap.meta, loadedAt: iso(e.loadedAt), stale };
       return snap;
     },
@@ -132,6 +168,16 @@ export async function createDataService({ config = {}, feishu, env = process.env
         product: query.product ?? "",
         page: query.page ?? 0,
       });
+    },
+    /** Stable customer key for a browser id, re-authorised; null when out of scope. */
+    async customer(principal, id) {
+      const { entry: e } = await current();
+      return customerRef(refreshPrincipal(principal, e.dataset), id, e.vm);
+    },
+    /** A visible task by its view-model id: {id, caseId, customer (stable code), salesId}; else null. */
+    async task(principal, taskId) {
+      const { entry: e } = await current();
+      return taskRef(refreshPrincipal(principal, e.dataset), taskId, e.vm);
     },
     invalidate(event) {
       generation++;

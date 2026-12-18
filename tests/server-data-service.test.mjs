@@ -16,7 +16,7 @@ const LEAD = { openId: "ou_demo_m201", tenantKey: "demo-tenant" };
 
 // Scriptable source: each load() takes the next behaviour from `plan`
 // ("ok", an Error, or a deferred promise) and counts calls.
-function harness(env = {}) {
+function harness(env = {}, computeSignals = null) {
   let now = 1_000_000;
   const plan = [];
   const source = {
@@ -37,6 +37,7 @@ function harness(env = {}) {
       env: { CRM_DATA_TTL_SECONDS: "300", CRM_DATA_GRACE_SECONDS: "600", CRM_DATA_RETRY_SECONDS: "10", CRM_DATA_DEBOUNCE_SECONDS: "5", ...env },
       clock: () => now,
       log: (event, detail) => logs.push([event, detail]),
+      computeSignals,
     });
   return { source, plan, logs, make, tick: (s) => (now += s * 1000), now: () => now };
 }
@@ -196,4 +197,39 @@ test("tenant: configured tenant keys replace the fixture directory tenant", asyn
   const svc = await h.make();
   assert.equal(await svc.principal(LEAD), null);
   assert.ok(await svc.principal({ ...LEAD, tenantKey: "tenant-b" }));
+});
+
+test("signals: computed once per load and scoped to the principal", async () => {
+  const calls = [];
+  const fake = (args) => {
+    calls.push(args);
+    return [
+      { id: "cliff:0", kind: "cliff", salesId: 0, severity: 3, reason: "r", source: "s", action: "a" },
+      { id: "cliff:8", kind: "cliff", salesId: 8, severity: 2, reason: "r", source: "s", action: "a" },
+      { id: "rdReply:120", kind: "rdReply", salesId: 8, caseId: 120, severity: 1, reason: "r", source: "s", action: "a" },
+    ];
+  };
+  const h = harness({}, fake);
+  const svc = await h.make();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].asOf, "2026-12-15");
+  assert.deepEqual(calls[0].policy, input.masterdata.policy.signals);
+  assert.ok(calls[0].dataset.customers && calls[0].viewmodel.sales);
+  const ids = async (openId) => (await svc.snapshot(await svc.principal({ openId, tenantKey: "demo-tenant" }))).signals.map((x) => x.id);
+  assert.deepEqual(await ids("ou_demo_s001"), ["cliff:0"]); // person 0 owns customer 0, not 8
+  assert.deepEqual(await ids("ou_demo_m201"), ["cliff:0", "cliff:8", "rdReply:120"]);
+  assert.deepEqual(await ids("ou_demo_m301"), ["rdReply:120"]);
+  assert.equal(calls.length, 1, "not recomputed per request");
+});
+
+test("signals: a failing rule engine yields no signals, not an outage", async () => {
+  const h = harness({}, () => {
+    throw Error("bad rule");
+  });
+  const svc = await h.make();
+  const snap = await svc.snapshot(await svc.principal(LEAD));
+  assert.deepEqual(snap.signals, []);
+  assert.ok(h.logs.some(([e, d]) => e === "data.signals_failed" && d.reason === "bad rule"));
+  const none = await harness().make();
+  assert.equal("signals" in (await none.snapshot(await none.principal(LEAD))), false);
 });
