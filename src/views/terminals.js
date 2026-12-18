@@ -1,56 +1,13 @@
 function opportunities() {
-  const sources = [
-    "客户提出",
-    "业务员提案",
-    "应用工程师提案",
-    "公司推广",
-    "经销商引荐",
-    "展会线索",
-  ];
-  const ids = [509, 511, 513, 515, 660, 661, 662, 663];
   return mine()
-    .filter((x) => x.type === 3)
-    .map((x) => {
-      const r = sales.find((r) => r.id === x.baseId),
-        i = ids.indexOf(x.id);
-      const mode = i < 0 ? x.id % 6 : [0, 1, 2, 5, 2, 1, 3, 4][i],
-        proactive = [1, 2, 3].includes(mode);
-      const proposer = [
-        "客户采购",
-        x.owner,
-        r ? engineer(r) : "应用工程师",
-        "产品团队",
-        "合作经销商",
-        "展会来访客户",
-      ][mode];
-      const failure =
-        {
-          511: "上次报价超出预算，客户要求核对单吨使用成本",
-          513: "首次试菜的批次稳定性未达标，已调整工艺",
-          660: "首轮试样的卤香偏弱，已按客户反馈复样",
-        }[x.id] || "";
-      return {
-        ...x,
-        growth: growthFor(x),
-        source: sources[mode],
-        proposer,
-        proactive,
-        adopted: proactive && x.stage >= 1,
-        failure,
-        amount: x.amount ?? x.impact / 2,
-        stageName: phase(x),
-        next: advice(x),
-        flow: [
-          "拜访记录",
-          "寄样申请",
-          "试样反馈",
-          "报价申请",
-          "试产反馈",
-          "首单跟进",
-          "拜访记录",
-        ][x.stage],
-      };
-    });
+    .filter((x) => x.type === 3 && Number.isFinite(x.amount) && x.growth &&
+      x.source && x.proposer && typeof x.proactive === "boolean" &&
+      typeof x.adopted === "boolean")
+    .map((x) => ({
+      ...x,
+      stageName: phase(x),
+      next: advice(x),
+    }));
 }
 function dealLink(x, label) {
   return cmd(
@@ -65,6 +22,8 @@ function dealLink(x, label) {
 function funnelPage() {
   const all = opportunities(),
     x = all.find((r) => r.id === S.deal);
+  if (!all.length && mine().some((r) => r.type === 3))
+    return planShell("商机漏斗", "终端客户", panel("商机", "暂无"));
   const value = (rows) => fmtWan(sum(rows, (r) => r.amount));
   if (x) {
     const account = sales.find((r) => r.id === x.baseId),
@@ -88,7 +47,7 @@ function funnelPage() {
             esc(x.source),
             esc(x.proposer),
             status,
-            account ? esc(engineer(account)) : "待分配",
+            account ? esc(account.engineer) : "待分配",
           ],
         ],
       ),
@@ -97,7 +56,7 @@ function funnelPage() {
       "历次未通过原因",
       x.failure
         ? "<p>" + esc(x.failure) + '</p><p class="mut">项目仍在推进。</p>'
-        : '<p class="mut">尚无未通过记录</p>',
+        : x.failure === "" ? '<p class="mut">尚无未通过记录</p>' : "暂无",
     );
     return planShell(
       esc(x.app),
@@ -110,7 +69,7 @@ function funnelPage() {
             x.supportDays +
             " 人日。</div>"
           : "") +
-        panel("下一步", "<p>" + esc(x.next) + "</p>", openFlow(x.flow)) +
+        panel("下一步", "<p>" + esc(x.next) + "</p>", x.followUpFlow ? openFlow(x.followUpFlow) : "") +
         intro +
         prior +
         panel(
@@ -284,26 +243,18 @@ function keyPlans() {
     u = mine(),
     elapsed = periods[1].elapsed / periods[1].days;
   const plans = scope()
-    .filter((r) => r.ch !== 1 && qualified(r))
+    .filter((r) => r.ch !== 1 && qualified(r) && r.terminalPlan)
     .map((r) => {
-      const i = (r.id % 8) - 4,
-        orders = r.now[1] / 10,
-        target = part(goal[r.p] * 3, r.id % 8, shares) / 10;
+      const orders = r.now[1] / 10,
+        target = r.targets?.[1] / 10;
       const base = u.find((x) => x.type === 2 && x.baseId === r.id),
         projects = all.filter((x) => x.baseId === r.id);
       const active = projects.filter((x) => x.stage < 5),
         amount = sum(active, (x) => x.amount);
-      const focus = [
-        "恢复熟食产线用量",
-        "提高馅料供货份额",
-        "推进门店试菜",
-        "稳定首单后复购",
-      ][i];
-      const budget = [72, 44, null, 38][i],
+      const { focus, categoryPurchasesWan: budget } = r.terminalPlan,
         ratio = budget ? pct(orders, budget) : "待核实";
       return {
         r,
-        i,
         orders,
         target,
         base,
@@ -329,7 +280,6 @@ function keyPlans() {
   if (!p) return customerList();
   const {
       r,
-      i,
       orders,
       target,
       base,
@@ -340,26 +290,14 @@ function keyPlans() {
       budget,
       ratio,
     } = p,
-    owner = owners[r.p],
-    factory = r.ch === 2;
-  const lead = sponsor(r),
-    techOwner = engineer(r);
-  const work = [
-    "核实用量下降，确认复产日期",
-    "确认下一批用量和交期",
-    "协调门店试菜",
-    "确认复购日期和数量",
-  ][i];
-  const direction = [
-    "扩大熟食产能，试销小包装卤味",
-    "向即烹馅料和肉丸延伸",
-    "从单店试菜扩大到区域门店",
-    "扩充团餐菜单，推进中央厨房标准化",
-  ][i];
+    owner = owners[r.p];
+  const lead = esc(r.sponsor),
+    techOwner = esc(r.engineer),
+    { direction, proposal, contacts, milestones, hypothesis, risk } = r.terminalPlan;
   const gap = orders - target,
     lag = orders - target * elapsed;
   const headers = facts([
-    ["年度目标", fmtWan(target * 4), "本季目标 " + fmtWan(target)],
+    ["年度目标", fmtWan(r.annualTarget / 10), "本季目标 " + fmtWan(target)],
     [
       "季度订单额",
       fmtWan(orders),
@@ -381,9 +319,9 @@ function keyPlans() {
   const strategy = panel(
     "客户战略与经营目标",
     "<p>" +
-      direction +
+      esc(direction) +
       '。</p><h3 class="rule">本季重点 · ' +
-      focus +
+      esc(focus) +
       "</h3>" +
       meter(orders / target, elapsed) +
       '<p class="mut">按时间进度应达 ' +
@@ -413,7 +351,7 @@ function keyPlans() {
   const map = projects.map((d) => [
     dealLink(d, d.app),
     prods[d.product],
-    esc(d.growth || "待核实"),
+    esc(d.growth),
     esc(d.stageName),
     esc(d.next) +
       (d.failure ? "<br><small>上次受阻 · " + esc(d.failure) + "</small>" : ""),
@@ -426,8 +364,8 @@ function keyPlans() {
       "已供货",
       esc(advice(base)),
     ]);
-  map.push([
-    ["预制卤味", "速冻面点", "外卖套餐", "企业食堂"][i],
+  if (hypothesis) map.push([
+    esc(hypothesis),
     "待核实",
     "需求假设",
     "尚未立项",
@@ -467,26 +405,15 @@ function keyPlans() {
     "存量供货与风险",
     use +
       '<p class="mut">季度风险核查 · ' +
-      [
-        "复产时间是否推迟",
-        "是否增加第二供应商",
-        "菜单改版是否减少门店使用",
-        "总部采购是否调整供应商准入条件",
-      ][i] +
+      esc(risk) +
       "？</p>",
     exposure ? pill("用量下降", true) : pill("常规复核"),
   );
-  const proposal = [
-    "开发便携卤味的复热保香方案",
-    "对比冻融前后的馅料汁水与弹性",
-    "设计冬季锅底的分店盲测",
-    "验证团餐长时保温后的风味稳定性",
-  ][i];
   const projectsRows = projects.map((d) => [
     dealLink(d, d.app + " · " + prods[d.product]),
-    esc(d.source || "待核实") +
+    esc(d.source) +
       (d.proactive && d.adopted ? "<br><small>客户已采纳</small>" : ""),
-    esc(d.proposer || d.owner),
+    esc(d.proposer),
     esc(d.stageName),
     fmtWan(d.amount),
     esc(d.due),
@@ -496,7 +423,7 @@ function keyPlans() {
     '<p class="ins">主动提案 · ' +
       techOwner +
       "拟与客户共同" +
-      proposal +
+      esc(proposal) +
       "。待客户确认，暂不计入在途金额。</p>" +
       gridTable(
         ["项目", "机会来源", "发起人", "阶段", "预计年采购额", "跟进日期"],
@@ -508,32 +435,17 @@ function keyPlans() {
     "关键人关系",
     gridTable(
       ["客户角色", "关注事项", "我方对接", "状态"],
-      [
-        ["负责人", "采购决策", lead, "待引荐"],
-        ["采购", "订单与交期", owner, "已对接"],
-        [factory ? "研发主管" : "行政总厨", "产品验证", techOwner, "已对接"],
-        [factory ? "生产主管" : "区域督导", "使用反馈", owner, "需复访"],
-        ["品控", "验收口径", "品控主管", "需复访"],
-      ],
+      (contacts ?? []).map((c) => [c.role, c.topic, c.liaison, c.status].map(esc)),
     ),
-    "<small>已对接 2 / 5 个角色</small>",
+    contacts?.length
+      ? `<small>已对接 ${contacts.filter((c) => c.status === "已对接").length} / ${contacts.length} 个角色</small>`
+      : "",
   );
-  const milestones = panel(
+  const actionsPanel = panel(
     "年度行动与里程碑",
     gridTable(
       ["行动", "责任人", "到期日", "状态"],
-      [
-        [
-          work,
-          i === 2 ? "研发协调人" : owner,
-          ["12-15", "12-17", "12-18", "12-22"][i],
-          i === 2 ? "等待协同" : "待执行",
-        ],
-        ["安排联合技术交流", techOwner, "12-23", "待确认"],
-        ["评估扩供空间", owner, "12-24", "待执行"],
-        ["高层互访，确认明年重点", lead, "12-28", "待确认"],
-        ["复盘季度目标", "大区经理", "12-29", "待执行"],
-      ],
+      (milestones ?? []).map((m) => [m.action, m.owner, m.due, m.status].map(esc)),
     ),
     openFlow("拜访记录"),
   );
@@ -552,7 +464,7 @@ function keyPlans() {
       opportunitiesPanel +
       roll("经营目标与采购份额", strategy + share) +
       roll("风险与关键人", supply + relations) +
-      roll("联合创新与年度行动", innovation + milestones + accountCross(r)),
+      roll("联合创新与年度行动", innovation + actionsPanel + accountCross(r)),
     '<div class="wrap">' +
       catalogButton(r) +
       select(null, "返回客户列表") +

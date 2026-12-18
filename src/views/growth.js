@@ -228,19 +228,21 @@ function crossGrid(rs) {
   );
 }
 
-// Each mock order line belongs to exactly one growth quadrant.
+// Each order line belongs to exactly one growth quadrant.
 // Cross-selling and introductions are secondary labels on those same lines.
 function growthPage(rs) {
   const gross = total(rs),
     last = prev(rs),
     month = S.q ? "季度" : "月度",
     wan = (n) => fmtWan(n / 10);
-  const plan = (rs) =>
-    sum(rs, (r) => part(goal[r.p] * (S.q ? 3 : 1), r.id % 8, shares));
-  const targetValue = plan(rs),
+  if (!rs.every((r) => hasFamilyData(r) && Number.isFinite(r.targets?.[S.q]) &&
+    familyNames.every((_, j) => typeof r.newFamily?.[j] === "boolean" &&
+      r.referringTeam?.[j] !== undefined)))
+    return planShell("增长分析", periods[S.q].label, panel("增长来源", "暂无"));
+  const targetValue = sum(rs, (r) => r.targets[S.q]),
     lines = rs.flatMap((r) => {
-      const actual = mixOf(r, false, S.q),
-        prior = mixOf(r, true, S.q);
+      const actual = mixOf(r),
+        prior = mixOf(r, true);
       return actual
         .map((a, j) => {
           const old = prior[j],
@@ -251,7 +253,7 @@ function growthPage(rs) {
             a,
             old,
             cross,
-            group: (r.isNew ? 2 : 0) + (isNewFamily(r, j) ? 1 : 0),
+            group: (r.isNew ? 2 : 0) + (r.newFamily[j] ? 1 : 0),
           };
         })
         .filter((x) => x.a || x.old);
@@ -274,7 +276,7 @@ function growthPage(rs) {
     "跨团队协作",
   ];
   const cross = lines.filter((x) => x.cross),
-    joint = cross.filter((x) => (x.j + x.r.id) % 3 !== 1);
+    joint = cross.filter((x) => x.r.referringTeam[x.j]);
   const subsets = range(4)
     .map((i) => lines.filter((x) => x.group === i))
     .concat([cross, joint]);
@@ -417,8 +419,8 @@ function growthPage(rs) {
         cmd(() => detail(x.r), esc(x.r.client), "link"),
         familyNames[x.j],
         owners[x.r.p],
-        x.r.ch === 1 ? "工业团队" : "流通团队",
-        engineer(x.r),
+        esc(x.r.referringTeam[x.j]),
+        esc(x.r.engineer),
         wan(x.a),
       ]);
   } else {

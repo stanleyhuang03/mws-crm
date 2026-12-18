@@ -3,8 +3,8 @@ function betList(rs, manager = false) {
     manager
       ? []
       : inboxItems()
-          .filter((t) => t.b === 1)
-          .map((t) => t.r.id),
+          .filter((t) => t.bucket === 1)
+          .map((t) => t.id),
   );
   const list = rs
     .flatMap(betsFor)
@@ -67,7 +67,7 @@ function betList(rs, manager = false) {
             '<small class="lineHint">' +
             esc(owners[b.r.p]) +
             " · " +
-            b.due +
+            esc(b.due) +
             "</small>",
         ];
       }),
@@ -98,22 +98,23 @@ function monthlyGoal() {
  </section>`;
 }
 function agenda(items) {
+  if (!hasInboxData()) return panel("今天要办", "暂无");
   const open = (ticket = null) => {
     Object.assign(S, freshPage(), { page: "inbox", todayOnly: true, ticket });
     draw(true);
   };
   const actionsToday = items
     .slice(0, 3)
-    .map(({ r, n, f }) => {
+    .map(({ r, id, due: deadline, next, flow }) => {
       const due =
-        r.due < day
+        deadline < day
           ? "逾期 " +
-            Math.round((Date.parse(day) - Date.parse(r.due)) / 86400000) +
+            Math.round((Date.parse(day) - Date.parse(deadline)) / 86400000) +
             " 天"
           : "今天";
       return cmd(
-        () => open(r.id),
-        `<span class="when ${r.due < day ? "behind" : ""}">${due}</span><span class="jobCopy"><strong>${esc(n)}</strong><small>${esc(r.client)}<em>/</em>${esc(f)}</small></span>${icon("right")}`,
+        () => open(id),
+        `<span class="when ${deadline < day ? "behind" : ""}">${due}</span><span class="jobCopy"><strong>${esc(next)}</strong><small>${esc(r.client)}<em>/</em>${esc(flow)}</small></span>${icon("right")}`,
         "taskLine",
       );
     })
@@ -170,7 +171,7 @@ function frontPage() {
     rs = scope(),
     records = mine();
   const urgent = inboxItems().filter(
-    (x) => x.b === 0 && x.r.due <= day && (d ? x.r.ch === 1 : x.r.ch !== 1),
+    (x) => x.bucket === 0 && x.due <= day && (d ? x.r.ch === 1 : x.r.ch !== 1),
   );
   const risks = records
     .filter((x) => x.type % 2 === 0 && actionable(x))

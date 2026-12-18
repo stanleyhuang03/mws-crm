@@ -1,18 +1,58 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { derive } from "../demo/derive.mjs";
 import { assemble, snapshot } from "../scripts/build.mjs";
 import { createCatalog } from "../demo/catalog.mjs";
 import { filterDemo } from "../src/catalog/matches.js";
 const meta = JSON.parse(
   await readFile(new URL("../demo/masterdata.json", import.meta.url)),
 );
-const data = JSON.parse(
+const raw = JSON.parse(
   await readFile(new URL("../demo/fixtures.json", import.meta.url)),
 );
+const data = derive(raw, meta);
 const catalog = createCatalog(data);
 const code = await assemble();
+test("前端不按编号构造业务事实，不依赖演示参数或固定日期", async () => {
+  const src = new URL("../src/", import.meta.url);
+  const files = await readdir(src, { recursive: true });
+  for (const file of files.filter((f) => f.endsWith(".js"))) {
+    const js = await readFile(new URL(file, src), "utf8");
+    // Include (id * factor + offset) % n and (offset + id) % n.
+    assert.doesNotMatch(js, /\.(?:id|baseId)\b(?:\s*[-+*/]\s*[\w.]+|\s*\))*\s*%\s*\w/, file);
+    assert.doesNotMatch(js, /\bmeta\s*\??\.\s*demo\b|\bdemo\s*\?\./, file);
+    assert.doesNotMatch(js, /["'`](?:\d{4}-\d{2}-|\d{1,2}[-/]\d{1,2}["'`])/, file);
+  }
+});
+
+test("演示派生不修改输入，订单趋势只包含岗位可见客户", () => {
+  const input = structuredClone(raw);
+  const master = structuredClone(meta);
+  const result = derive(input, master);
+  assert.deepEqual(input, raw);
+  assert.deepEqual(master, meta);
+  assert.deepEqual(result, data);
+  assert.notEqual(result, input);
+  for (const role of [0, 1, 2, 3]) {
+    const state = snapshot(result, role, master);
+    assert.ok(!("demo" in state.meta));
+    const visible = new Set(state.sales.map((r) => r.id));
+    assert.equal(state.trends.length === 0, role === 3);
+    for (const { salesIds, periods } of state.trends) {
+      assert.ok(salesIds.length && salesIds.every((id) => visible.has(id)));
+      const rows = state.sales.filter((r) => salesIds.includes(r.id));
+      for (const [q, points] of periods.entries())
+        for (const field of ["now", "old"])
+          assert.equal(
+            points.reduce((n, point) => n + point[field], 0),
+            rows.reduce((n, r) => n + r[field][q], 0),
+          );
+    }
+  }
+});
+
 test("岗位样本按需拆分，未知岗位被拒绝", () => {
   const first = snapshot(data, 0, meta);
   assert.ok([...first.sales, ...first.portfolio].every((r) => r.p === 0));
@@ -129,6 +169,58 @@ test("四个岗位可加载，首页仅保留一处演示说明", async () => {
     assert.doesNotMatch(root.innerHTML, /undefined|NaN|<form|<textarea/);
   }
 });
+test("没有演示参数和派生字段时，四个岗位仍可查看首页和明细", async () => {
+  const { demo, ...master } = meta;
+  for (const role of [0, 1, 2, 3]) {
+    const state = snapshot(raw, role, master);
+    delete state.trends;
+    const { env, root } = mount(role, state);
+    runInNewContext(
+      code.replace(
+        "boot().catch",
+        "globalThis.ready=boot().then(()=>{globalThis.app={S,openPage,draw}}).catch",
+      ),
+      env,
+    );
+    await env.ready;
+    const check = () => assert.doesNotMatch(root.innerHTML, /未能加载工作台|undefined|NaN/);
+    check();
+    assert.match(root.innerHTML, [/今天要办/, /区域经营概览/, /产品经营概览/, /研发项目组合/][role]);
+    const { S, openPage, draw } = env.app;
+    for (const track of [1, 2]) {
+      openPage("home", track);
+      check();
+    }
+    if (role === 0) {
+      for (const page of ["inbox", "analysis", "funnel"]) {
+        openPage(page, 2);
+        check();
+        assert.doesNotMatch(root.innerHTML, /退回补充|经营计划节点|上次报价超出预算/);
+      }
+      for (const row of state.sales) {
+        openPage("plans", row.ch === 1 ? 1 : 2, row.id);
+        check();
+        assert.ok(root.innerHTML.includes(row.client));
+        assert.doesNotMatch(root.innerHTML, /团餐园区扩点|管理层赞助人/);
+      }
+    } else if (role !== 3) {
+      openPage("home", 0);
+      S.expandSales = true;
+      draw();
+      check();
+      assert.doesNotMatch(root.innerHTML, /class="plot"/);
+      openPage("growth", 0);
+      check();
+      assert.match(root.innerHTML, /暂无/);
+    }
+    if (role >= 2) {
+      openPage("commercial", 0);
+      check();
+      assert.match(root.innerHTML, /暂无/);
+    }
+  }
+});
+
 test("所有模拟客户均可下钻，年度计划按分级显示", async () => {
   const { env, root } = mount(2);
   runInNewContext(

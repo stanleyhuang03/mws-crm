@@ -15,6 +15,7 @@ function ring(v, col = "var(--line)") {
   return `<svg class="dial" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="none" stroke="var(--track)" stroke-width="5"/><circle cx="22" cy="22" r="17" fill="none" stroke="${col}" stroke-linecap="round" stroke-width="5" pathLength="100" stroke-dasharray="${Math.min(100, 100 * v)} 100" transform="rotate(-90 22 22)"/></svg>`;
 }
 function spark(a, col = "var(--line)") {
+  if (!a) return "";
   let points = a
     .map(
       (v, i) =>
@@ -37,22 +38,20 @@ function groups(rs, field) {
   }));
 }
 function trendData(rs) {
-  let w = S.q ? [7, 9, 5, 8, 6, 10, 11, 6, 8, 7, 8, 2] : flow,
-    old = S.q
-      ? [5, 7, 10, 6, 7, 11, 10, 7, 6, 10, 8, 2]
-      : [5, 6, 4, 7, 3, 8, 5, 5, 10, 7, 2, 9, 9, 4, 8],
-    { elapsed, days } = periods[S.q],
-    // Demo quarters use weekly points followed by yesterday and today.
-    offsets = w.map((_, i) => {
-      if (i === w.length - 1) return elapsed;
-      if (!S.q) return i + 1;
-      return i === w.length - 2 ? elapsed - 1 : 7 * (i + 1);
-    }),
+  const ids = new Set(rs.map((r) => r.id));
+  const points = access.trends?.find((t) =>
+    t.salesIds?.length === ids.size && t.salesIds.every((id) => ids.has(id)),
+  )?.periods?.[S.q];
+  if (!points || points.length < 2 || points.some((p) =>
+    !p || ![p.offset, p.now, p.old].every(Number.isFinite),
+  )) return null;
+  const { elapsed, days } = periods[S.q],
+    offsets = points.map((p) => p.offset),
     dateAt = (n) => new Date(Date.parse(day) + (n - elapsed) * 86400000)
       .toISOString().slice(5, 10).replace("-", "/"),
     labels = offsets.map(dateAt),
-    a = w.map((_, i) => part(total(rs), i, w) / 10),
-    b = old.map((_, i) => part(prev(rs), i, old) / 10),
+    a = points.map((p) => p.now / 10),
+    b = points.map((p) => p.old / 10),
     plan =
       target(rs) && !S.kind
         ? offsets.map((n) => ((target(rs) / 10) * n) / days)
@@ -88,7 +87,7 @@ function salesView(rs) {
       money(a),
       "万元",
       "较去年同期 " + delta(a, b),
-      spark(d.daily),
+      spark(d?.daily),
       () =>
         go(
           "有效订单额",
@@ -115,7 +114,7 @@ function salesView(rs) {
           sign((a - b) / 10),
           "万元",
           "渠道未分配独立目标",
-          spark(d.prior, "var(--prev)"),
+          spark(d?.prior, "var(--prev)"),
           () => go("订单变动", rs, "渠道没有独立目标，仅比较本期和去年同期。"),
         )) +
     (S.role === 2
@@ -242,6 +241,7 @@ function salesView(rs) {
   const note = fall.length
     ? `${fall.length} 户订单下滑，合计减少 <strong>${money(del)} 万元</strong>，其中${fall[0].client}减少 ${money(pre(fall[0]) - cur(fall[0]))} 万元。`
     : "没有同比下滑的客户。";
+  if (!d) return `<div class="tiles">${cards}</div><div class="two">${panel("订单趋势", "暂无")}${side}</div>`;
   return `<div class="tiles">${cards}</div><div class="two"><div class="panel chart"><div class="spread wrap"><h2>订单趋势 <small>万元</small></h2>${seg("kind", ["累计", S.q ? "分段" : "每日"])}</div><div class="legend"><span><i></i>本期</span><span><i class="old"></i>去年同期</span>${d.plan ? '<span><i class="plan"></i>目标进度</span>' : ""}<span>${d.start} 至 ${d.labels.at(-1)}${S.q && S.kind ? " · 按区间末日标示" : ""}</span></div><div class="plot"></div>${cmd(() => go("客户同比变化", fall.length ? fall : rs, `增长客户合计增加 ${money(a - b + del)} 万元，下降客户合计减少 ${money(del)} 万元。`), note, "ins")}</div>${side}</div>`;
 }
 
@@ -495,7 +495,7 @@ function detailView(r) {
     ["累计工时", r.hours + " 小时"],
     ["所属业务员", owners[r.p]],
   ];
-  return `<div class="spread wrap"><div><h1>${esc(r.client)}</h1><small>${areas[r.area]} · ${chs[r.ch]} · ${prods[r.product]} · 试样编号 ${r.id + 1001}</small></div>${r.won ? pill("已下首单", false, true) : stat(r)}</div>
+  return `<div class="spread wrap"><div><h1>${esc(r.client)}</h1><small>${areas[r.area]} · ${chs[r.ch]} · ${prods[r.product]} · 试样编号 ${esc(r.sampleNumber)}</small></div>${r.won ? pill("已下首单", false, true) : stat(r)}</div>
  <div class="two"><div class="panel details"><h2>${esc(r.reason)}</h2><p class="ins">${esc(r.next)}</p>${readOnlyContext(r)}${openFlow("寄样申请")}</div>
  <div class="panel paths"><h2>项目明细</h2>${readOnlyMetrics(metrics)}</div></div>`;
 }
@@ -524,64 +524,7 @@ function readOnlyContext(r) {
 
 S.track = 1;
 S.queue = 0;
-const routes = ["经营总览", "经销商经营", "终端客户经营"],
-  dealer = (r) => r.ch === 1;
-const phases = [
-  [
-    "筛选经销商",
-    "核查渠道",
-    "谈首批货",
-    "首批铺货",
-    "核实动销",
-    "确认二购",
-    "已二购",
-  ],
-  [
-    "确认需求",
-    "寄样待评",
-    "应用验证",
-    "报价确认",
-    "准入试产",
-    "首单跟踪",
-    "已复购",
-  ],
-];
-const gates = [
-  [
-    "核实覆盖区域、下游类型和现有品牌",
-    "确认仓配、业务团队和区域重叠",
-    "敲定首批品项、数量和价格边界",
-    "核实首批签收与实际铺货网点",
-    "回收下游销量与剩余库存",
-    "确认二次补货单和到货日期",
-    "移交日常补货管理",
-  ],
-  [
-    "确认应用场景、用量、目标价和决策人",
-    "送达样品，约定测试和反馈日期",
-    "取得客户应用测试结论",
-    "确认报价、规格和预计用量",
-    "完成采购准入及现场应用验证",
-    "核对首批使用结果和二购日期",
-    "转入常规用量跟踪",
-  ],
-];
-const tech = (r) => (r.ch === 2 ? "生产线试产" : "门店试菜"),
-  need = (r) => (r.ch === 2 ? "配方定型" : "菜品定版");
-const stockTypes = [
-    "优先补货",
-    "库存积压",
-    "库存待核实",
-    "动销放缓",
-    "库存正常",
-  ],
-  stockSteps = [
-    "核实在途量并确认补货单",
-    "暂停追加铺货，核实滞销网点",
-    "回收库存和近 28 天出货记录",
-    "复盘门店动销和竞品替换",
-    "确认下一次盘点日期",
-  ];
+const routes = ["经营总览", "经销商经营", "终端客户经营"];
 const channels = ["经销渠道", "终端客户"],
   units = ["经销商", "终端"];
 const fresh = ["新经销商", "终端新项目"],
@@ -606,68 +549,12 @@ const rolesGuide = [
     "按试样版本、应用验证和转化结果分配工时",
   ],
 ];
-function coverage(r) {
-  return r.sold == null
-    ? null
-    : r.sold === 0
-      ? r.stock + r.transit
-        ? Infinity
-        : null
-      : ((r.stock + r.transit) * 28) / r.sold;
-}
-function stockClass(r) {
-  let n = coverage(r);
-  return n === null
-    ? 2
-    : n < 10
-      ? 0
-      : n > 42
-        ? 1
-        : r.sold < r.norm * 0.8
-          ? 3
-          : 4;
-}
 const stockDays = (r) =>
   coverage(r) === null
     ? "待核实"
     : !isFinite(coverage(r))
       ? "无动销"
       : num(coverage(r)) + " 天";
-const kind = (r) => (dealer(r) ? 0 : 1);
-function phase(r) {
-  return r.type === 3 && r.stage === 4 ? tech(r) : phases[kind(r)][r.stage];
-}
-function block(r) {
-  return r.type === 0
-    ? stockTypes[stockClass(r)]
-    : r.type === 2
-      ? r.usage < r.base * 0.8
-        ? "用量下降"
-        : "常规供货"
-      : phase(r);
-}
-function actionable(r) {
-  return r.type === 0
-    ? stockClass(r) !== 4 || r.gap > 0
-    : r.type === 2
-      ? r.usage < r.base * 0.8
-      : r.stage < 6;
-}
-function advice(r) {
-  if (r.type === 0)
-    return stockClass(r) === 4 && r.gap > 0
-      ? "补货晚于惯例，先核实订货节奏"
-      : stockSteps[stockClass(r)];
-  if (r.type === 2)
-    return r.usage < r.base * 0.8
-      ? r.ch === 2
-        ? "核实产线开工、配方份额和替代情况"
-        : "核实营业门店数、菜品销量和单份用量"
-      : "确认下一批用量和交期";
-  if (r.type === 3 && r.stage === 2) return "确认" + need(r) + "及应用结果";
-  if (r.type === 3 && r.stage === 4) return "协调" + tech(r) + "并取得验收结论";
-  return gates[kind(r)][r.stage];
-}
 function caseScope(rs) {
   let ids = new Set(rs.map((r) => r.id)),
     keys = new Set(rs.map((r) => r.p + "-" + r.ch));
@@ -751,7 +638,7 @@ function channelView(rs) {
     money(total(rs)),
     "万元",
     "较去年同期 " + delta(total(rs), prev(rs)),
-    spark(trendData(rs).daily),
+    spark(trendData(rs)?.daily),
     () => go("订单及同比变化", rs, "仅统计已有订单，新增机会金额单列。"),
   );
   function mk(title, rr, unit, note, size, color, detail) {
@@ -935,10 +822,10 @@ function caseRows(rows) {
   }`;
 }
 function caseDetail(r) {
-  let task = S.role === 0 && inboxItems().find((x) => x.r.id === r.id),
+  let task = S.role === 0 && inboxItems().find((x) => x.id === r.id),
     k = kind(r),
     t = r.type,
-    act = task?.n || advice(r),
+    act = task?.next || advice(r),
     other =
       r.baseId >= 0 &&
       portfolio.find(
@@ -977,13 +864,13 @@ function caseDetail(r) {
             ["关键节点", need(r)],
           ]
         : [
-            ["拟覆盖区域", r.created ? r.app : city[r.p]],
+            ["拟覆盖区域", r.coverageArea],
             ["网点进度", r.stores + " / " + (r.launch || "待定")],
           ]),
       ["待核实条件", act],
     ];
   }
-  return `<div class="spread wrap"><div><h1>${esc(r.client)}</h1><small>${areas[r.area]} · ${chs[r.ch]} · ${prods[r.product]} · ${t % 2 ? fresh[k] : held[k]}</small></div>${task?.b === 1 ? pill("等待他人") : task?.b === 2 ? pill("需要关注") : r.done ? stat(r) : actionable(r) ? stat(r) : pill("常规跟踪")}</div><div class="two"><div class="panel details"><h2>${block(r)}</h2><p class="ins">${esc(r.note || act)}</p>${S.role && inTray(r) && !r.done ? '<div class="rule"><small>' + roles[S.role] + " · " + why(r) + "</small><p>" + job(r) + "</p></div>" : ""}${readOnlyContext(r)}${openFlow(task?.f || (t === 3 ? "商机跟进" : "拜访记录"))}</div><div class="panel paths"><h2>${t % 2 ? "推进条件" : "经营依据"}</h2>${readOnlyMetrics(info)}${other && (t === 2 || t === 3) ? cmd(() => detail(other), t === 2 ? "查看该客户的新增项目" : "查看该客户的存量用量", "link") : ""}</div></div>`;
+  return `<div class="spread wrap"><div><h1>${esc(r.client)}</h1><small>${areas[r.area]} · ${chs[r.ch]} · ${prods[r.product]} · ${t % 2 ? fresh[k] : held[k]}</small></div>${task?.bucket === 1 ? pill("等待他人") : task?.bucket === 2 ? pill("需要关注") : r.done ? stat(r) : actionable(r) ? stat(r) : pill("常规跟踪")}</div><div class="two"><div class="panel details"><h2>${block(r)}</h2><p class="ins">${esc(r.note || act)}</p>${S.role && inTray(r) && !r.done ? '<div class="rule"><small>' + roles[S.role] + " · " + why(r) + "</small><p>" + job(r) + "</p></div>" : ""}${readOnlyContext(r)}${openFlow(task?.flow || (t === 3 ? "商机跟进" : "拜访记录"))}</div><div class="panel paths"><h2>${t % 2 ? "推进条件" : "经营依据"}</h2>${readOnlyMetrics(info)}${other && (t === 2 || t === 3) ? cmd(() => detail(other), t === 2 ? "查看该客户的新增项目" : "查看该客户的存量用量", "link") : ""}</div></div>`;
 }
 function terminalPick() {
   return `<label class="pick"><select aria-label="终端类型" data-set="channel">${[0, 2, 3].map((i) => `<option value="${i}" ${S.channel === i ? "selected" : ""}>${i ? chs[i] : "全部终端"}</option>`).join("")}</select></label>`;
@@ -993,9 +880,10 @@ function rdFocus(rs) {
     cat = d
       ? ["待下游试销", "待回收网点反馈", "标准品适配复核"]
       : ["待客户试样", "待改样复测", "待试产或试店"];
+  if (rs.some((r) => !r.won && !r.done && !r.focusCategory)) return "";
   return `<div class="panel side"><div class="spread wrap"><h2>${d ? "经销选品与试销" : "终端定制与验证"}</h2><small>未下单且待跟进</small></div><div class="rdBar">${cat
-    .map((name, i) => {
-      let rows = rs.filter((r) => !r.won && !r.done && r.id % 3 === i);
+    .map((name) => {
+      let rows = rs.filter((r) => !r.won && !r.done && r.focusCategory === name);
       return cmd(
         () =>
           go(
@@ -1080,7 +968,7 @@ function resourceDetail(b) {
     esc(b.r.client),
     tierBadge(b.r) + "　" + chs[b.r.ch] + " · " + owners[b.r.p],
     facts([
-      ["预计年增量", fmtWan(b.gain), b.name],
+      ["预计年增量", fmtWan(b.gain), esc(b.name)],
       ["所需支持", b.days + " 人日", "销售与应用团队"],
       ["每人日年增量", fmtWan(b.gain / b.days), "估算，不计入业绩"],
     ]) +
@@ -1088,7 +976,7 @@ function resourceDetail(b) {
         "资源安排",
         gridTable(
           ["当前依据", "下一步", "责任人", "日期"],
-          [[b.proof, b.next, owners[b.r.p], b.due]],
+          [[esc(b.proof), esc(b.next), owners[b.r.p], esc(b.due)]],
         ),
         openFlow(b.r.ch === 1 ? "联合拜访" : "商机跟进"),
       ),

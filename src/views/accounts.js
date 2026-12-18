@@ -4,39 +4,11 @@ const qualified = (r) =>
   Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
 function betsFor(r) {
   if (r.ch === 1) {
-    const x = (related.get(r.id) || []).find((t) => t.type === 0),
-      i = r.id % 4;
-    if (!x || i === 2) return [];
-    const [name, gain, days, proof, next] = [
-      [
-        "团餐园区扩点",
-        36,
-        6,
-        "两家食堂同意菜单测试",
-        "安排应用工程师联访，确认试用量",
-      ],
-      ["卤味档口试销", 12, 4, "三个档口已首购", "核实实际售出量，确认二次补货"],
-      [],
-      [
-        "便当配送导入",
-        16,
-        2,
-        "配送方已确认试吃时间",
-        "带标准样品联访，确认首批门店",
-      ],
-    ][i];
-    return [
-      {
-        r,
-        x,
-        name,
-        gain,
-        days,
-        proof,
-        next,
-        due: ["12/17", "12/18", "", "12/22"][i],
-      },
-    ];
+    const x = (related.get(r.id) || []).find((t) => t.type === 0);
+    const bet = x?.dealerBet;
+    return bet?.name && bet.proof && bet.next && bet.due &&
+      Number.isFinite(bet.gain) && Number.isFinite(bet.days)
+      ? [{ ...bet, r, x }] : [];
   }
   return (related.get(r.id) || [])
     .filter((t) => t.type === 3 && !t.done && t.stage >= 1 && t.stage < 5)
@@ -203,7 +175,10 @@ async function showCatalog() {
 function customerPage() {
   const r = scope().find((x) => x.id === S.plan);
   if (!r) return customerList();
-  if (qualified(r)) return S.track === 1 ? dealerPlans() : keyPlans();
+  if (qualified(r) && Number.isFinite(r.targets?.[1]) && Number.isFinite(r.annualTarget)) {
+    if (S.track === 1 && r.dealerPlan) return dealerPlans();
+    if (S.track === 2 && r.terminalPlan) return keyPlans();
+  }
   const x = mine().find((t) => t.baseId === r.id && t.type % 2 === 0),
     projects =
       r.ch === 1 ? [] : opportunities().filter((t) => t.baseId === r.id);
@@ -246,13 +221,13 @@ function customerPage() {
             .map(
               (b) =>
                 "<b>" +
-                b.name +
+                esc(b.name) +
                 "</b> · " +
-                b.proof +
+                esc(b.proof) +
                 "<p>" +
-                b.next +
+                esc(b.next) +
                 " · " +
-                b.due +
+                esc(b.due) +
                 "</p>",
             )
             .join(""),

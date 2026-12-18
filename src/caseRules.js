@@ -1,0 +1,112 @@
+const phases = [
+  [
+    "筛选经销商",
+    "核查渠道",
+    "谈首批货",
+    "首批铺货",
+    "核实动销",
+    "确认二购",
+    "已二购",
+  ],
+  [
+    "确认需求",
+    "寄样待评",
+    "应用验证",
+    "报价确认",
+    "准入试产",
+    "首单跟踪",
+    "已复购",
+  ],
+];
+const gates = [
+  [
+    "核实覆盖区域、下游类型和现有品牌",
+    "确认仓配、业务团队和区域重叠",
+    "敲定首批品项、数量和价格边界",
+    "核实首批签收与实际铺货网点",
+    "回收下游销量与剩余库存",
+    "确认二次补货单和到货日期",
+    "移交日常补货管理",
+  ],
+  [
+    "确认应用场景、用量、目标价和决策人",
+    "送达样品，约定测试和反馈日期",
+    "取得客户应用测试结论",
+    "确认报价、规格和预计用量",
+    "完成采购准入及现场应用验证",
+    "核对首批使用结果和二购日期",
+    "转入常规用量跟踪",
+  ],
+];
+const tech = (r) => (r.ch === 2 ? "生产线试产" : "门店试菜"),
+  need = (r) => (r.ch === 2 ? "配方定型" : "菜品定版");
+export const stockTypes = [
+    "优先补货",
+    "库存积压",
+    "库存待核实",
+    "动销放缓",
+    "库存正常",
+  ],
+  stockSteps = [
+    "核实在途量并确认补货单",
+    "暂停追加铺货，核实滞销网点",
+    "回收库存和近 28 天出货记录",
+    "复盘门店动销和竞品替换",
+    "确认下一次盘点日期",
+  ];
+function coverage(r) {
+  return r.sold == null
+    ? null
+    : r.sold === 0
+      ? r.stock + r.transit
+        ? Infinity
+        : null
+      : ((r.stock + r.transit) * 28) / r.sold;
+}
+export function stockClass(r) {
+  let n = coverage(r);
+  return n === null
+    ? 2
+    : n < 10
+      ? 0
+      : n > 42
+        ? 1
+        : r.sold < r.norm * 0.8
+          ? 3
+          : 4;
+}
+const kind = (r) => (r.ch === 1 ? 0 : 1);
+export function phase(r) {
+  return r.type === 3 && r.stage === 4 ? tech(r) : phases[kind(r)][r.stage];
+}
+export function block(r) {
+  return r.type === 0
+    ? stockTypes[stockClass(r)]
+    : r.type === 2
+      ? r.usage < r.base * 0.8
+        ? "用量下降"
+        : "常规供货"
+      : phase(r);
+}
+export function actionable(r) {
+  return r.type === 0
+    ? stockClass(r) !== 4 || r.gap > 0
+    : r.type === 2
+      ? r.usage < r.base * 0.8
+      : r.stage < 6;
+}
+export function advice(r) {
+  if (r.type === 0)
+    return stockClass(r) === 4 && r.gap > 0
+      ? "补货晚于惯例，先核实订货节奏"
+      : stockSteps[stockClass(r)];
+  if (r.type === 2)
+    return r.usage < r.base * 0.8
+      ? r.ch === 2
+        ? "核实产线开工、配方份额和替代情况"
+        : "核实营业门店数、菜品销量和单份用量"
+      : "确认下一批用量和交期";
+  if (r.type === 3 && r.stage === 2) return "确认" + need(r) + "及应用结果";
+  if (r.type === 3 && r.stage === 4) return "协调" + tech(r) + "并取得验收结论";
+  return gates[kind(r)][r.stage];
+}

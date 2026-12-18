@@ -6,15 +6,17 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
+import { derive } from "../demo/derive.mjs";
 import { assemble, snapshot } from "../scripts/build.mjs";
 
 const file = new URL("./golden.json", import.meta.url);
 const meta = JSON.parse(
   await readFile(new URL("../demo/masterdata.json", import.meta.url)),
 );
-const data = JSON.parse(
+const raw = JSON.parse(
   await readFile(new URL("../demo/fixtures.json", import.meta.url)),
 );
+const data = derive(raw, meta);
 const code = await assemble();
 const digest = (html) =>
   createHash("sha256").update(html).digest("hex").slice(0, 16);
