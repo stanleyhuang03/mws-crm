@@ -228,7 +228,7 @@ export function mount(host, { customer, preview, close }) {
       "</header>";
     try {
       const isDemoFile =
-        preview && document.getElementById("mws")?.dataset.view === "static";
+        preview && host.closest?.("#mws")?.dataset.view === "static";
       const res = await fetch(
         isDemoFile ? "/crm/demo/account-" + customer + ".json" : url,
         { signal: req.signal, cache: "no-store" },

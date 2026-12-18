@@ -44,10 +44,11 @@ for (const [asset, names] of Object.entries(mapping)) {
     throw Error("原站已变化，请人工复核 " + names.join(", "));
 }
 const files = await build();
-for (const [asset, [file]] of Object.entries(mapping))
-  await writeFile(path(file), files.get(asset));
-await writeFile(
-  path("desk.css"),
-  "/* Included in styles.css for the CRM v0.1.0 release. */\n",
-);
+const split = files.get("styles.css").indexOf("/* Navigation and page hierarchy */");
+if (split <= 0) throw Error("缺少工作台样式边界");
+for (const [asset, [file]] of Object.entries(mapping)) {
+  const body = files.get(asset);
+  await writeFile(path(file), asset === "styles.css" ? body.slice(0,split) : body);
+}
+await writeFile(path("desk.css"),files.get("styles.css").slice(split));
 console.log("已同步本地资源，尚未提交。请检查差异和原站构建。");

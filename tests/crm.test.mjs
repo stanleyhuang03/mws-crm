@@ -103,3 +103,62 @@ test("所有模拟客户均可下钻，年度计划按分级显示", async () =>
     assert.doesNotMatch(html, /undefined|NaN|<form|<textarea/);
   }
 });
+
+import {mount as mountMatrix} from "../src/catalog/matches.js";
+test("discard stale responses, retry, empty state and purchase path", async (t) => {
+  const pending = [],
+    events = {},
+    box = {};
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (url, { signal }) =>
+      new Promise((resolve) => pending.push({ url, signal, resolve })),
+  );
+  const host = {
+    addEventListener(k, f) {
+      events[k] = f;
+    },
+    removeEventListener(k) {
+      delete events[k];
+    },
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector() {
+      return box;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+  const stop = mountMatrix(host, { customer: 4, preview: true, close: () => {} });
+  const click = (action) =>
+    events.click({ target: { closest: () => ({ dataset: { action } }) } });
+  const finish = async (i, ok = true) => {
+    const { url, resolve } = pending[i];
+    assert.ok(url.startsWith("/crm/example/matches?"));
+    const q = new URLSearchParams(url.split("?")[1]);
+    resolve({ ok, json: async () => filterDemo(catalog.get(4), q.get("status"), q.get("product"), Number(q.get("page"))) });
+    await new Promise(setImmediate);
+  };
+  click("col:1");
+  assert.ok(pending[0].signal.aborted);
+  await finish(1);
+  click("route:2");
+  assert.match(box.innerHTML, /引荐实际采购方/);
+  const before = host.innerHTML;
+  await finish(0);
+  assert.equal(host.innerHTML, before);
+  click("col:6");
+  await finish(2, false);
+  assert.match(host.innerHTML, /重试/);
+  click("retry");
+  await finish(3);
+  events.change({ target: { dataset: { filter: "status" }, value: "hold" } });
+  await finish(4);
+  assert.match(host.innerHTML, /没有符合/);
+  click("reset");
+  stop();
+  assert.ok(pending[5].signal.aborted);
+  assert.deepEqual(events, {});
+});
