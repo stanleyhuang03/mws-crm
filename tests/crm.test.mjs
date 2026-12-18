@@ -297,3 +297,285 @@ test("discard stale responses, retry, empty state and purchase path", async (t) 
   assert.ok(pending[5].signal.aborted);
   assert.deepEqual(events, {});
 });
+
+async function workbench(state, view = "static", fetch) {
+  const { env, root } = mount(state.role, state);
+  root.dataset.view = view;
+  if (fetch) env.fetch = fetch;
+  const redirects = [];
+  env.location.replace = (url) => redirects.push(url);
+  runInNewContext(code.replace("boot().catch", `
+    globalThis.app = { S, actions, openPage, draw, openFlow, logout, trendData, scope, bindTrend, redirectUnauthorized };
+    globalThis.ready = boot().catch`), env);
+  await env.ready;
+  return { ...env.app, root, redirects };
+}
+
+const gatedMarkers = {
+  downstreamNames: /尚未披露|禾谷中央厨房|河畔餐饮|秘密工厂/,
+  keyContacts: /关键人|客户角色|采购决策/,
+  walletShare: /采购份额|同类采购|其他供应商合计|客户未确认采购总额/,
+  customerStrategy: /客户战略|年度行动|主动提案 ·|季度风险核查|需求假设|经营计划节点|扩大熟食产能|恢复熟食产线用量/,
+  betRanking: /优先推进|优先配置资源|人日|预计年增量|预计年新增订单|按投入效率排序/,
+};
+function stripPolicyFields(state) {
+  for (const r of state.sales) {
+    for (const x of r.downstream ?? []) delete x.factory;
+    if (r.dealerPlan) delete r.dealerPlan.visitFactory;
+    if (r.terminalPlan) r.terminalPlan = {};
+  }
+  for (const x of state.portfolio) {
+    delete x.incrementWan;
+    delete x.supportDays;
+    if (x.dealerBet) {
+      delete x.dealerBet.gain;
+      delete x.dealerBet.days;
+    }
+  }
+}
+async function checkScreens(state, check) {
+  const { S, root, openPage, draw } = await workbench(state);
+  const inspect = () => {
+    assert.match(root.innerHTML, /class="workspace"/);
+    assert.doesNotMatch(root.innerHTML, /undefined|NaN/);
+    check(root.innerHTML);
+  };
+  inspect();
+  const page = (name, track, id) => {
+    openPage(name, track, id);
+    inspect();
+  };
+  const detail = (changes) => {
+    Object.assign(S, changes);
+    draw();
+    inspect();
+  };
+  if (state.role === 0) {
+    for (const track of [1, 2]) {
+      page("home", track);
+      for (const queue of [8, 9]) detail({ queue });
+      for (const name of ["plans", "analysis", "inbox", track === 1 ? "new" : "funnel"])
+        page(name, track);
+    }
+    for (const r of state.portfolio.filter((x) => x.type === 3)) detail({ deal: r.id });
+    for (const r of state.sales) page("plans", r.ch === 1 ? 1 : 2, r.id);
+    for (const r of state.portfolio) detail({ detail: r });
+  } else {
+    for (const track of [0, 1, 2]) {
+      page("home", track);
+      detail({ expandSales: true, info: true });
+      if (state.role !== 3) page("growth", track);
+      if (state.role >= 2) page("commercial", track);
+    }
+    for (const r of [...state.sales, ...state.samples]) detail({ detail: r });
+  }
+}
+for (const [gate, markers] of Object.entries(gatedMarkers)) {
+  test(gate + " 关闭时各岗位不显示相关内容，字段缺失仍可浏览", async () => {
+    for (const role of [0, 1, 2, 3]) {
+      const state = structuredClone(snapshot(data, role, meta));
+      state.meta.features[gate] = false;
+      for (const r of state.sales)
+        if (r.dealerPlan) r.dealerPlan.visitFactory = "秘密工厂";
+      const check = (html) => assert.doesNotMatch(html, markers);
+      await checkScreens(state, check);
+      stripPolicyFields(state);
+      await checkScreens(state, check);
+    }
+  });
+}
+test("缺少策略配置时默认关闭，单独保留应用和产品", async () => {
+  for (const features of [undefined, {}]) {
+    const { root, openPage } = await workbench(snapshot(data, 0, { ...meta, features }));
+    for (const row of data.sales.filter((r) => !r.p && r.priorYearWan >= 100)) {
+      openPage("plans", row.ch === 1 ? 1 : 2, row.id);
+      for (const markers of Object.values(gatedMarkers)) assert.doesNotMatch(root.innerHTML, markers);
+      if (row.ch === 1) {
+        assert.ok(root.innerHTML.includes(row.downstream[0].app));
+        assert.ok(root.innerHTML.includes(row.downstream[0].product));
+      }
+    }
+  }
+});
+test("缺少上年基期时各页不显示同比结果，趋势保留本期", async () => {
+  for (const role of [0, 1, 2]) {
+    const state = structuredClone(snapshot(data, role, { ...meta, dataQuality: { priorYear: false } }));
+    const check = (html) => {
+      assert.doesNotMatch(html, /(?:去年|上年)同期\s*\d|同期无订单|同比(?:增减额)?\s*(?:<[^>]+>)*[+-]?\d+(?:\.\d+)?%|class="old"><\/i>去年同期/);
+      if (/订单额同比|订单同比|区域经营概览|产品经营概览|季度达成率|同比净增|同比增减/.test(html))
+        assert.match(html, /无基期/);
+    };
+    await checkScreens(state, check);
+    for (const row of state.sales) {
+      delete row.old;
+      for (const p of row.familyPeriods) delete p.old;
+    }
+    for (const series of state.trends)
+      for (const points of series.periods)
+        for (const point of points) delete point.old;
+    await checkScreens(state, check);
+    const app = await workbench(state);
+    assert.match(app.root.innerHTML, /无基期/);
+    const trend = app.trendData(app.scope());
+    assert.equal(trend.prior, null);
+    const nodes = { ".hint": { style: {} }, ".mark": {}, ".slider": { setAttribute() {} } };
+    const plot = { clientWidth: 500, clientHeight: 250, querySelector: (k) => nodes[k] };
+    app.bindTrend(plot, trend);
+    nodes[".slider"].onfocus();
+    assert.doesNotMatch(plot.innerHTML, /去年同期|var\(--prev\)|NaN/);
+    assert.doesNotMatch(nodes[".hint"].innerHTML, /去年同期|NaN/);
+  }
+});
+test("员工请求遇到 401 直接跳转登录，退出按钮仍 POST，过期数据仅提示一次", async () => {
+  const state = snapshot(data, 0, { ...meta, stale: true, loadedAt: "<date>" });
+  state.preview = false;
+  const calls = [];
+  const login = await workbench(state, "staff", async (url) => {
+    calls.push(url);
+    return { status: 401 };
+  });
+  assert.deepEqual(login.redirects, ["/crm/auth/login"]);
+  assert.deepEqual(calls, ["/crm/state"]);
+  assert.doesNotMatch(login.root.innerHTML ?? "", /未能加载/);
+  const app = await workbench(state, "staff", async (url, options) => {
+    calls.push([url, options.method]);
+    return { ok: true, json: async () => state };
+  });
+  assert.equal(app.root.innerHTML.match(/数据源暂不可用，显示的是 &lt;date&gt; 的数据/g)?.length, 1);
+  await app.logout();
+  assert.deepEqual(calls.at(-1), ["/crm/logout", "POST"]);
+  assert.deepEqual(app.redirects, ["/crm/"]);
+});
+test("服务端流程编码客户、任务及流程名，保留零编号", async () => {
+  const state = structuredClone(snapshot(data, 0, meta));
+  const name = "拜访 & <登记>";
+  state.meta.flows[name] = { via: "server", kind: "form" };
+  const row = state.portfolio[0];
+  row.tasks = [{ id: "A&B ?", bucket: 0, title: "登记", flow: name, next: "登记", assignee: "林", due: meta.asOf }];
+  const app = await workbench(state);
+  app.openPage("inbox", 1);
+  app.S.ticket = row.tasks[0].id;
+  app.draw();
+  const prefix = '<a class="link flowLink" href="/crm/flow?name=' + encodeURIComponent(name);
+  assert.ok(app.root.innerHTML.includes(prefix + '&amp;customer=0&amp;task=A%26B%20%3F" target="_blank" rel="noopener noreferrer">拜访 &amp; &lt;登记&gt; ↗</a>'));
+  assert.ok(app.openFlow(name, { customer: "a/b" }).includes(prefix + '&amp;customer=a%2Fb"'));
+});
+
+test("未报库存不生成任务，未知在途不按零计算覆盖，渠道指标默认折叠", async () => {
+  const missing = data.portfolio.filter((x) => x.type === 0 && x.stock == null);
+  assert.ok(missing.length);
+  for (const x of missing) assert.deepEqual(x.tasks, []);
+  const state = structuredClone(snapshot(data, 0, meta));
+  state.portfolio[0].transit = null;
+  const app = await workbench(state);
+  const html = app.root.innerHTML;
+  assert.doesNotMatch(html, /核实库存与在途量|定期拜访|今天先联系/);
+  const fold = html.match(/<details class="fold"><summary>我的数据<\/summary>(.*?)<\/details>/s);
+  assert.ok(fold && fold.index > html.indexOf("今天要办"));
+  assert.equal(fold[1].match(/class="kpi/g).length, 5);
+  assert.match(fold[1], /经销商二次进货率/);
+  assert.match(fold[1], /class="seg"/);
+  app.S.detail = state.portfolio[0];
+  app.draw();
+  assert.match(app.root.innerHTML, /在途<\/small><strong>未报/);
+  assert.match(app.root.innerHTML, /库存覆盖<\/small><strong>未报/);
+  app.S.detail = missing[0];
+  app.draw();
+  assert.match(app.root.innerHTML, /可用库存<\/small><strong>未报/);
+});
+
+const promptFor = (kind, salesId, severity, reason, extra = {}) => ({
+  id: kind + ":" + salesId, kind, salesId, severity, reason,
+  action: "联系 <客户>", source: "系统 & 出库", ...extra,
+});
+test("一线按紧急程度、日期显示三条提示，支持展开、流程及客户跳转", async () => {
+  const state = structuredClone(snapshot({ ...data, signals: [
+    promptFor("replenish", 0, 1, "最后一条"),
+    promptFor("sampleStall", 2, 3, "第二条", { caseId: 504 }),
+    promptFor("cliff", 1, 3, "优先 <确认>", { caseId: 500, flow: "回访" }),
+    promptFor("replenish", 3, 2, "第三条"),
+    promptFor("cliff", 40, 3, "其他业务员"),
+  ] }, 0, meta));
+  assert.equal(state.signals.length, 4);
+  state.meta.flows.回访 = { via: "server", kind: "form" };
+  const app = await workbench(state);
+  const html = app.root.innerHTML;
+  assert.ok(html.indexOf("今天先联系") < html.indexOf("今天要办"));
+  const cards = html.match(/<article class="contactCard">.*?<\/article>/gs);
+  assert.equal(cards.length, 3);
+  for (const card of cards) {
+    assert.equal(card.match(/<(?:button|a) /g).length, 1);
+    assert.match(card, /<small>系统 &amp; 出库<\/small>/);
+    assert.match(card, /联系 &lt;客户&gt;/);
+  }
+  assert.match(cards[0], /优先 &lt;确认&gt;.*\/crm\/flow\?name=.*&amp;customer=1"/);
+  assert.match(cards[1], /第二条/);
+  assert.match(cards[2], /第三条/);
+  assert.doesNotMatch(html, /最后一条|其他业务员/);
+  const click = (pattern) => app.actions[app.root.innerHTML.match(pattern)[1]]();
+  click(/data-do="(\d+)"[^>]*>查看全部 4 条/);
+  assert.match(app.root.innerHTML, /最后一条/);
+  click(/data-do="(\d+)"[^>]*>查看客户<\/button>/);
+  assert.equal(app.S.plan, 2);
+  assert.equal(app.S.page, "plans");
+});
+
+test("管理看板只列本范围的断崖预警，研发只看待回复，空面板隐藏", async () => {
+  const signals = [
+    promptFor("cliff", 0, 3, "华南 <断崖>"),
+    promptFor("cliff", 40, 2, "华东预警"),
+    promptFor("replenish", 0, 2, "需要补货提示"),
+    promptFor("rdReply", 0, 3, "等待 <回复>", { caseId: data.samples[0].id }),
+  ];
+  for (const role of [1, 2, 3]) {
+    const state = snapshot({ ...data, signals }, role, meta);
+    if (role === 3) assert.deepEqual(state.signals, [signals[3]]);
+    const app = await workbench(state);
+    const html = app.root.innerHTML;
+    assert.doesNotMatch(html, /大客户异常|需要补货提示/);
+    assert.match(html, /系统 &amp; 出库/);
+    if (role === 3) {
+      assert.match(html, /待研发回复.*等待 &lt;回复&gt;/s);
+      assert.doesNotMatch(html, /断崖|华东预警/);
+    } else {
+      assert.match(html, /大客户断崖预警.*汕头丰禾商行.*林晓.*华南 &lt;断崖&gt;/s);
+      assert.equal(html.includes("华东预警"), role === 2);
+      assert.doesNotMatch(html, /等待 &lt;回复&gt;/);
+    }
+    state.signals = [];
+    app.draw();
+    assert.doesNotMatch(app.root.innerHTML, /大客户断崖预警|待研发回复/);
+  }
+});
+
+test("经销商矩阵按策略隐藏终端名称，员工矩阵 401 跳转登录", async (t) => {
+  const state = snapshot(data, 0, meta);
+  state.preview = false;
+  const app = await workbench(state, "staff", async () => ({ ok: true, json: async () => state }));
+  const box = {}, host = {
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
+    querySelector: () => box, querySelectorAll: () => [],
+  };
+  const record = filterDemo(catalog.get(0), "", "", 0);
+  for (const row of record.rows) row.subject = "秘密工厂";
+  let response = { ok: true, json: async () => record };
+  t.mock.method(globalThis, "fetch", async () => response);
+  const show = async (downstreamNames) => {
+    const stop = mountMatrix(host, {
+      customer: 0, preview: false, downstreamNames, redirectUnauthorized: app.redirectUnauthorized,
+    });
+    await new Promise(setImmediate);
+    stop();
+  };
+  for (const enabled of [true, false]) {
+    await show(enabled);
+    for (const html of [host.innerHTML, box.innerHTML]) {
+      assert.equal(html.includes("秘密工厂"), enabled);
+      assert.doesNotMatch(html, /undefined|NaN/);
+    }
+  }
+  response = { status: 401 };
+  await show(false);
+  assert.deepEqual(app.redirects, ["/crm/auth/login"]);
+  assert.doesNotMatch(host.innerHTML, /重试/);
+});

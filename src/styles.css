@@ -2770,6 +2770,35 @@ body {
   height: 16px;
 }
 /* Action queue */
+#mws .contactCard {
+  display: grid;
+  gap: var(--s4);
+  padding: var(--s16);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#mws .contactCard + .contactCard,
+#mws .contactCard .spread {
+  margin-top: var(--s12);
+}
+#mws .contactCard p {
+  margin: 0;
+}
+#mws .contactCard .flowLink {
+  padding: var(--s8) var(--s16);
+  background: var(--ink);
+  color: white;
+  border-radius: 8px;
+  text-decoration: none;
+}
+#mws .contactCard .flowLink:hover {
+  background: var(--ac);
+}
+#mws .daily + .fold .seg {
+  flex-wrap: wrap;
+  justify-self: start;
+}
 #mws .daily {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(260px, 22vw, 320px);

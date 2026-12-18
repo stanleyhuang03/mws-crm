@@ -309,7 +309,7 @@ function dealerPlan(r, stock, prods) {
     "走访" + focus + "，确认首批铺货量",
     "核对" + fresh + "到店与二次订货",
     "复查停购清单，确认恢复采购条件",
-    stock ? stockSteps[stockClass(stock)] : "核实库存和动销",
+    stock ? stockSteps[stockClass(stock)] : "库存未报",
   ];
   const planned = [weights[2], weights[1], weights[3], weights[0]],
     credited = [allocation[2], allocation[1], allocation[3], allocation[0]];
@@ -451,9 +451,7 @@ function inboxTasks(r, account, meta) {
   function add(bucket, title, assignee, flow, next, id = r.id, due = r.due) {
     tasks.push({ id, due, bucket, title, assignee, flow, next });
   }
-  if (r.type === 0 && r.stock == null)
-    add(0, "定期拜访", owner, "拜访记录", "核实库存与在途量");
-  else if (r.type % 2 === 0 && actionable(r))
+  if (r.type % 2 === 0 && actionable(r) && !(r.type === 0 && stockClass(r) === 2))
     add(2, block(r), "未派单", "拜访记录", advice(r));
   else if (r.type === 1 && r.stage === 3)
     add(0, "首批铺货确认", owner, "飞书任务", "确认实际铺货网点和数量");

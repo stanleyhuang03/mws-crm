@@ -204,6 +204,7 @@ function crossGrid(rs) {
       : "") +
     "</div>";
   function inspect({ r, o, family, v, prior, total, marked, adopted }) {
+    const evidence = !hasPriorYear() && o.evidence?.includes("同期") ? "无基期" : o.evidence;
     const action =
       S.role === 0
         ? cmd(
@@ -212,7 +213,7 @@ function crossGrid(rs) {
             "link",
           )
         : cmd(() => detail(r), "客户订单", "link");
-    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>去年同期 ${money(prior)} 万元</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(o.evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
+    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${baseline(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
   }
   return panel(
     "客户 × 产品族",
@@ -259,9 +260,9 @@ function growthPage(rs) {
         .filter((x) => x.a || x.old);
     });
   const amt = (l) => sum(l, (x) => x.a),
-    prior = (l) => sum(l, (x) => x.old),
+    prior = (l) => hasPriorYear() ? sum(l, (x) => x.old) : null,
     ct = (l) => new Set(l.filter((x) => x.a > 0).map((x) => x.r.id)).size;
-  const net = (n, o) =>
+  const net = (n, o) => !hasPriorYear() ? "无基期" :
     '<span class="' +
     (n < o ? "neg" : n > o ? "pos" : "mut") +
     '">' +
@@ -308,7 +309,7 @@ function growthPage(rs) {
     pick("q", periods.map((p) => p.label), "期间") +
     "</div>";
   const summary = facts([
-    ["本期订单额", wan(gross), "上年同期 " + wan(last)],
+    ["本期订单额", wan(gross), baseline("上年同期 " + wan(last))],
     ["同比净增", net(gross, last), "变动 " + delta(gross, last)],
     ["目标达成率", pct(gross, targetValue), month + "目标 " + wan(targetValue)],
     [
@@ -342,7 +343,7 @@ function growthPage(rs) {
           "</span></span>" +
           meter(a / (gross || 1), null, i % 2 ? "var(--green)" : "var(--ac)") +
           '<span class="spread wrap"><small>同期 ' +
-          wan(p) +
+          baseline(wan(p)) +
           "</small><span>净增 " +
           net(a, p) +
           "</span></span>",
@@ -455,7 +456,7 @@ function growthPage(rs) {
         title,
         view === 0 ? areas[r.area] + " · " + owners[r.p] : ct(l) + " 户",
         wan(a),
-        wan(p),
+        baseline(wan(p)),
         net(a, p),
         delta(a, p),
         wan(amt(l.filter((z) => z.cross))),

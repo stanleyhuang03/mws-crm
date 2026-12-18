@@ -47,6 +47,13 @@ const S = {
   info: false,
   notice: "",
 };
+function feature(name) {
+  return access.meta?.features?.[name] === true;
+}
+const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
+  baseline = (text) => hasPriorYear() ? text : "无基期",
+  yearRate = (a, b, empty = "同期无订单") =>
+    baseline(b ? sign((a / b - 1) * 100) + "%" : empty);
 const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
   range = (n) => Array.from({ length: n }, (_, i) => i),
   esc = (s) =>
@@ -58,16 +65,17 @@ const sum = (rs, f) => rs.reduce((a, r) => a + f(r), 0),
   num = (x) => (Math.round(x * 10) / 10).toFixed(1),
   sign = (x) => (x > 0 ? "+" : "") + num(x),
   pct = (a, b = 1) => (b ? num((a / b) * 100) + "%" : "暂无"),
-  delta = (a, b) =>
+  changeRate = (a, b) =>
     !b
       ? "同期无订单"
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
+  delta = (a, b) => baseline(changeRate(a, b)),
   money = (x) => num(x / 10);
 const isRD = () => S.role === 3,
   cur = (r) => r.now[S.q],
-  pre = (r) => r.old[S.q],
+  pre = (r) => hasPriorYear() ? r.old[S.q] : null,
   total = (rs) => sum(rs, cur),
-  prev = (rs) => sum(rs, pre),
+  prev = (rs) => hasPriorYear() ? sum(rs, pre) : null,
   mature = (r) => r.group < 4,
   overdue = (r) => !r.done && r.due < day;
 function scope() {
@@ -225,8 +233,14 @@ function gridTable(headers, rows) {
 function fmtWan(n) {
   return num(n) + " 万";
 }
-function openFlow(name) {
+function openFlow(name, { customer, task } = {}) {
   const { flows, flowHosts } = access.meta;
+  if (flows?.[name]?.via === "server") {
+    const href = "/crm/flow?name=" + encodeURIComponent(name) +
+      "&customer=" + encodeURIComponent(customer ?? "") +
+      (task == null ? "" : "&task=" + encodeURIComponent(task));
+    return `<a class="link flowLink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
+  }
   let url = null;
   try {
     url = new URL(flows?.[name]?.url);
@@ -264,6 +278,7 @@ const freshPage = () => ({
   bySize: false,
   todayOnly: false,
   riskOnly: false,
+  allSignals: false,
   allBets: false,
   expandSales: false,
   showGrid: false,
