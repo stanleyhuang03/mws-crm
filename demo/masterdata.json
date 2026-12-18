@@ -66,10 +66,29 @@
     }
   ],
   "policy": {
-    "keyAccountWan": 100
+    "keyAccountWan": 100,
+    "signals": {
+      "minOrdersForInterval": 3,
+      "lateRatio": 1.5,
+      "declinePct": 20,
+      "declineWindows": 2,
+      "sampleStallDays": 14,
+      "rdReplyDays": 7,
+      "dealerMinAnnualWan": 5
+    }
   },
   "flows": {},
   "flowHosts": [],
+  "features": {
+    "downstreamNames": true,
+    "keyContacts": true,
+    "walletShare": true,
+    "customerStrategy": true,
+    "betRanking": true
+  },
+  "dataQuality": {
+    "priorYear": true
+  },
   "demo": {
     "cities": [
       "汕头",

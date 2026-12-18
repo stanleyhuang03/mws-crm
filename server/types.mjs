@@ -41,9 +41,41 @@
  * @property {number[]} monthlyTargets  千元/月, indexed like staff
  * @property {{label:string, elapsed:number, days:number}[]} periods  [month, quarter]
  * @property {{keyAccountWan:number}} policy
- * @property {Record<string,{url:string, kind:"form"|"approval"|"task"}>} flows
- * @property {string[]} flowHosts  hostnames allowed in flow URLs
- * @property {object} [demo]  simulation-only parameters; absent in staff mode unless needed
+ * @property {Record<string,{kind:"form"|"approval"|"task", url?:string, via?:"server"}>} flows
+ *   via:"server" (staff): the browser links to GET /crm/flow?name=…&customer=…; the server authorises,
+ *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.
+ * @property {string[]} flowHosts  hostnames allowed in direct flow URLs
+ * @property {Features} features  policy gates; a gated field is REMOVED server-side when its gate is off
+ * @property {{priorYear:boolean}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure
+ * @property {string} [loadedAt]  staff only: when the server last read the sources
+ * @property {boolean} [stale]    staff only: sources unreachable, serving the last good read
+ */
+
+/**
+ * Policy gates. Each one hides data that sales reps only disclose in exchange
+ * for a written company policy (see docs/product-principles.md). Demo: all on.
+ * Staff default: all off until management turns one on in master data.
+ * @typedef {object} Features
+ * @property {boolean} downstreamNames   dealer's end-customer names (sales.downstream[].factory, matrix subject)
+ * @property {boolean} keyContacts       terminalPlan.contacts
+ * @property {boolean} walletShare       terminalPlan.categoryPurchasesWan and derived share
+ * @property {boolean} customerStrategy  terminalPlan.direction/focus/proposal/milestones
+ * @property {boolean} betRanking        estimated increment ÷ person-days ranking (dealerBet.gain/days, incrementWan, supportDays)
+ */
+
+/**
+ * A system-generated prompt for the rep, computed by deterministic rules from
+ * source-system data only (never from rep self-reporting, never by a model).
+ * @typedef {object} Signal
+ * @property {string} id         stable: kind + ":" + subject id
+ * @property {"cliff"|"replenish"|"sampleStall"|"rdReply"} kind
+ * @property {number} salesId    the sales row (customer) it concerns
+ * @property {number} [caseId]   the portfolio/sample row, when it concerns one
+ * @property {1|2|3} severity    3 = act today
+ * @property {string} reason     one sentence, with the numbers that triggered it
+ * @property {string} source     e.g. "金蝶出库 · 截至 2026-12-15"
+ * @property {string} action     the suggested next step
+ * @property {string} [flow]     flow name to open (key of meta.flows)
  */
 
 /**
