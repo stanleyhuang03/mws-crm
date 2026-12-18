@@ -112,3 +112,22 @@ available deadline (signal, case, customer).
 
 Missing stock, transit or shipments leave coverage unavailable. They do not
 generate an inventory task. A reported zero is distinct from a missing value.
+
+## Demo shipments
+
+`demo/shipments.mjs` `demoShipments(data, meta)` writes 36 months of fictional
+金蝶出库 rows (`Shipment`, one product per customer = the row's `product`). The
+build (`scripts/build.mjs` `demoSignals`) validates the fixture tables, builds
+the view-model and passes these rows to `computeSignals` only, with
+`asOf = meta.asOf` and `policy = meta.policy`. They do not go through
+`deriveFromShipments`, so `now`, `old` and `priorYearWan` on screen stay the
+fixture values.
+
+Shapes, per sales row: a shipment every `interval` days, the last one `age`
+days before `asOf`; last calendar year sums to `priorYearWan`; the current
+quarter sums to `now[1]` and the current month holds `now[0]` only if a
+shipment falls in it. Dealers with `age` in (1, 1.5] × `interval` get a
+`replenish` prompt (the fixture rows whose reason is 补货晚于惯例). Rows listed in
+`DECLINING` ship less in the quarter's second month than its first, which the
+cliff radar reads as two falling months. Change scenarios there, never the rule
+thresholds in `masterdata.json`.

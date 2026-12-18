@@ -23,6 +23,8 @@ export const DEFAULT_SIGNAL_POLICY = Object.freeze({
 export const TOP_REVENUE_SHARE = 0.8;
 /** Order-months of history used for the cadence (median interval) estimate. */
 export const CADENCE_MONTHS = 13;
+/** Floor for the usual interval: below this the monthly aggregate cannot resolve the rhythm. */
+export const MIN_INTERVAL_DAYS = 3;
 /** Candidate date fields, first valid one wins. Absent everywhere -> no case signal. */
 export const STAGE_DATE_FIELDS = Object.freeze(["stageSince", "stageEnteredAt", "stageDate", "updatedAt", "lastUpdate"]);
 export const RD_DATE_FIELDS = Object.freeze(["rdSince", "rdRequestedAt", "requestedAt", ...STAGE_DATE_FIELDS]);
@@ -71,14 +73,25 @@ export function resolvePolicy(policy = {}) {
  * One pass over Shipment rows. Rows after asOf, with an unknown month, or for
  * customers not in `known` (when given) are ignored. Only amount, orders,
  * lastOrderDate, month, productCode and customerCode are read.
+ * Order occasions: one delivery usually carries several products, i.e. several
+ * rows with the same documents. The month's order count is therefore the MAX of
+ * `orders` across its product rows (a lower bound on distinct deliveries), never the sum.
  * @returns {Map<string, {months: Map<number,{amount:number, orders:number, last:number|null, products:Set<string>}>}>}
  */
 export function indexShipments(shipments, asOfDay, asOfMonth, known) {
   const byCustomer = new Map();
+  // Dates and months repeat across rows: parse each distinct string once.
+  const dayCache = new Map();
+  const monthCache = new Map();
+  const memo = (cache, fn, k) => {
+    let v = cache.get(k);
+    if (v === undefined && !cache.has(k)) cache.set(k, (v = fn(k)));
+    return v;
+  };
   for (const s of shipments ?? []) {
     if (!s || typeof s.customerCode !== "string") continue;
     if (known && !known.has(s.customerCode)) continue;
-    const mi = monthIndex(s.month);
+    const mi = memo(monthCache, monthIndex, s.month);
     if (mi === null || mi > asOfMonth) continue;
     let c = byCustomer.get(s.customerCode);
     if (!c) byCustomer.set(s.customerCode, (c = { months: new Map() }));
@@ -86,9 +99,9 @@ export function indexShipments(shipments, asOfDay, asOfMonth, known) {
     if (!m) c.months.set(mi, (m = { amount: 0, orders: 0, last: null, products: new Set() }));
     m.amount += num(s.amount);
     const orders = Number.isInteger(s.orders) && s.orders > 0 ? s.orders : 0;
-    const last = dayNumber(s.lastOrderDate);
+    const last = memo(dayCache, dayNumber, s.lastOrderDate);
     if (orders > 0 && last !== null && last <= asOfDay) {
-      m.orders += orders;
+      if (orders > m.orders) m.orders = orders;
       if (m.last === null || last > m.last) m.last = last;
     }
     if (num(s.amount) > 0 && typeof s.productCode === "string") m.products.add(s.productCode);
@@ -115,8 +128,9 @@ export function cadence(months, asOfDay, minOrders) {
     const span = recent[i].last - recent[i - 1].last;
     if (span > 0) parts.push([span / recent[i].orders, recent[i].orders]);
   }
-  const median = weightedMedian(parts);
-  if (!(median > 0)) return null;
+  const raw = weightedMedian(parts);
+  if (!(raw > 0)) return null;
+  const median = Math.max(MIN_INTERVAL_DAYS, raw);
   const lastDay = recent[recent.length - 1].last;
   return { median, orders, lastDay, daysSince: asOfDay - lastDay };
 }
@@ -154,16 +168,43 @@ export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, decline
   return { changes, fired: changes.every((c) => c < -declinePct / 100), prorated: asOfDayOfMonth < dim };
 }
 
-/** Distinct products with positive shipments: months t-2..t vs t-5..t-3. */
+/**
+ * Quarter-level decline with rolling 3-month windows ending on asOf. Months are
+ * assumed uniform inside, so a window ending on day d of month t is
+ * M[t] + M[t-1] + M[t-2] + (1 − d/dim)·M[t-3]; the earlier windows shift by 3 months
+ * and take d/dim of their end month. No scaling-up of the partial month, so day 1 is not noisy.
+ * Fires when BOTH of the last two windows are more than declinePct below the
+ * window before them (a step down that has lasted two quarters, or a steady slide).
+ * @returns {{q:number[], changes:number[], fired:boolean}|null} q = [base, previous, recent] 千元
+ */
+export function quarterDecline(months, asOfMonth, asOfDayOfMonth, dim, declinePct) {
+  const f = Math.min(1, asOfDayOfMonth / dim);
+  const a = (mi) => months.get(mi)?.amount ?? 0;
+  // The current month already holds only days 1..d; earlier end-months contribute their first d/dim.
+  const win = (end) => (end === asOfMonth ? a(end) : f * a(end)) + a(end - 1) + a(end - 2) + (1 - f) * a(end - 3);
+  const recent = win(asOfMonth);
+  const previous = win(asOfMonth - 3);
+  const base = win(asOfMonth - 6);
+  if (!(base > 0)) return null;
+  const changes = [previous / base - 1, recent / base - 1];
+  return { q: [base, previous, recent], changes, fired: changes.every((c) => c < -declinePct / 100) };
+}
+
+/**
+ * Product breadth: distinct products with positive shipments in months t-2..t vs
+ * t-5..t-3. Fires only when a REGULAR product was lost: shipped in ≥ 2 of the 3
+ * earlier months and in none of the recent 3 (a one-off purchase dropping out is noise).
+ */
 export function productBreadth(months, asOfMonth) {
-  const count = (from, to) => {
-    const set = new Set();
-    for (let mi = from; mi <= to; mi++) for (const p of months.get(mi)?.products ?? []) set.add(p);
-    return set.size;
-  };
-  const recent = count(asOfMonth - 2, asOfMonth);
-  const prior = count(asOfMonth - 5, asOfMonth - 3);
-  return { recent, prior, fired: prior > 0 && recent < prior };
+  const recentSet = new Set();
+  for (let mi = asOfMonth - 2; mi <= asOfMonth; mi++) for (const p of months.get(mi)?.products ?? []) recentSet.add(p);
+  const seen = new Map();
+  for (let mi = asOfMonth - 5; mi <= asOfMonth - 3; mi++)
+    for (const p of months.get(mi)?.products ?? []) seen.set(p, (seen.get(p) ?? 0) + 1);
+  let lost = 0;
+  for (const [p, n] of seen) if (n >= 2 && !recentSet.has(p)) lost++;
+  const recent = recentSet.size, prior = seen.size;
+  return { recent, prior, lost, fired: lost > 0 && recent < prior };
 }
 
 const sumMonths = (months, from, to) => {
@@ -280,8 +321,11 @@ export function cliff(ctx, measures = measure(ctx)) {
     if (dec?.fired)
       parts.push(`近 ${dec.changes.length} 个月出库环比 ${dec.changes.map(pct).join("、")}` +
         (dec.prorated ? `（本月按 ${ctx.dom}/${ctx.dim} 天折算）` : ""));
+    const qd = quarterDecline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declinePct);
+    if (qd?.fired)
+      parts.push(`近两个季度出库 ${fmtWan(qd.q[1])}、${fmtWan(qd.q[2])} 万元，较再前一季度 ${fmtWan(qd.q[0])} 万元 ${qd.changes.map(pct).join("、")}`);
     const br = productBreadth(x.months, ctx.asOfMonth);
-    if (br.fired) parts.push(`近 3 个月出库品种 ${br.recent} 个，前 3 个月 ${br.prior} 个`);
+    if (br.fired) parts.push(`${br.lost} 个常购品种近 3 个月停止出库（品种 ${br.prior}→${br.recent} 个）`);
     if (!parts.length) continue;
     const who = x.key ? `重点客户（去年出库 ${fmtWan(x.priorYear)} 万元）` : `前 80% 营收客户（近 12 个月 ${fmtWan(x.t12)} 万元）`;
     out.push(signal({
@@ -297,7 +341,11 @@ export function cliff(ctx, measures = measure(ctx)) {
   return out;
 }
 
-/** Rule 2: dealer replenishment due / slightly late (before it becomes a cliff). */
+/**
+ * Rule 2: dealer replenishment due / late. Ratio (1, lateRatio] -> severity 2;
+ * beyond lateRatio -> severity 3 "已严重超期" (covers dealers outside the cliff
+ * monitored set; computeSignals drops it when the same customer has a cliff).
+ */
 export function replenish(ctx, measures = measure(ctx)) {
   const { p } = ctx;
   const out = [];
@@ -305,14 +353,15 @@ export function replenish(ctx, measures = measure(ctx)) {
     const c = ctx.customer.get(x.code);
     if (c?.channel !== DEALER || wan(x.t12) < p.dealerMinAnnualWan || !x.cadence) continue;
     const ratio = x.cadence.daysSince / x.cadence.median;
-    if (!(ratio > 1) || ratio > p.lateRatio) continue;
+    if (!(ratio > 1)) continue;
+    const severe = ratio > p.lateRatio;
     const orderMonths = [...x.months.entries()].filter(([, m]) => m.orders > 0).sort((a, b) => b[0] - a[0]).slice(0, 3);
     const suggest = orderMonths.reduce((s, [, m]) => s + m.amount, 0) / orderMonths.length;
     out.push(signal({
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
-      severity: 2,
-      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
+      severity: severe ? 3 : 2,
+      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
       source: ctx.shipmentSource,
       action: `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
       flow: "拜访记录",

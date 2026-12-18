@@ -87,10 +87,10 @@ export function loadConfig(env = process.env) {
     );
 
   const dataSource = text("CRM_DATA_SOURCE") || "bitable";
-  if (!["fixture", "bitable"].includes(dataSource))
-    problems.push("CRM_DATA_SOURCE 只能是 fixture 或 bitable");
-  else if (dataSource === "fixture" && text("CRM_ALLOW_FIXTURE") !== "1")
-    problems.push("CRM_DATA_SOURCE=fixture 会用样例数据代替员工数据，仅在设置 CRM_ALLOW_FIXTURE=1 时允许");
+  if (!["fixture", "synthetic", "bitable"].includes(dataSource))
+    problems.push("CRM_DATA_SOURCE 只能是 fixture、synthetic 或 bitable");
+  else if (dataSource !== "bitable" && text("CRM_ALLOW_FIXTURE") !== "1")
+    problems.push("CRM_DATA_SOURCE=" + dataSource + " 会用样例数据代替员工数据，仅在设置 CRM_ALLOW_FIXTURE=1 时允许");
 
   const trustProxy = text("CRM_TRUST_PROXY");
   if (trustProxy && !["0", "1"].includes(trustProxy)) problems.push("CRM_TRUST_PROXY 只能是 0 或 1");

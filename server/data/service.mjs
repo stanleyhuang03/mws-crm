@@ -9,6 +9,7 @@ import {
   DataError, principalFor, resolvePrincipal, scopeSnapshot, authorizeCustomer, filterMatches, customerRef, taskRef,
 } from "./scope.mjs";
 import { createFixtureSource } from "./sources/fixture.mjs";
+import { createSyntheticSource } from "./sources/synthetic.mjs";
 import { createBitableSource, readMapping } from "./sources/bitable.mjs";
 
 const seconds = (raw, fallback, name) => {
@@ -53,6 +54,7 @@ export async function createDataService({
   const kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
+    else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
       if (!feishu) throw Error("bitable 数据源需要飞书客户端");
       source = createBitableSource({ feishu, mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING) });
@@ -87,7 +89,7 @@ export async function createDataService({
     let signals = null;
     if (computeSignals) {
       try {
-        signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy.signals ?? {} }) ?? [];
+        signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];
       } catch (e) {
         // Prompts are an aid; their failure must not take the workbench down.
         log("data.signals_failed", { reason: e?.message ?? String(e) });

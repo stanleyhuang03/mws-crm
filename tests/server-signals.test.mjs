@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   computeSignals, signalContext, cliff, replenish, sampleStall, rdReply,
-  cadence, decline, dayNumber, daysInMonth, monthIndex, weightedMedian, indexShipments, resolvePolicy,
+  cadence, decline, quarterDecline, dayNumber, daysInMonth, monthIndex, weightedMedian, indexShipments, resolvePolicy,
 } from "../server/data/signals.mjs";
 
 // ---------------------------------------------------------------- helpers
@@ -179,7 +179,7 @@ test("cliff (c): distinct products in trailing 3 months drop vs the 3 months bef
     ...months("K", { "2026-08": 5, ...(recentProducts ? { "2026-11": 5 } : {}) }, 28, "P3"),
   ];
   const mk = (r) => world({ customers: [{ code: "K", name: "K" }], shipments: rows(r), asOf: "2026-11-30" });
-  assert.deepEqual(computeSignals(mk(false)).map((s) => s.reason), ["重点客户（去年出库 120 万元）：近 3 个月出库品种 1 个，前 3 个月 3 个。"]);
+  assert.deepEqual(computeSignals(mk(false)).map((s) => s.reason), ["重点客户（去年出库 120 万元）：1 个常购品种近 3 个月停止出库（品种 3→1 个）。"]);
   assert.deepEqual(computeSignals(mk(true)), [], "same breadth (3 vs 3): no signal");
 });
 
@@ -218,7 +218,9 @@ test("replenish: dealer due/slightly late, ratio in (1, lateRatio]", () => {
   assert.match(out[0].reason, /推算/);
   assert.equal(out[0].flow, "拜访记录");
   assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 45)))[0].kind, "replenish", "ratio 1.5 still replenish");
-  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 46))), [], "beyond lateRatio, not monitored for cliff");
+  const severe = computeSignals(dealerWorld(20, last, addDays(last, 46)));
+  assert.deepEqual(severe.map((s) => [s.id, s.severity]), [["replenish:0", 3]], "beyond lateRatio and not monitored for cliff: still a card");
+  assert.match(severe[0].reason, /已 46 天未出库，已严重超期/);
 });
 
 test("replenish: suggested amount = mean of the last 3 order-months", () => {
@@ -433,4 +435,74 @@ test("works on the real normalized dataset + buildViewModel output (demo fixture
   const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, policy: masterdata.policy });
   assert.deepEqual(kinds(out), ["cliff:0"]);
   assert.equal(vm.sales[out[0].salesId].client, first.name);
+});
+
+// ---------------------------------------------------------------- regressions on the 3-year synthetic dataset
+test("cadence counts deliveries, not product rows: 5 products on one delivery = 1 order", () => {
+  const rows = [];
+  for (const date of every("2025-06-10", 30, "2026-11-01"))
+    for (let p = 1; p <= 5; p++) rows.push({ customerCode: "K", productCode: "P" + p, month: date.slice(0, 7), amount: 30, orders: 1, lastOrderDate: date });
+  const idx = indexShipments(rows, dayNumber("2026-11-20"), monthIndex("2026-11"));
+  const c = cadence(idx.get("K").months, dayNumber("2026-11-20"), 3);
+  assert.equal(c.median, 30, "summing the 5 product rows would give 6 days");
+  // Floor: two deliveries a day apart cannot make the usual interval < 3 days.
+  const tight = monthly("T", docs(["2026-01-01", "2026-02-01", "2026-02-02", "2026-03-02", "2026-03-03"], 1));
+  const t = cadence(indexShipments(tight, dayNumber("2026-03-10"), monthIndex("2026-03")).get("T").months, dayNumber("2026-03-10"), 3);
+  assert.ok(t.median >= 3);
+});
+
+test("quarterDecline: a step down lasting two quarters fires; a single bad quarter does not", () => {
+  const at = monthIndex("2026-12");
+  const m = (vals) => new Map(vals.map((v, i) => [at - vals.length + 1 + i, { amount: v }])); // oldest .. current
+  // 9 full months (asOf = last day): base 100/month, then −40%.
+  assert.equal(quarterDecline(m([100, 100, 100, 60, 60, 60, 60, 60, 60]), at, 31, 31, 20).fired, true);
+  assert.equal(quarterDecline(m([100, 100, 100, 60, 60, 60, 100, 100, 100]), at, 31, 31, 20).fired, false);
+  assert.equal(quarterDecline(m([100, 100, 100, 85, 85, 85, 85, 85, 85]), at, 31, 31, 20).fired, false, "−15% is within tolerance");
+  // Partial month: no scaling up, the window reaches back (1 − 15/31) into month t-3.
+  const q = quarterDecline(m([100, 100, 100, 100, 60, 60, 60, 60, 60, 30]), at, 15, 31, 20);
+  assert.equal(Math.round(q.q[2]), Math.round(30 + 60 + 60 + (16 / 31) * 60));
+  assert.equal(q.fired, true);
+});
+
+const synthetic = await (async () => {
+  const { generate } = await import("../server/data/sources/synthetic.mjs");
+  const { validateDataset } = await import("../server/data/schema.mjs");
+  const { buildViewModel } = await import("../server/data/viewmodel.mjs");
+  const g = generate({ seed: 7 });
+  const ds = validateDataset(g).dataset;
+  ds.shipments ??= g.tables.shipments;
+  const vm = buildViewModel(ds);
+  const codes = [...ds.customers].sort((a, b) => (a.code < b.code ? -1 : 1)).map((c) => c.code);
+  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, policy: { keyAccountWan: ds.policy.keyAccountWan } });
+  const about = (event) => out.filter((s) => s.salesId === codes.indexOf(g.manifest.events[event].customerCode));
+  return { g, ds, out, about };
+})();
+
+test("synthetic seed 7: cliff list is short and credible, the stopped key account is caught", () => {
+  const { ds, out, about } = synthetic;
+  const cliffs = out.filter((s) => s.kind === "cliff");
+  const share = cliffs.length / ds.customers.length;
+  assert.ok(share >= 0.005 && share <= 0.035, `cliff share ${(share * 100).toFixed(1)}%`);
+  for (const s of out) {
+    const m = /惯常 (\d+) 天/.exec(s.reason);
+    if (m) assert.ok(+m[1] >= 3, s.reason);
+  }
+  const stop = about("keyAccountStop").find((s) => s.kind === "cliff");
+  assert.ok(stop, "key account silent for 40 days");
+  assert.equal(stop.severity, 3);
+  assert.match(stop.reason, /已 40 天未出库/);
+});
+
+test("synthetic seed 7: a dealer far beyond its rhythm but outside the key set still gets a card", () => {
+  const card = synthetic.about("dealerLate");
+  assert.equal(card.length, 1);
+  assert.equal(card[0].kind, "replenish");
+  assert.equal(card[0].severity, 3);
+  assert.match(card[0].reason, /已 90 天未出库，已严重超期/);
+});
+
+test("synthetic seed 7: a steady ~40% decline over two quarters is caught", () => {
+  const card = synthetic.about("decline").find((s) => s.kind === "cliff");
+  assert.ok(card);
+  assert.match(card.reason, /近两个季度出库 [\d.]+、[\d.]+ 万元，较再前一季度 [\d.]+ 万元 −\d+%、−\d+%/);
 });

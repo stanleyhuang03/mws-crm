@@ -579,3 +579,45 @@ test("经销商矩阵按策略隐藏终端名称，员工矩阵 401 跳转登录
   assert.deepEqual(app.redirects, ["/crm/auth/login"]);
   assert.doesNotMatch(host.innerHTML, /重试/);
 });
+
+test("演示信号走真实规则：非空、客户可见、研发不收出库信号、首页最多三张", async () => {
+  const { demoData } = await import("../scripts/build.mjs");
+  const demo = await demoData(structuredClone(raw), meta);
+  assert.ok(demo.signals.length > 0);
+  assert.ok(demo.signals.some((s) => s.kind === "cliff"));
+  assert.ok(demo.signals.some((s) => s.kind === "replenish"));
+  assert.ok(demo.signals.length < demo.sales.length / 2, "信号不应覆盖大部分客户");
+  // Demo shipments feed the rules only; the figures on screen stay the fixtures'.
+  assert.deepEqual(demo.sales, data.sales);
+  for (const role of [0, 1, 2, 3]) {
+    const state = snapshot(demo, role, meta);
+    const ids = new Set(state.sales.map((r) => r.id));
+    for (const s of state.signals) if (s.kind !== "rdReply") assert.ok(ids.has(s.salesId), s.id);
+    if (role === 3)
+      assert.ok(!state.signals.some((s) => s.kind === "cliff" || s.kind === "replenish"));
+  }
+  const rep = snapshot(demo, 0, meta);
+  assert.ok(rep.signals.length > 0);
+  const html = (await workbench(structuredClone(rep))).root.innerHTML;
+  assert.match(html, /今天先联系/);
+  const cards = html.match(/<article class="contactCard">.*?<\/article>/gs) ?? [];
+  assert.ok(cards.length >= 1 && cards.length <= 3);
+});
+
+test("演示出库：确定性、36 个月、末次出库与未出库天数一致", async () => {
+  const { demoShipments, HISTORY_MONTHS } = await import("../demo/shipments.mjs");
+  const a = demoShipments(raw, meta);
+  assert.deepEqual(a, demoShipments(structuredClone(raw), meta));
+  const asOf = Date.parse(meta.asOf + "T00:00:00Z");
+  const months = new Set(a.map((s) => s.month));
+  assert.equal(months.size, HISTORY_MONTHS);
+  for (const r of raw.sales) {
+    const rows = a.filter((s) => s.customerCode === "K" + String(r.id).padStart(4, "0"));
+    const last = rows.at(-1);
+    assert.equal((asOf - Date.parse(last.lastOrderDate + "T00:00:00Z")) / 86_400_000, r.age, "客户 " + r.id);
+    if (r.priorYearWan > 0) {
+      const prior = rows.filter((s) => s.month.startsWith(String(+meta.asOf.slice(0, 4) - 1)));
+      assert.equal(prior.reduce((n, s) => n + s.amount, 0), Math.round(r.priorYearWan * 10), "客户 " + r.id);
+    }
+  }
+});

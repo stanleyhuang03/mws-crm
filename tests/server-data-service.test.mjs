@@ -213,7 +213,7 @@ test("signals: computed once per load and scoped to the principal", async () => 
   const svc = await h.make();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].asOf, "2026-12-15");
-  assert.deepEqual(calls[0].policy, input.masterdata.policy.signals);
+  assert.deepEqual(calls[0].policy, input.masterdata.policy);
   assert.ok(calls[0].dataset.customers && calls[0].viewmodel.sales);
   const ids = async (openId) => (await svc.snapshot(await svc.principal({ openId, tenantKey: "demo-tenant" }))).signals.map((x) => x.id);
   assert.deepEqual(await ids("ou_demo_s001"), ["cliff:0"]); // person 0 owns customer 0, not 8
