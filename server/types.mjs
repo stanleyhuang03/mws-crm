@@ -64,6 +64,19 @@
  */
 
 /**
+ * One normalized shipment aggregate: customer × product × calendar month,
+ * net of returns, tax excluded. Source of record: 金蝶出库. This is the ONLY
+ * input for order amounts, year-over-year, customer grading and cliff signals.
+ * @typedef {object} Shipment
+ * @property {string} customerCode
+ * @property {string} productCode
+ * @property {string} month          "YYYY-MM"
+ * @property {number} amount         千元
+ * @property {number} orders         number of shipment documents in the month
+ * @property {string} lastOrderDate  "YYYY-MM-DD", latest shipment date within the month
+ */
+
+/**
  * A system-generated prompt for the rep, computed by deterministic rules from
  * source-system data only (never from rep self-reporting, never by a model).
  * @typedef {object} Signal
@@ -88,6 +101,8 @@
  * @property {object[]} sales     customer × period rows (see docs/data-contract.md)
  * @property {object[]} portfolio engagement rows
  * @property {object[]} samples   sample/trial rows
+ * @property {object[]} [trends]  order trend series (see demo/DERIVED.md)
+ * @property {Signal[]} [signals] rule-based prompts for the principal's scope
  * @property {Meta} meta
  */
 
