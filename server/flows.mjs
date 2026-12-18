@@ -304,15 +304,18 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
   const watchedBy = (appToken, tableId) =>
     [...registry.values()].filter((f) => f.watch?.appToken === appToken && f.watch?.tableId === tableId);
 
+  // Several flows may share one table (e.g. two forms of the same base), even
+  // the same ref column: the ref decides which flow a record belongs to.
   function applySubmission(flows, record, onlyRefs) {
+    let unknown = null;
     for (const flow of flows) {
       const ref = cellText(record.fields?.[flow.watch.refField]);
       if (!ref) continue;
-      if (onlyRefs && !onlyRefs.has(ref)) return false;
+      if (onlyRefs && !onlyRefs.has(ref)) continue;
       const entry = ledger.get(ref);
       if (!entry || entry.flow !== flow.name) {
-        event("flow.unknown_ref", { flow: flow.name });
-        return false;
+        unknown ??= flow.name;
+        continue;
       }
       const result = ledger.markSubmitted(ref, { openId: record.created_by?.id, recordId: record.record_id });
       if (!result.ok) {
@@ -322,6 +325,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
       if (!result.duplicate) event("flow.submitted", { flow: flow.name, staffCode: entry.staffCode });
       return !result.duplicate;
     }
+    if (unknown) event("flow.unknown_ref", { flow: unknown });
     return false;
   }
 

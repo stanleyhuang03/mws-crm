@@ -12,6 +12,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
     "serve:staff": "node server/main.mjs",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "bitable-check": "node scripts/bitable-check.mjs"
   }
 }

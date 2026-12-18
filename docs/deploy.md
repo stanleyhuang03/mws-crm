@@ -17,7 +17,7 @@
 
 ## 2. 环境变量
 
-由 `server/config.mjs`、`server/data/service.mjs` 和 `server/data/sources/*.mjs` 读取。配置错误时启动失败，并一次列出全部问题。`.env.example` 只列出了部分变量，以本表为准。
+由 `server/config.mjs`、`server/data/service.mjs` 和 `server/data/sources/*.mjs` 读取。配置错误时启动失败，并一次列出全部问题。`.env.example` 列出了全部变量的占位值；含义和默认值以本表为准。
 
 ### 必填
 
@@ -44,6 +44,7 @@
 | `CRM_TRUST_PROXY` | `0` | 设为 `1` 时按 `X-Forwarded-For` 最后一跳识别客户端 IP（限流用）。只在可信反向代理后开启 |
 | `CRM_DATA_SOURCE` | `bitable` | `bitable`、`fixture`、`synthetic` |
 | `CRM_ALLOW_FIXTURE` | `0` | `fixture`/`synthetic` 必须设为 `1`。**生产禁止** |
+| `CRM_AS_OF` | 空 | 仅 `bitable`：固定数据日期 `YYYY-MM-DD`，用于复现。空则取设置表、映射 `settings.asOf` 或当天 |
 | `CRM_DATA_TTL_SECONDS` | `300` | 数据缓存有效期 |
 | `CRM_DATA_GRACE_SECONDS` | `900` | 刷新失败后，TTL 之外继续返回旧数据（标 stale）的时长 |
 | `CRM_DATA_RETRY_SECONDS` | `15` | 刷新失败后多久再试 |
@@ -93,7 +94,13 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 node -e "import('./server/data/sources/bitable.mjs').then(m=>m.readMapping(process.argv[1])).then(()=>console.log('映射有效'),e=>{console.error(e.message);process.exit(1)})" /安全目录/bitable-mapping.json
 ```
 
-6. 设置表（`settings`）中的策略开关默认全部关闭。管理层书面确认后才能逐项打开，见[产品原则](product-principles.md#策略开关)。
+6. 用真实接口响应离线跑一遍完整管线（读取 → 校验 → 订单汇总为出库 → view-model → 信号 → 各岗位快照），只打印计数，不打印单元格值、人名或客户名；映射无效、必需表无有效行或被排除行超过 `CRM_DATA_MAX_REJECT_RATIO` 时退出码 1。导出格式见[数据契约「多维表格映射」](data-contract.md#多维表格映射试点底座)：
+
+```sh
+npm run bitable-check -- --mapping /安全目录/bitable-mapping.json --dump /安全目录/dump [--as-of YYYY-MM-DD]
+```
+
+7. 设置表（`settings`）中的策略开关默认全部关闭。管理层书面确认后才能逐项打开，见[产品原则](product-principles.md#策略开关)。
 
 ### 4.2 流程注册表
 
@@ -105,7 +112,7 @@ CRM_FLOW_HOSTS=feishu.cn node -e "import('./server/flows.mjs').then(m=>m.loadFlo
 ```
 
 3. 设置 `CRM_FLOWS_CONFIG=/安全目录/flows.json`。
-4. 注意：前端按主数据中的流程名称（目前是中文）请求 `/crm/flow`，而注册表名称只允许小写 ASCII，两边暂时对不上。见 [AGENTS.md 已知限制](../AGENTS.md#已知限制与待办)。
+4. 注册表的键就是前端调用的流程名称（如 `拜访记录`、`初次拜访登记`），可以是中文：文字或数字开头，可含 `-`、`_`，最长 32 个字符，按原样精确匹配。主数据 `flows` 表须有同名记录，前端才显示入口。多个表单可以落同一张表、同一个 `refField`。
 
 ## 5. Docker 部署
 

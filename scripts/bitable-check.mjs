@@ -190,7 +190,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log("用法：node scripts/bitable-check.mjs --mapping <映射文件> --dump <导出目录> [--as-of YYYY-MM-DD]");
     process.exit(values.help ? 0 : 1);
   }
-  const maxReject = Number(process.env.CRM_DATA_MAX_REJECT_RATIO ?? 0.2);
+  const rawReject = process.env.CRM_DATA_MAX_REJECT_RATIO;
+  const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
+  if (!(maxReject >= 0 && maxReject <= 1)) {
+    console.error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+    process.exit(1);
+  }
   const { ok, lines } = await check({ mappingPath: values.mapping, dumpDir: values.dump, asOf: values["as-of"], maxReject });
   console.log(lines.join("\n"));
   process.exit(ok ? 0 : 1);

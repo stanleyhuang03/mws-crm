@@ -79,7 +79,7 @@
 ## 六、表单与回传
 
 1. 在多维表格中建表单，表单里加一个文本字段存放 `crm_ref`（例如「CRM编号」）。
-2. 取得表单分享链接（形如 `https://<租户>.feishu.cn/share/base/form/shrcn…`），写入流程注册表（参考 `config/flows.example.json`，由 `CRM_FLOWS_CONFIG` 指向）。
+2. 取得表单分享链接（形如 `https://<租户>.feishu.cn/share/base/form/shrcn…`），写入流程注册表（参考 `config/flows.example.json`，由 `CRM_FLOWS_CONFIG` 指向）。注册表的键用界面上的流程名称（如 `拜访记录`），可以是中文，按原样精确匹配；主数据 `flows` 表须有同名记录。
 3. 预填参数名由注册表的 `prefill` 决定，代码不写死。示例中的 `prefill_字段名` 尚未实测，须在三端验证。
 4. 打开表单不算完成。只有记录到达、`crm_ref` 匹配、提交人是本人时，才记为已提交。
 5. 审批应用链接（applink）不能预填字段，且 path 不能带 `?` 和 `#`（已核实）。需要预填的审批应采用「表单 → 代为发起审批」，当前代码未实现发起步骤。

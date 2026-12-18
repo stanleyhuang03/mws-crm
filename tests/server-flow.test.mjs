@@ -280,6 +280,28 @@ test("reconcile picks up a missed submission, single-flight", async (t) => {
   assert.ok(!ctx.logs.some((l) => l.msg === "flow.unknown_ref"), "reconcile ignores refs it is not waiting for");
 });
 
+test("two flows on the same table and ref column: the ref picks the flow", async (t) => {
+  const shared = {
+    flows: {
+      visit: FLOWS.flows.visit,
+      firstVisit: { ...FLOWS.flows.visit, urlTemplate: "https://acme.feishu.cn/share/base/form/shrcnFIRST" },
+    },
+  };
+  const ctx = await setup(shared);
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  const a = await ctx.open(cookie, "name=firstVisit&customer=C1");
+  ctx.records.set("recF", record("recF", a.ref, "ou_s001"));
+  await ctx.recordChanged(["recF"]);
+  assert.equal(ctx.ledger.get(a.ref).status, "submitted");
+  assert.ok(!ctx.logs.some((l) => l.msg === "flow.unknown_ref"));
+
+  const b = await ctx.open(cookie, "name=firstVisit&customer=C2");
+  ctx.records.set("recG", record("recG", b.ref, "ou_s001"));
+  assert.equal(await ctx.flows.reconcile(), 1);
+  assert.equal(ctx.ledger.get(b.ref).status, "submitted");
+});
+
 test("GET /crm/flows: own entries only, never the ref", async (t) => {
   const ctx = await setup();
   t.after(ctx.close);

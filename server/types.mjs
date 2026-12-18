@@ -46,7 +46,9 @@
  *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.
  * @property {string[]} flowHosts  hostnames allowed in direct flow URLs
  * @property {Features} features  policy gates; a gated field is REMOVED server-side when its gate is off
- * @property {{priorYear:boolean}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure
+ * @property {{priorYear:boolean, baseline?:"prorated"}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure.
+ *   baseline="prorated" (set when figures are derived from shipments, server/data/shipments.mjs): month/quarter are
+ *   to-date, and the prior-year month matching the current partial month counts by days elapsed / days in that month
  * @property {string} [loadedAt]  staff only: when the server last read the sources
  * @property {boolean} [stale]    staff only: sources unreachable, serving the last good read
  */
@@ -126,9 +128,20 @@
  * and injected into data sources that read Feishu.
  * @typedef {object} FeishuClient
  * @property {() => Promise<string>} tenantToken  cached tenant_access_token
- * @property {(appToken:string, tableId:string, opts?:{fieldNames?:string[], filter?:object, viewId?:string}) => AsyncIterable<{record_id:string, fields:Record<string,unknown>}>} bitableRecords
- *   iterates every page of POST bitable/v1/apps/:app/tables/:table/records/search
+ * @property {(appToken:string, tableId:string, opts?:{fieldNames?:string[], filter?:object, viewId?:string, automaticFields?:boolean}) => AsyncIterable<BitableRecord>} bitableRecords
+ *   iterates every page of POST bitable/v1/apps/:app/tables/:table/records/search; automaticFields adds created_by/created_time
+ * @property {(appToken:string, tableId:string, recordIds:string[]) => Promise<BitableRecord[]>} batchGetRecords
+ *   POST records/batch_get, at most 100 ids (invalid ids dropped), always with created_by (open_id)/created_time
  * @property {(path:string, init?:{method?:string, query?:Record<string,string>, body?:unknown, userToken?:string}) => Promise<any>} request
  *   generic call; throws Error with .status/.code on non-zero Feishu code
+ */
+
+/**
+ * One Bitable record as returned by FeishuClient.
+ * @typedef {object} BitableRecord
+ * @property {string} record_id
+ * @property {Record<string,unknown>} fields
+ * @property {{id:string}} [created_by]  open_id, only with automatic fields
+ * @property {number} [created_time]     epoch ms, only with automatic fields
  */
 export {};

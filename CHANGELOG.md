@@ -7,10 +7,14 @@
 - 员工服务 `server/`，零第三方依赖：飞书 OAuth 登录（state + PKCE S256，不申请数据权限）、服务端会话、HTTP 路由、事件回调（加密、验签、去重）、`/healthz`。
 - 数据层 `server/data/`：规范化表与逐行校验、出库月汇总推导、带字段白名单的 view-model、岗位裁剪、五个策略开关、四条确定性信号规则（`cliff`、`replenish`、`sampleStall`、`rdReply`）。
 - 三种数据源：`bitable`（按 `config/bitable-mapping.example.json` 映射读取多维表格）、`fixture`、`synthetic`（三年模拟数据）。后两者须 `CRM_ALLOW_FIXTURE=1`。
-- 表单回传：`GET /crm/flow` 签发一次性 `crm_ref` 并跳转预填表单，按记录变更与审批事件更新台账，定时对账；流程注册表示例 `config/flows.example.json`。
+- 多维表格映射只靠配置接入试点底座：人员列、关联列、选项映射与跳过、金额单位换算、禁读列守卫；没有出库汇总表时，金蝶「订单 + 订单明细」按客户×产品×月汇总为出库月汇总。
+- `scripts/bitable-check.mjs`（`npm run bitable-check`）：用导出的接口响应离线跑完整管线，只打印计数。
+- `scripts/e2e.mjs`（`npm run e2e`）：假飞书 + 员工服务 + 模拟数据的真实浏览器检查，未安装 Playwright 时跳过。
+- 同比按折算口径：本期为月初/季初至今，上年同月按已过天数比例折算（`meta.dataQuality.baseline = "prorated"`），报表「指标口径」中注明。
+- 表单回传：`GET /crm/flow` 签发一次性 `crm_ref` 并跳转预填表单，按记录变更与审批事件更新台账，定时对账；流程注册表示例 `config/flows.example.json`。流程名称可用中文（与界面调用的名称一致，精确匹配）；多个表单可共用一张落表。
 - 层间契约 `server/types.mjs`。
 - 界面基线测试 `tests/golden.test.mjs`；模拟数据生成 `scripts/generate-dataset.mjs`；性能基准 `scripts/bench.mjs`。
-- `Dockerfile`、`.env.example`。
+- `Dockerfile`、`.env.example`（列出全部环境变量的占位值）。
 - 文档：`AGENTS.md`、`docs/deploy.md`、`docs/product-principles.md`、`docs/data-contract.md`、`docs/signals.md`、`docs/performance.md`、`demo/DERIVED.md`。
 
 ### Changed

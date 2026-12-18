@@ -52,7 +52,7 @@ CRM_BITABLE_MAPPING=/安全目录/bitable-mapping.json \
 npm run serve:staff
 ```
 
-`CRM_DATA_SOURCE` 默认就是 `bitable`。完整步骤、全部环境变量、Docker、反向代理和回滚见[部署手册](docs/deploy.md)。
+`CRM_DATA_SOURCE` 默认就是 `bitable`。接入前先用导出的接口响应离线核对映射：`npm run bitable-check -- --mapping /安全目录/bitable-mapping.json --dump /安全目录/dump`（只打印计数）。浏览器端到端检查用 `npm run e2e`（需全局安装 Playwright，否则跳过）。完整步骤、全部环境变量、Docker、反向代理和回滚见[部署手册](docs/deploy.md)。
 
 ## 架构一览
 

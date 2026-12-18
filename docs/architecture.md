@@ -10,13 +10,14 @@
 源系统           金蝶（客户、物料、出库）──同步任务──┐
                  飞书多维表格（任务、拜访、试样、设置）─┤
                                                        ▼
-数据源           sources/bitable.mjs   按映射文件读表，把单元格转成规范值
+数据源           sources/bitable.mjs   按映射文件读表，把单元格转成规范值；订单 + 明细汇总为 shipments
                  sources/fixture.mjs   演示样本（演练）
                  sources/synthetic.mjs 三年模拟数据（演练、性能）
                                                        ▼
 规范化表         schema.mjs  validateDataset：逐行校验，坏行排除并计数，不中断
                                                        ▼
-出库推导         shipments.mjs  有 shipments 表时，推导本期/上年订单额、新客、是否有基期
+出库推导         shipments.mjs  有 shipments 表时，推导本期/上年订单额（上年同月按已过天数折算，
+                               dataQuality.baseline="prorated"）、新客、是否有基期
                                                        ▼
 view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删除字段
 系统信号         signals.mjs    只读出库与案例日期的确定性规则
@@ -34,10 +35,10 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 
 浏览器不写数据。写入的唯一路径：
 
-1. 前端链接到 `GET /crm/flow?name=…&customer=…[&task=…]`。
+1. 前端链接到 `GET /crm/flow?name=…&customer=…[&task=…]`。`name` 是界面显示的流程名称（可为中文，URL 编码），与注册表键精确匹配。
 2. 服务端校验会话，重新鉴权客户，签发一次性 `crm_ref` 记入台账（状态 `opened`），把服务端取得的值填入表单网址后 302 跳转。
 3. 业务员在飞书表单中提交。预填值可被修改，服务端只信任 `crm_ref`。
-4. 飞书推送 `drive.file.bitable_record_changed_v1` 到 `POST /crm/feishu/events`。服务端先回 200，再异步按记录 ID 回读记录，核对 `crm_ref` 和提交人 open_id，台账改为 `submitted`；非本人提交记为 `rejected_submitter`。
+4. 飞书推送 `drive.file.bitable_record_changed_v1` 到 `POST /crm/feishu/events`。服务端先回 200，再异步按记录 ID 回读记录，核对 `crm_ref` 和提交人 open_id（多个流程共用一张表时由 `crm_ref` 决定所属流程），台账改为 `submitted`；非本人提交记为 `rejected_submitter`。
 5. 审批类流程通过 `approval_instance` 事件按 `uuid = crm_ref` 更新为 `approved`/`rejected`/`canceled`/`reverted`。状态只升不降，乱序到达不会回退。
 6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。
 7. 漏收事件时，对账任务每 `CRM_FLOW_RECONCILE_MINUTES` 分钟重读被监听的表，补上仍为 `opened` 的提交。超过 24 小时未提交记为 `expired`。

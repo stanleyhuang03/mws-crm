@@ -68,7 +68,10 @@ export async function createDataService({
   const retry = seconds(config.dataRetrySeconds ?? env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
   const debounce = seconds(config.dataDebounceSeconds ?? env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
   // A sync job that half-failed must not silently shrink everyone's book.
-  const maxReject = Number(config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO ?? 0.2);
+  // A typo (e.g. "0,2") must not turn the guard off: NaN never compares greater.
+  const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
+  const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
+  if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
   let entry = null; // {dataset, vm, counts, errors, loadedAt}

@@ -164,6 +164,8 @@ test("startup: configuration errors stop the service", async () => {
   await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "bitable" } }), /飞书客户端/);
   await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "csv" } }), /未知数据源/);
   await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "fixture", CRM_DATA_TTL_SECONDS: "-1" } }), /非负/);
+  for (const bad of ["0,2", "abc", "-0.1", "2"])
+    await assert.rejects(createDataService({ env: { CRM_DATA_SOURCE: "fixture", CRM_DATA_MAX_REJECT_RATIO: bad } }), /MAX_REJECT_RATIO/, bad);
 });
 
 test("refresh guard: a source that loses most rows keeps the previous data", async () => {
