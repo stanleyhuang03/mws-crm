@@ -630,3 +630,21 @@ test("研发工时为小数时合计不出现浮点尾数", async () => {
   assert.match(text, /小时/);
   assert.doesNotMatch(text, /\d\.\d{5,}/);
 });
+
+test("大区经理和项目负责人从看板进入增长分析时沿用已选期间", async () => {
+  for (const role of [1, 2]) {
+    const { S, actions, root, draw, openPage } = await workbench(snapshot(data, role, meta));
+    for (const q of [1, 0]) {
+      openPage("home", 0);
+      S.q = q;
+      draw();
+      const nav = root.innerHTML.match(/<nav class="pageMenu"[^>]*>(.*?)<\/nav>/s)[1];
+      const growth = nav.split("</button>").find((item) => item.includes("增长分析"));
+      actions[Number(growth.match(/data-do="(\d+)"/)[1])]();
+      assert.equal(S.page, "growth");
+      assert.equal(S.q, q);
+      assert.ok(root.innerHTML.includes(`<option value="${q}" selected>${meta.periods[q].label}</option>`));
+      assert.match(root.innerHTML, q ? /季度目标/ : /月度目标/);
+    }
+  }
+});
