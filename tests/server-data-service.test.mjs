@@ -235,3 +235,18 @@ test("signals: a failing rule engine yields no signals, not an outage", async ()
   const none = await harness().make();
   assert.equal("signals" in (await none.snapshot(await none.principal(LEAD))), false);
 });
+
+test("live full scope requires an explicit code and sessions must stay bound to that code", async () => {
+  const source = { name: "bitable", load: async () => structuredClone(base) };
+  const env = { FEISHU_TENANT_KEYS: LEAD.tenantKey };
+  const denied = await createDataService({ source, env });
+  assert.equal(await denied.principal(LEAD), null);
+  const svc = await createDataService({ source, env: { ...env, CRM_FULL_SCOPE_STAFF_CODES: "M201" } });
+  const p = await svc.principal(LEAD);
+  assert.equal(p.staffCode, "M201");
+  assert.deepEqual(await svc.verifySession(LEAD, p), p);
+  assert.equal(await svc.verifySession(LEAD, { ...p, staffCode: "old" }), null);
+  source.load = async () => { throw Error("offline"); };
+  svc.invalidate({type:"user.updated"});
+  await assert.rejects(svc.verifySession(LEAD, p), { status:503 });
+});

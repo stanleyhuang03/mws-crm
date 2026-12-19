@@ -3,13 +3,24 @@ function redirectUnauthorized(response) {
   location.replace("/crm/auth/login");
   return true;
 }
-async function api(path, args) {
+function spaceControl(){
+ const staff=root.dataset.view==="staff";
+ if(staff&&!access.canTest)return "";
+ const choices=staff?[["staff","员工数据"],["staff-test","测试数据"]]:[["demo","演示数据"],["test","测试数据"]];
+ return '<label class="pick spacePick"><select data-space="true" aria-label="数据空间">'+choices.map(([id,title])=>'<option value="'+id+'" '+(root.dataset.space===id?'selected':'')+'>'+title+'</option>').join('')+'</select></label>';
+}
+function sourcePath(space,role){
+ if(space==="staff")return "state";
+ if(space==="staff-test")return "staff-test";
+ return (space==="test"?"test":"example")+(role?"?role="+role:"");
+}
+async function api(path, args, signal) {
   if (root.dataset.view === "static") {
     const role = new URL(path, location.origin).searchParams.get("role") || "0";
-    if (args || !/^example(?:[?]role=[0-3])?$/.test(path))
+    if (args || !/^(?:example|test)(?:[?]role=[0-3])?$/.test(path))
       throw Error("只读演示");
-    const file = await fetch("/crm/demo/role-" + role + ".json", {
-      cache: "no-store",
+    const file = await fetch((path.startsWith("test")?"/crm/test-data/role-":"/crm/demo/role-") + role + ".json", {
+      cache: "no-store",signal,
     });
     if (!file.ok) throw Error("未能读取演示数据");
     return file.json();
@@ -22,7 +33,7 @@ async function api(path, args) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(args),
         }
-      : { cache: "no-store" },
+      : { cache: "no-store",signal },
   );
   if (redirectUnauthorized(response)) return null;
   const json = await response.json();
@@ -47,31 +58,44 @@ function useSnapshot(next) {
     related.get(row.baseId).push(row);
   }
 }
-async function loadRole(i) {
-  if (!access.preview) return;
-  const request = ++roleRequest;
-  root.setAttribute?.("aria-busy", "true");
-  try {
-    const next = await api("example?role=" + i);
-    if (!next || request !== roleRequest) return;
-    useSnapshot(next);
-    changeRole(i);
-  } catch {
-    if (request === roleRequest) {
-      S.notice = "岗位数据暂时不可用，已保留当前视图。";
-      draw();
-    }
-  } finally {
-    if (request === roleRequest) root.removeAttribute?.("aria-busy");
-  }
+let activeSwitch;
+function loadRole(i){
+ if(!access.preview || ![0,1,2,3].includes(i)) return;
+ return switchContext(root.dataset.space,i);
 }
-async function boot() {
-  if (location.hash.startsWith("#access="))
-    history.replaceState(null, "", "/crm/");
-  const next = await api(root.dataset.view === "staff" ? "state" : "example");
-  if (!next) return;
+async function switchContext(space,role){
+ const staff=root.dataset.view==="staff";
+ if(staff?!(space==="staff"||space==="staff-test"&&access.canTest):!["demo","test"].includes(space))return;
+ const request=++roleRequest;
+ activeSwitch?.abort();
+ activeSwitch=typeof AbortController==="function"?new AbortController():null;
+ root.setAttribute?.("aria-busy","true");
+ const old=access, oldSpace=root.dataset.space;
+ try{
+  const next=await api(sourcePath(space,role),undefined,activeSwitch?.signal);
+  if(!next||request!==roleRequest)return;
+  if(next.role!==role||next.preview===staff||next.space&&next.space!==space||
+    (space==="staff-test"&&next.space!=="staff-test"))throw Error("数据空间不匹配");
   useSnapshot(next);
-  changeRole(access.role);
+  root.dataset.space=space;
+  changeRole(next.role);
+ }catch{
+  if(request===roleRequest){
+    root.dataset.space=oldSpace;
+    if(access!==old){useSnapshot(old);changeRole(old.role)}
+    S.notice="切换失败，仍在原数据空间。";draw();
+  }
+ }finally{if(request===roleRequest)root.removeAttribute?.("aria-busy")}
+}
+async function boot(){
+ if(location.hash.startsWith("#access=")) history.replaceState(null,"","/crm/");
+ const staff=root.dataset.view==="staff";
+ root.dataset.space=staff?"staff":"demo";
+ const preloaded=!staff&&root.dataset.view==="example"&&document.getElementById("crm-initial");
+ const next=preloaded?.textContent?JSON.parse(preloaded.textContent):await api(staff?"state":"example");
+ if(!next)return;
+ useSnapshot(next);
+ changeRole(access.role);
 }
 boot().catch(() => {
   root.innerHTML =

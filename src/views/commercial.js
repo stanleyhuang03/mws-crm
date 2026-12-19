@@ -4,6 +4,7 @@ function commercialPage() {
   if (!samples.length)
     return planShell(title, period, panel("试样进展", "暂无试样记录。"));
   const rows = samples.filter((r) => r.date <= day);
+  if (!rows.length) return planShell(title,period,panel("试样进展","当前数据日期前暂无寄样。"));
   if (rows.some((r) => r.firstOrderDate === undefined || r.repeatOrderDate === undefined ||
       !Number.isFinite(r.firstShipment) || !Number.isFinite(r.repeatShipment)))
     return planShell(title, period, panel("试样进展", "暂无"));
@@ -18,15 +19,18 @@ function commercialPage() {
   const select = (id) => {
     S.cmProduct = id;
     S.cmFilter = null;
+    S.cmPage = 0;
     draw(true);
   };
   const pickRows = (a) => a.filter((x) => p === null || x.r.product === p);
   const buyers = (a) =>
     new Set(a.filter((x) => x.first).map((x) => x.r.client)).size;
   const value = (a) => sum(a, (x) => x.v);
-  const scaled = (a, min) =>
-    products.filter((j) => value(a.filter((x) => x.r.product === j)) >= min)
-      .length;
+  const scaled = (a, min) => {
+    const sums = new Map();
+    for (const x of a) sums.set(x.r.product, (sums.get(x.r.product) || 0) + x.v);
+    return [...sums.values()].filter(v=>v>=min).length;
+  };
   const active = pickRows(records),
     won = active.filter((x) => x.first),
     again = active.filter((x) => x.repeat),
@@ -83,9 +87,8 @@ function commercialPage() {
     "月度里程碑",
     gridTable(
       ["月份", "新增寄样", "新增首单", "首次复购", "累计买家", "累计达 10 万"],
-      range(5).map((i) => {
-        const mo = sampleMonths[i],
-          inMo = (d) => d && d.startsWith(mo),
+      sampleMonths.map((mo) => {
+        const inMo = (d) => d && d.startsWith(mo),
           cum = won
             .filter((x) => x.first.slice(0, 7) <= mo)
             .map((x) => ({
@@ -118,6 +121,7 @@ function commercialPage() {
         cmd(
           () => {
             S.cmFilter = i;
+            S.cmPage = 0;
             draw();
           },
           label + " " + active.filter(test).length,
@@ -130,11 +134,12 @@ function commercialPage() {
   const list = active
     .filter(groups[current][1])
     .sort((a, b) => a.r.date.localeCompare(b.r.date));
+  const limit = S.cmFilter == null ? 10 : Math.max(10, S.cmPage || 0);
   const reasons = Object.entries(
     list.reduce((m, x) => {
       m[x.r.reason] = (m[x.r.reason] || 0) + 1;
       return m;
-    }, {}),
+    }, Object.create(null)),
   )
     .map(([reason, n]) => esc(reason) + " " + n + " 项")
     .join("　");
@@ -146,7 +151,7 @@ function commercialPage() {
         : "") +
       gridTable(
         ["客户", "产品", "寄样", "首单", "复购", "进展与下一步", "负责人"],
-        list.map(({ r, first, repeat }) => [
+        list.slice(0,limit).map(({ r, first, repeat }) => [
           cmd(() => detail(r), esc(r.client), "link"),
           prods[r.product],
           r.date.slice(5),
@@ -155,15 +160,19 @@ function commercialPage() {
           repeat ? "复核持续用量与推广条件" : esc(r.next),
           esc(r.owner),
         ]),
-      ),
+      ) + (list.length > limit ? cmd(() => {
+        S.cmFilter = current;
+        S.cmPage = limit + 10;
+        draw();
+      }, "查看更多 · 剩余 " + (list.length-limit) + " 项", "link grMore") : ""),
   );
   return planShell(
     title,
     period + (p === null ? " · 全部产品" : " · " + prods[p]),
     overview +
       byProduct +
-      monthly +
-      cases +
-      "<small>买家按客户名去重。10 万、50 万按期内单款累计出库计算。复购和出库金额单独统计，不计入销售看板。</small>",
+      boardFold("commercialCases-" + (p ?? "all"), "项目复盘 · " + active.length + " 项", cases, p !== null) +
+      boardFold("commercialMonths", "月度里程碑", monthly +
+      "<small>买家按客户名去重。门槛按期内单款累计出库计算，金额不重复计入销售看板。</small>"),
   );
 }

@@ -1,15 +1,15 @@
-function betList(rs, manager = false) {
+function betList(rs, manager = false, inbox = [], signals = []) {
   if (!feature("betRanking")) return "";
-  const waiting = new Set(
-    manager
-      ? []
-      : inboxItems()
-          .filter((t) => t.bucket === 1)
-          .map((t) => t.id),
-  );
+  // Compare project IDs, never customer names. A dealer's promotion approval
+  // and the dealer's product trial can be separate jobs on the same account.
+  const blocked = new Set(signals.filter(s => s.kind === "sampleStall").map(s => s.caseId));
+  for (const item of inbox) {
+    if (item.r.type === 3 && (item.bucket === 1 || (item.bucket === 0 && item.due <= day)))
+      blocked.add(item.r.id);
+  }
   const list = rs
     .flatMap(betsFor)
-    .filter((b) => b.gain > 0 && b.days > 0 && !waiting.has(b.x.id))
+    .filter((b) => b.gain > 0 && b.days > 0 && !blocked.has(b.x.id))
     .sort((a, b) =>
       S.bySize
         ? b.gain - a.gain || a.days - b.days
@@ -39,8 +39,7 @@ function betList(rs, manager = false) {
         )
       : "") +
     "</div>";
-  if (!list.length)
-    return panel(manager ? "优先配置资源" : "优先推进", "暂无可推进的机会。");
+  if (!list.length) return "";
   if (!manager) return opportunityList(rows, more);
   return panel(
     "优先配置资源",
@@ -95,11 +94,11 @@ function monthlyGoal() {
  <div class="completion">${num(progress * 100)}<span>%</span></div>
  <div class="goalScale" aria-hidden="true"><i style="width:${Math.min(100, progress * 100)}%"></i><b style="left:${elapsed * 100}%"></b></div>
  <div class="goalLegend"><span>时间进度 ${pct(elapsed)}</span><span>100%</span></div>
- <div class="amounts"><div>已完成<strong>${money(amount)} <span>万</span></strong></div><div>目标<strong>${money(plan)} <span>万</span></strong></div></div>
+ <div class="amounts"><div>${amountLabel("已完成", "本月净出库额")}<strong>${money(amount)} <span>万</span></strong></div><div>目标<strong>${money(plan)} <span>万</span></strong></div></div>
  </section>`;
 }
 function agenda(items) {
-  if (!hasInboxData()) return panel("今天要办", "暂无");
+  if (!hasInboxData()) return panel("今天要办", "暂无待办数据。");
   const open = (ticket = null) => {
     Object.assign(S, freshPage(), { page: "inbox", todayOnly: true, ticket });
     draw(true);
@@ -139,7 +138,7 @@ function channelPulse(rs, risks) {
   const orders = total(rs),
     last = prev(rs);
   return `<section class="pulse">
- ${cmd(() => openPage("plans"), "<span>" + frontLabel[S.track - 1] + " · 本月订单</span>" + icon("right") + "<strong>" + money(orders) + " <small>万</small></strong><small>同比 " + delta(orders, last) + "</small>", "orderLink")}
+ ${cmd(() => openPage("plans"), "<span>" + frontLabel[S.track - 1] + amountLabel(" · 本月订单</span>", " · 本月净出库额</span>") + icon("right") + "<strong>" + money(orders) + " <small>万</small></strong><small>同比 " + delta(orders, last) + "</small>", "orderLink")}
  ${cmd(
    () => {
      S.riskOnly = !S.riskOnly;
@@ -148,46 +147,27 @@ function channelPulse(rs, risks) {
    "<span>存量异常 <b>" +
      risks.length +
      "</b></span>" +
-     (S.riskOnly ? "收起" : icon("right")),
+     (S.riskOnly ? "收起" : "展开"),
    "riskToggle",
    'aria-expanded="' + !!S.riskOnly + '"',
  )}
- ${(S.riskOnly ? risks : risks.slice(0, 3)).map((r) => cmd(() => detail(r), "<span>" + esc(r.client) + "</span><small>" + esc(block(r)) + "</small>", "riskLine")).join("") || "<small>暂无异常</small>"}
- ${
-   !S.riskOnly && risks.length > 3
-     ? cmd(
-         () => {
-           S.riskOnly = true;
-           draw();
-         },
-         "另有 " + (risks.length - 3) + " 户",
-         "quietLink",
-       )
-     : ""
- }
+ ${S.riskOnly ? (risks.map((r) => cmd(() => detail(r), "<span>" + esc(r.client) + "</span><small>" + esc(block(r)) + "</small>", "riskLine")).join("") || "<small>暂无异常</small>") : ""}
  </section>`;
 }
-function contactToday(rs) {
-  const customers = new Map(rs.map((r) => [r.id, r]));
-  const signals = (access.signals ?? []).filter((s) => customers.has(s.salesId));
+function contactToday(customers, signals) {
   if (!signals.length) return "";
   const due = new Map([...portfolio, ...samples].map((r) => [r.id, r.due]));
   const deadline = (s) =>
     s.due ?? due.get(s.caseId) ?? customers.get(s.salesId).due ?? "9999";
   signals.sort((a, b) => b.severity - a.severity || deadline(a).localeCompare(deadline(b)));
-  const more = signals.length > 3
-    ? cmd(() => {
-        S.allSignals = !S.allSignals;
-        draw();
-      }, S.allSignals ? "收起" : "查看全部 " + signals.length + " 条", "quietLink",
-      `aria-expanded="${S.allSignals}"`)
-    : "";
+  const more = signalExpansion(signals.length);
   const cards = (S.allSignals ? signals : signals.slice(0, 3)).map((s) => {
     const r = customers.get(s.salesId);
     const button = s.flow
       ? openFlow(s.flow, { customer: r.id })
       : cmd(() => openPage("plans", r.ch === 1 ? 1 : 2, r.id), "查看客户", "act mainbtn");
-    return `<article class="contactCard"><h3>${esc(r.client)}</h3><p>${esc(s.reason)}</p><small>${esc(s.source)}</small><div class="spread wrap"><span>${esc(s.action)}</span>${button}</div></article>`;
+    const cue = {cliff:"出库下滑", replenish:"补货偏晚", sampleStall:"试样停滞", rdReply:"研发待回复"}[s.kind];
+    return `<article class="contactCard"><h3>${esc(r.client)}</h3><details><summary>${esc(cue || "跟进提醒")} · 查看依据</summary><p>${esc(s.reason)}</p><small>${esc(s.source)}</small></details><div class="spread wrap"><span>${esc(s.action)}</span>${button}</div></article>`;
   });
   return `<section><div class="spread listTitle"><h2>今天先联系</h2>${more}</div>${cards.join("")}</section>`;
 }
@@ -195,11 +175,14 @@ function frontPage() {
   const d = S.track === 1,
     rs = scope(),
     records = mine();
-  const urgent = inboxItems().filter(
+  const customers = new Map(rs.map(r=>[r.id,r]));
+  const signals = (access.signals ?? []).filter(s=>customers.has(s.salesId));
+  const inbox = inboxItems();
+  const urgent = inbox.filter(
     (x) => x.bucket === 0 && x.due <= day && (d ? x.r.ch === 1 : x.r.ch !== 1),
   );
   const risks = records
-    .filter((x) => x.type % 2 === 0 && actionable(x))
+    .filter((x) => !x.done && x.type % 2 === 0 && actionable(x))
     .sort((x, y) => y.impact - x.impact);
   const title = `<header class="todayHead"><div><small>${frontLabel[S.track - 1]} <span>/</span> ${shortDate}　${weekday}</small><h1>工作重点</h1></div>${cmd(
     () => {
@@ -212,9 +195,9 @@ function frontPage() {
   return (
     title +
     '<div class="daily"><div class="workList">' +
-    contactToday(rs) +
+    contactToday(customers, signals) +
     agenda(urgent) +
-    betList(rs) +
+    betList(rs, false, inbox, signals) +
     '</div><aside class="context">' +
     monthlyGoal() +
     channelPulse(rs, risks) +

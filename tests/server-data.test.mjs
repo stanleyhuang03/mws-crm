@@ -125,6 +125,7 @@ test("gates: staff default is all off and each gate strips exactly its fields", 
   assert.deepEqual(without("keyContacts"), ["sales[].terminalPlan.contacts"]);
   assert.deepEqual(without("walletShare"), ["sales[].terminalPlan.categoryPurchasesWan"]);
   assert.deepEqual(without("customerStrategy"), [
+    "portfolio[].tasks",
     "sales[].terminalPlan.direction", "sales[].terminalPlan.focus", "sales[].terminalPlan.hypothesis",
     "sales[].terminalPlan.milestones", "sales[].terminalPlan.proposal", "sales[].terminalPlan.risk",
   ]);

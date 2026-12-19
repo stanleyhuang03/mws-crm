@@ -1,3 +1,4 @@
+import { runNode, purchasePaths } from "../intelligence.js";
 // Mounted only on demand. Each instance owns its handlers and active request.
 const labels = {
   supplied: "已供货",
@@ -12,24 +13,10 @@ const esc = (value) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const paths = [
-  [
-    "客户自制自采",
-    "当前方案最想改善什么？谁决定是否测试？",
-    "确认用量、目标和试验时间后申请样品。",
-  ],
-  [
-    "客户指定代工",
-    "谁审核原料标准，代工方能否一起验证？",
-    "品牌方确认目标，代工厂安排试产。",
-  ],
-  [
-    "供应商自主采购",
-    "可以引荐实际采购方吗？",
-    "暂停寄样，取得引荐后跟进采购方。",
-  ],
-];
-export function mount(host, { customer, preview, close, downstreamNames, redirectUnauthorized }) {
+export function mount(
+  host,
+  { customer, preview, close, downstreamNames, redirectUnauthorized },
+) {
   let status = "",
     product = "",
     page = 0,
@@ -74,29 +61,45 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
       row = record.rows[i],
       solution = record.solutions.find((s) => s.id === id);
     const link = row.links.find((x) => x.product === id);
-    const answer = paths[route];
+    const answer = runNode("cross-sell", {
+      row,
+      link,
+      route,
+      channel: record.channel,
+    });
     box.innerHTML =
       "<div><small>" +
-      esc([downstreamNames && row.subject, row.source].filter(Boolean).join(" · ")) +
+      esc(
+        [downstreamNames && row.subject, answer.source]
+          .filter(Boolean)
+          .join(" · "),
+      ) +
       "</small><h3>" +
       esc(row.name) +
       " × " +
       esc(solution.name) +
       "</h3><p>" +
-      esc(link?.basis ?? "暂无适配依据。") +
+      esc(answer.basis) +
+      '</p><p class="nodeCaution">' +
+      esc(answer.caution) +
       '</p><div class="match-options">' +
-      (link?.branch
+      (link?.branch && link.status === "lead" && !link.conflict
         ? "<small>采购路径假设</small>" +
-          paths
-            .map(([name], k) =>
-              button("route:" + k, name, route === k ? "picked" : ""),
+          purchasePaths
+            .map((name, k) =>
+              button("route:" + k, name, route === k ? "picked" : "").replace(
+                "<button ",
+                '<button aria-pressed="' + (route === k) + '" ',
+              ),
             )
             .join("")
         : "") +
-      "</div></div><div><small>下次拜访</small><h3>" +
-      esc(answer?.[1] ?? link?.question ?? "目前的生产工艺和目标是什么？") +
+      "</div></div><div><small>下次拜访 · " +
+      esc(answer.confidence) +
+      "</small><h3>" +
+      esc(answer.question) +
       "</h3><p>" +
-      esc(answer?.[2] ?? link?.next ?? "暂不列为商机，先核实具体问题。") +
+      esc(answer.next) +
       "</p></div>";
   }
   function render() {
@@ -131,14 +134,15 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
             .map((s) => {
               const link = r.links.find((x) => x.product === s.id);
               if (!link && (product || status)) return "<td>·</td>";
-              const text = labels[link?.status] || "·";
+              const known = link && Object.hasOwn(labels, link.status);
+              const text = known ? labels[link.status] : "·";
               return (
                 '<td><button type="button" data-action="cell:' +
                 i +
                 ":" +
                 esc(s.id) +
                 '" class="mc-' +
-                (link?.status || "empty") +
+                (known ? link.status : "empty") +
                 '" aria-label="' +
                 esc(
                   r.name + " × " + s.name + " · " + (link ? text : "证据不足"),
@@ -187,7 +191,7 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
       (rows.length
         ? '<section class="match-evidence" aria-live="polite"></section>'
         : "") +
-      '</section><p class="mut">实际用途以拜访或技术记录为准。</p>';
+      "</section>";
     if (rows.length) {
       let i = rows.findIndex((r) => r.links.some((l) => l.branch));
       if (i < 0) i = 0;
@@ -211,9 +215,15 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
     controller?.abort();
     const req = new AbortController();
     controller = req;
+    const context = { ...host.closest?.("#mws")?.dataset };
+    const target = ["test", "staff-test"].includes(context.space)
+      ? context.space
+      : preview
+        ? "example"
+        : "state";
     const url =
       "/crm/" +
-      (preview ? "example" : "state") +
+      target +
       "/matches?" +
       new URLSearchParams({
         customer: String(customer),
@@ -228,16 +238,33 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
       "</header>";
     try {
       const isDemoFile =
-        preview && host.closest?.("#mws")?.dataset.view === "static";
+        preview && context.view === "static" && target !== "staff-test";
       const res = await fetch(
-        isDemoFile ? "/crm/demo/account-" + customer + ".json" : url,
+        isDemoFile
+          ? (target === "test"
+              ? "/crm/test-data/account-"
+              : "/crm/demo/account-") +
+              customer +
+              ".json"
+          : url,
         { signal: req.signal, cache: "no-store" },
       );
+      if (
+        disposed ||
+        req !== controller ||
+        host.closest?.("#mws")?.dataset.space !== context.space
+      )
+        return;
       if (redirectUnauthorized?.(res)) return;
       if (!res.ok) throw Error("request");
       let json = await res.json();
       if (isDemoFile) json = filterDemo(json, status, product, page);
-      if (disposed || req !== controller) return;
+      if (
+        disposed ||
+        req !== controller ||
+        host.closest?.("#mws")?.dataset.space !== context.space
+      )
+        return;
       record = json;
       render();
     } catch {
@@ -266,6 +293,9 @@ export function mount(host, { customer, preview, close, downstreamNames, redirec
     if (k === "route") {
       route = route === +v ? -1 : +v;
       inspect();
+      host
+        .querySelector('[data-action="route:' + v + '"]')
+        ?.focus?.({ preventScroll: true });
       return;
     }
     if (k === "next") page++;

@@ -2,6 +2,7 @@
 // validates, builds the view-model and caches it. A failed refresh may serve
 // the previous data, flagged stale, only within a bounded grace window; after
 // that it is 503. Demo data is never substituted for a failing source.
+import { withKingdee, readKingdeeMapping } from "../kingdee/source.mjs";
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
 import { deriveFromShipments } from "./shipments.mjs";
@@ -51,18 +52,28 @@ export async function createDataService({
   config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
 } = {}) {
   if (computeSignals === undefined) computeSignals = await loadComputeSignals();
-  const kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
+  let kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
     else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
       if (!feishu) throw Error("bitable 数据源需要飞书客户端");
+      const externalShipments = env.CRM_KINGDEE_MAPPING
+        ? (await readKingdeeMapping(env.CRM_KINGDEE_MAPPING)).shipments?.enabled === true : false;
       source = createBitableSource({
         feishu, clock, asOf: env.CRM_AS_OF || undefined,
-        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING),
+        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING, { externalShipments }),
       });
     } else throw Error("未知数据源 " + kind);
   }
+  if (env.CRM_KINGDEE_MAPPING) {
+    if (kind !== "bitable") throw Error("金蝶映射仅适用于员工多维表格源");
+    source = await withKingdee(source, env);
+    kind = source.name;
+  }
+  const live = kind === "bitable" || kind === "bitable+kingdee";
+  const fullScope = new Set(list(env.CRM_FULL_SCOPE_STAFF_CODES));
+  const allowed = p => p && (!live || p.role !== 2 || fullScope.has(p.staffCode));
   const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
   const grace = seconds(config.dataGraceSeconds ?? env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
   const retry = seconds(config.dataRetrySeconds ?? env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
@@ -103,6 +114,7 @@ export async function createDataService({
       }
     }
     const loadedAt = clock();
+    if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
     entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
@@ -141,8 +153,15 @@ export async function createDataService({
   // have changed since, so every call re-derives it from the current data.
   function refreshPrincipal(principal, dataset) {
     const fresh = principal && principalFor(principal.staffCode, dataset);
-    if (!fresh) throw new DataError(403, "账号已停用或无权访问");
+    if (!allowed(fresh)) throw new DataError(403, "账号已停用或无权访问");
     return fresh;
+  }
+
+  async function verify(identity) {
+    const { entry: e, stale } = await current();
+    if (live && stale) throw new DataError(503, "人员权限暂时无法刷新");
+    const p = resolvePrincipal(identity, e.dataset);
+    return allowed(p) ? p : null;
   }
 
   const iso = (ms) => new Date(ms).toISOString();
@@ -159,8 +178,11 @@ export async function createDataService({
     source: kind,
     refresh: startRefresh,
     async principal(identity) {
-      const { entry: e } = await current();
-      return resolvePrincipal(identity, e.dataset);
+      return verify(identity);
+    },
+    async verifySession(identity, previous) {
+      const p = await verify(identity);
+      return p && previous?.staffCode === p.staffCode ? p : null;
     },
     async snapshot(principal) {
       const { entry: e, stale } = await current();
@@ -191,7 +213,7 @@ export async function createDataService({
       generation++;
       if (!entry) return;
       // Bursts of events collapse into one reload at most every `debounce` ms.
-      expiresAt = Math.min(expiresAt, Math.max(clock(), entry.loadedAt + debounce));
+      expiresAt = ["user.deleted", "user.updated"].includes(event?.type) ? 0 : Math.min(expiresAt, Math.max(clock(), entry.loadedAt + debounce));
       log("data.invalidated", { type: String(event?.type ?? "unknown").slice(0, 64) });
     },
     async health() {

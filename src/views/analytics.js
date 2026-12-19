@@ -27,7 +27,7 @@ function hasFamilyData(r) {
   );
 }
 function potential(r) {
-  return range(8)
+  return range(familyNames.length)
     .map((j) => ({ j, ...opportunityFor(r, j) }))
     .filter(
       (o) =>
@@ -42,7 +42,7 @@ function goMatrix(id = null, index = null, filter = 0) {
     plan: null,
     slice: null,
     deal: null,
-    xPage: 0,
+    xPage: id===null?0:Math.max(0, Math.floor(scope().filter(hasFamilyData).findIndex(r=>r.id===id)/8)),
     xFilter: filter,
     xCell: id === null ? null : id + ":" + index,
   });
@@ -88,22 +88,23 @@ function channelAnalytics() {
       )
       .join("") +
     "</div>";
-  const rs = scope();
-  if (!S.dimension && !rs.every(hasFamilyData))
+  const visible = scope();
+  const rs = S.dimension?visible:visible.filter(hasFamilyData);
+  if (!S.dimension && !rs.length)
     return planShell(d ? "经销商存量分析" : "终端客户存量分析", monthRange, panel("产品族渗透", "暂无"), tabs);
   if (!S.dimension)
     return planShell(
       d ? "经销商存量分析" : "终端客户存量分析",
-      monthRange + " · 订单构成与应用机会",
-      crossGrid(rs) +
+      monthRange + amountLabel(" · 订单构成与应用机会", " · 净出库额构成与应用机会"),
+      (visible.length===rs.length?"":`<p class="mut">${visible.length-rs.length} 户缺少产品族明细，未纳入统计</p>`)+crossGrid(rs) +
         panel(
           "产品族渗透",
           gridTable(
             [
               "产品族",
               "采购户数",
-              "本月订单额",
-              "订单同比",
+              amountLabel("本月订单额", "本月净出库额"),
+              amountLabel("订单同比", "净出库额同比"),
               "首次跨购户数",
               "首次跨购金额",
             ],
@@ -123,15 +124,15 @@ function channelAnalytics() {
                 fmtWan(sum(first, (r) => mixOf(r)[j]) / 10),
               ];
             }),
-          ) + '<p class="mut">首次跨购指首次购入新产品族，已计入本月订单。</p>',
+          ) + amountLabel("<p class=\"mut\">首次跨购指首次购入新产品族，已计入本月订单。</p>", "<p class=\"mut\">首次跨购指首次购入新产品族，相关净出库额已计入本月合计。</p>"),
         ),
       tabs,
     );
-  const plans = d ? dealerScopePlans() : [],
+  const plans = new Map(d ? dealerScopePlans().map(x=>[x.r.id,x]) : []),
     items = rs.map((r) => ({
       r,
-      x: mine().find((x) => x.type === (d ? 0 : 2) && x.baseId === r.id),
-      p: plans.find((x) => x.r.id === r.id),
+      x: (related.get(r.id)||[]).find((x) => x.type === (d ? 0 : 2) && x.p === r.p),
+      p: plans.get(r.id),
     })),
     key = (o) => (d ? o.p?.area : o.x?.app) || "待确认",
     keys = [...new Set(items.map(key))],
@@ -140,9 +141,9 @@ function channelAnalytics() {
     d ? "经销商存量分析" : "终端客户存量分析",
     monthRange + " · 已供货客户",
     panel(
-      "订单结构",
+      amountLabel("订单结构", "净出库额结构"),
       gridTable(
-        [area, "订单额", "同比", "占比"],
+        [area, amountLabel("订单额", "净出库额"), "同比", "占比"],
         keys.map((k) => {
           const a = items.filter((o) => key(o) === k).map((o) => o.r);
           return [
@@ -162,9 +163,9 @@ function channelAnalytics() {
       ),
     ) +
       panel(
-        S.slice || "客户明细",
+        esc(S.slice || "客户明细"),
         gridTable(
-          ["客户", "重点产品", area, "订单额", "经营状态", "下一步"],
+          ["客户", "重点产品", area, amountLabel("订单额", "净出库额"), "经营状态", "下一步"],
           rows.map(({ r, x, p }) => [
             cmd(() => openPage("plans", S.track, r.id), esc(r.client), "link"),
             prods[r.product],

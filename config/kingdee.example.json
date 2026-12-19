@@ -1,0 +1,65 @@
+{
+  "limit": 1000,
+  "maxRows": 300000,
+  "customers": {
+    "enabled": false,
+    "formId": "BD_Customer",
+    "organization": "",
+    "fields": {
+      "id": "FCUSTID",
+      "org": "FUseOrgId.FNumber",
+      "code": "FNumber",
+      "name": "FName"
+    }
+  },
+  "products": {
+    "enabled": false,
+    "formId": "BD_MATERIAL",
+    "organization": "",
+    "fields": {
+      "id": "FMATERIALID",
+      "org": "FUseOrgId.FNumber",
+      "code": "FNumber",
+      "name": "FName"
+    }
+  },
+  "shipments": {
+    "enabled": false,
+    "formId": "SAL_OUTSTOCK",
+    "organization": "",
+    "approved": "",
+    "notCancelled": "",
+    "fromDate": "",
+    "unit": "",
+    "amountBasis": "",
+    "returnMode": "",
+    "fields": {
+      "id": "FID",
+      "line": "FEntity_FEntryID",
+      "org": "FSaleOrgId.FNumber",
+      "status": "FDocumentStatus",
+      "cancel": "FCancelStatus",
+      "date": "FDate",
+      "customer": "FCustomerID.FNumber",
+      "product": "FMaterialID.FNumber",
+      "amount": ""
+    },
+    "returns": {
+      "formId": "SAL_RETURNSTOCK",
+      "organization": "",
+      "approved": "",
+      "notCancelled": "",
+      "fields": {
+        "id": "FID",
+        "line": "FEntity_FEntryID",
+        "org": "FSaleOrgId.FNumber",
+        "status": "FDocumentStatus",
+        "cancel": "FCancelStatus",
+        "date": "FDate",
+        "customer": "FReturnCustId.FNumber",
+        "product": "FMaterialID.FNumber",
+        "amount": ""
+      }
+    }
+  }
+}

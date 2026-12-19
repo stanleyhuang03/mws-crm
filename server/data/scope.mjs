@@ -18,6 +18,7 @@ const notFound = () => new DataError(404, "客户不存在或不在你的负责�
 export function principalFor(staffCode, dataset) {
   const s = dataset.staff.find((x) => x.code === staffCode);
   if (!s || !s.active || ![0, 1, 2, 3].includes(s.role)) return null;
+  if (s.role <= 1 && !s.regionCode) return null;
   const region = s.regionCode === null ? 0 : sortedRegions(dataset).findIndex((r) => r.code === s.regionCode);
   if (region < 0) return null;
   let person = 0;

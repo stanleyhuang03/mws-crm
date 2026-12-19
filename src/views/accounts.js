@@ -1,7 +1,28 @@
-// The thresholds, last-year purchases and resource estimates are illustrative only.
+// A key account only opens an annual plan when the source provided one.
 const tierLabels = ["大客户", "重点培育", "常规服务"];
 const qualified = (r) =>
   Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
+function hasAccountPlan(r) {
+  return qualified(r) && Number.isFinite(r.targets?.[1]) && Number.isFinite(r.annualTarget)
+    && !!(r.ch===1?r.dealerPlan:r.terminalPlan);
+}
+function accountNavigation(r) {
+  return '<div class="wrap">'+catalogButton(r)+cmd(()=>{S.plan=null;draw(true)},'返回客户列表','act')+'</div>';
+}
+// Surface a real assignment or an existing system signal. Never create a
+// maintenance task merely because an optional field was not collected.
+function accountNext(r, fallback="") {
+  const task=inboxItems().find(item=>item.account?.id===r.id && item.bucket===0);
+  const signal=(access.signals??[]).filter(item=>item.salesId===r.id)
+    .sort((a,b)=>b.severity-a.severity)[0];
+  if (task) {
+    const show=()=>{Object.assign(S,freshPage(),{page:'inbox',ticket:task.id});draw(true)};
+    return panel('下一步','<h3>'+esc(task.next)+'</h3><p class="mut">'+esc([task.title,task.flow,task.due].join(' · '))+'</p>',cmd(show,'查看待办','link'));
+  }
+  if (signal) return panel('下一步','<h3>'+esc(signal.action)+'</h3><p>'+esc(signal.reason)+'</p><small>'+esc(signal.source)+'</small>',
+    signal.flow?openFlow(signal.flow,{customer:r.id}):'');
+  return fallback;
+}
 function betsFor(r) {
   if (r.ch === 1) {
     const x = (related.get(r.id) || []).find((t) => t.type === 0);
@@ -17,12 +38,12 @@ function betsFor(r) {
       return {
         r,
         x,
-        name: x.app + " · " + prods[x.product],
+        name: (x.app||"暂无")+" · "+prods[x.product],
         gain,
         days,
         proof: phase(x),
         next: advice(x),
-        due: x.due.slice(5).replace("-", "/"),
+        due: x.due?.slice(5).replace("-", "/")??"暂无",
       };
     });
 }
@@ -50,7 +71,7 @@ function roll(name, body, opened = false) {
 function tierRules() {
   return roll(
     "分级依据",
-    "<p>上年净采购额满 " + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
+    amountLabel("<p>上年净采购额满 ", "<p>上年净出库额满 ") + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
   );
 }
 function customerList() {
@@ -96,9 +117,9 @@ function customersTable(rs) {
       r.client.includes(S.search.trim()),
   );
   return gridTable(
-    ["客户", "服务分级", "上年净采购", "本月订单", "当前重点", "查看"],
+    ["客户", "服务分级", amountLabel("上年净采购", "上年净出库额"), amountLabel("本月订单", "本月净出库额"), "当前重点", "查看"],
     list.map((r) => {
-      const x = mine().find((x) => x.baseId === r.id && x.type % 2 === 0),
+      const x = (related.get(r.id) || []).find((x) => x.p === r.p && x.type % 2 === 0),
         bets = betsFor(r);
       if (feature("betRanking"))
         bets.sort((a, b) => betEfficiency(b) - betEfficiency(a));
@@ -110,12 +131,12 @@ function customersTable(rs) {
       return [
         cmd(open, esc(r.client), "link"),
         tierBadge(r),
-        baseline(r.isNew ? "本年新增" : fmtWan(r.priorYearWan)),
+        baseline(r.isNew ? "本年新增" : Number.isFinite(r.priorYearWan)?fmtWan(r.priorYearWan):"暂无"),
         money(r.now[0]) + " 万",
         x && actionable(x) ? block(x) : b ? esc(b.name) : "常规跟进",
         cmd(
           open,
-          qualified(r) ? "年度计划" : b ? "项目跟进" : "客户详情",
+          hasAccountPlan(r) ? "年度计划" : b ? "项目跟进" : "客户详情",
           "link",
         ),
       ];
@@ -182,13 +203,13 @@ async function showCatalog() {
 function customerPage() {
   const r = scope().find((x) => x.id === S.plan);
   if (!r) return customerList();
-  if (qualified(r) && Number.isFinite(r.targets?.[1]) && Number.isFinite(r.annualTarget)) {
+  if (hasAccountPlan(r)) {
     if (S.track === 1 && r.dealerPlan) return dealerPlans();
     if (S.track === 2 && r.terminalPlan) return keyPlans();
   }
-  const x = mine().find((t) => t.baseId === r.id && t.type % 2 === 0),
+  const x = (related.get(r.id) || []).find((t) => t.p === r.p && t.type % 2 === 0),
     projects =
-      r.ch === 1 ? [] : opportunities().filter((t) => t.baseId === r.id);
+      r.ch === 1 ? [] : opportunities(r);
   const base = x
     ? panel(
         "供货情况",
@@ -244,27 +265,17 @@ function customerPage() {
   return planShell(
     esc(r.client),
     tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
-    facts([
-      ["本月订单", fmtWan(r.now[0] / 10), baseline("去年同期 " + fmtWan(r.old?.[0] / 10))],
+    accountNext(r) + facts([
+      [amountLabel("本月订单", "本月净出库额"), fmtWan(r.now[0] / 10), baseline("去年同期 " + fmtWan(r.old?.[0] / 10))],
       [
-        "订单同比",
+        amountLabel("订单同比", "净出库额同比"),
         delta(r.now[0], r.old?.[0]),
-        baseline(r.isNew ? "本年新增" : "上年净采购 " + fmtWan(r.priorYearWan)),
+        baseline(r.isNew ? "本年新增" : Number.isFinite(r.priorYearWan)?amountLabel("上年净采购 ", "上年净出库额 ") + fmtWan(r.priorYearWan):"暂无"),
       ],
     ]) +
       grow +
       jobs +
       base,
-    '<div class="wrap">' +
-      catalogButton(r) +
-      cmd(
-        () => {
-          S.plan = null;
-          draw(true);
-        },
-        "返回客户列表",
-        "act",
-      ) +
-      "</div>",
+    accountNavigation(r),
   );
 }
