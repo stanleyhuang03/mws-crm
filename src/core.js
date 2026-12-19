@@ -297,6 +297,7 @@ const freshPage = () => ({
   growthFilter: "",
   sourceFilter: "",
   plan: null,
+  accountOrigin: null,
   phase: null,
   deal: null,
   slice: null,
@@ -318,6 +319,7 @@ function openPage(page, track = S.track, plan = null) {
     page,
     track,
     plan,
+    q: page === "growth" ? S.q : 0,
     channel: track === 1 ? 1 : 0,
   });
   draw(true);
