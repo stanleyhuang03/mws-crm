@@ -171,7 +171,7 @@
       }
     },
     "samples": {
-      "_说明": "样品管理。寄样月份分组由申请日期推导，早于近 5 个月的样品不进入寄样分析。样品成本永不读取。",
+      "_说明": "样品管理。寄样月份分组由申请日期推导，早于近 5 个月的样品不进入寄样分析。样品成本永不读取。实际承接人员列未核准前省略 engineerCode，禁止用申请人替代。",
       "tableId": "tblEXAMPLESAMPLES",
       "fields": {
         "code": "样品编号",
@@ -182,10 +182,6 @@
         "productCode": {
           "column": "关联产品",
           "from": "link"
-        },
-        "engineerCode": {
-          "column": "申请人",
-          "from": "person"
         },
         "date": "申请日期",
         "won": "是否转化为订单",

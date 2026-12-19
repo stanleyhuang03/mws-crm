@@ -307,7 +307,7 @@ export const TABLES = {
     fields: {
       code,
       customerCode: ref("customers"),
-      // Application engineer, or in the pilot base the requesting rep.
+      // Actual assignee only. Leave unset until the assignment source is verified.
       engineerCode: maybe("ref", { table: "staff" }),
       productCode: maybe("ref", { table: "products" }),
       date: f("date"),
