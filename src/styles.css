@@ -1837,6 +1837,11 @@ body {
 #mws .dataSheet tbody tr:hover {
   background: #f6f8f4;
 }
+@container (width > 720px) {
+  #mws .cliffAlerts .dataSheet td:first-child {
+    min-width: calc(9em + var(--s24));
+  }
+}
 #mws .dataSheet .meter {
   margin-top: var(--s4);
   height: 5px;
