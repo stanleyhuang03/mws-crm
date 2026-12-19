@@ -122,8 +122,10 @@
 | orders | 销售订单1 | id=订单内码，date=订单日期，customerCode=金蝶客户编码，status=订单状态 |
 | orderLines | 订单明细表1 | orderId=订单内码，productCode=产品编码，amount=销售金额（unit） |
 | engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person） |
-| samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），engineerCode=申请人（person），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
+| samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
 | customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person） |
+
+**试样实际承接人可缺省。** 旧配置如将 `samples.fields.engineerCode` 指向「申请人」，服务自动忽略此字段，其他样品数据继续读取。请移除该项。实际承接字段尚未核实，默认保留样品及其状态，承接人留空。请用申请人与承接人不同的原单核对后，再按真实列名配置，例如 `"engineerCode": {"column": "实际承接人", "from": "person"}`。示例列名仅作说明。该列为空时不得推定承接人，不得据申请人派单、授权或归责。多人协作需先确定本节点唯一主办人。人员身份、项目授权与研发开始等待时间分别核验。
 
 字段映射写法：
 
@@ -211,6 +213,7 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | sales.engineer、sponsor、targets、mainFamily | 客户基础资料表没有对应列 |
 | portfolio prospectName、product、days | 商机记录没有潜在客户名称和关联产品列 |
 | 样品 rdReply 信号 | 样品管理没有「等待研发」的起始日期列 |
+| samples.engineerCode | 实际承接人员列待确认，示例省略映射 |
 | samples.hours | 需要任务登记工时 |
 | 矩阵 basis/question/next、branch | 演示由 demo/catalog.mjs 合成，生产须来自拜访或技术记录 |
 

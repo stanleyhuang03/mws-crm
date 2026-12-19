@@ -248,6 +248,9 @@ function fieldMapping(where, spec, m, problems, { allowFrom = true } = {}) {
     problems.push(`${where} 缺少列名`);
     return undefined;
   }
+  // Ignore just this optional legacy field. Keep loading the other sample data.
+  if (where === "samples.fields.engineerCode" && m.column.trim() === "申请人")
+    return undefined;
   out.column = m.column;
   out.columns = [m.column];
   if (has("from")) {

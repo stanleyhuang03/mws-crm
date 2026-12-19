@@ -424,7 +424,32 @@ test("bitable source: the pilot base connects through the example mapping alone"
   assert.deepEqual([e1.type, e1.stage, e1.age, e1.owner], [3, 3, 30, "员工S001"]);
   assert.deepEqual([e4.type, e4.stage, e4.owner, e4.client], [1, 0, "员工S002", "虚构客户2"]);
   assert.equal(vm.samples.length, 1);
+  assert.equal(vm.samples[0].owner, undefined, "未核准承接字段时保留样品，不使用申请人");
+  assert.ok(!feishu.calls.find(c => c.tableId === example.tables.samples.tableId).fieldNames.includes("申请人"));
   assert.deepEqual([vm.samples[0].group, vm.samples[0].done, vm.samples[0].won], [2, false, false]);
+});
+
+test("samples: ignore the old requester mapping and resolve only a verified assignee column", async () => {
+  const config = structuredClone(example);
+  const fields = config.tables.samples.fields;
+  fields.engineerCode = { column: "申请人", from: "person" };
+  assert.equal(validateMapping(config).tables.samples.fields.engineerCode, undefined);
+  fields.engineerCode.column = "实际承接人";
+  const mapping = validateMapping(config);
+  const rows = pilotBase();
+  const sample = rows[config.tables.samples.tableId][0].fields;
+  sample.申请人 = who("ou_a");
+  const read = async () => {
+    const feishu = fakeFeishu(rows);
+    const loaded = await createBitableSource({ feishu, mapping, asOf: "2026-12-15" }).load();
+    const { vm } = assemble({ ...loaded, tenantKeys: ["t"] });
+    assert.equal(vm.samples.length, 1);
+    return vm.samples[0].owner;
+  };
+  sample.实际承接人 = [];
+  assert.equal(await read(), undefined);
+  sample.实际承接人 = who("ou_e");
+  assert.equal(await read(), "员工R001");
 });
 
 test("bitable source: text dates parse strictly", () => {
