@@ -86,6 +86,82 @@ async function run(width,height){
      if(sel==='.rulesToggle')await click(buttons.nth(i));
     }
    }
+   // Traverse both field channels, including the channel-specific fourth tab.
+   if(!role){
+    for(const ch of [0,1]){
+     await click(p.locator('.channelNav button').nth(ch));
+     await click(p.locator('.pageMenu button').first());
+     await click(p.locator('.contactCard summary').first());
+     assert.ok(await p.locator('.contactCard details[open]').count());
+     await click(p.locator('.findClient'));
+     const input=p.locator('input[name=lookup]');
+     const link=p.locator('main table tbody tr td:first-child button').first();
+     const name=(await link.innerText()).trim();
+     await input.fill('无结果999');
+     assert.equal(await p.locator('main table tbody tr td:first-child button').count(),0);
+     await input.fill(name);
+     await click(link);
+     await check('customer'+ch,width===390||width===1440);
+     await click(p.locator('.matrixOpen').first());
+     await p.waitForSelector('.match-scroll');
+     await check('matrix'+ch,width===390||width===1440);
+     await click(p.locator('[data-action^="cell:"]').first());
+     await click(p.locator('[data-action=close]').first());
+     await click(p.getByText('返回客户列表',{exact:true}).first());
+     await click(p.locator('.pageMenu button').last());
+     await check('channel-end'+ch,width===390||width===1440);
+    }
+   }
+   if(role===1||role===2){
+    await click(p.locator('.channelNav button').first());
+    await set('[data-set=q]',1);
+    await click(p.locator('.pageMenu button').first());
+    assert.equal(await p.locator('[data-set=q]').inputValue(),'1');
+   }
+   if(role){
+    await click(p.locator('.channelNav button').first());
+    await click(p.locator(role===3?'main button.item':'main button.caseLine').first());
+    await check('case',width===390||width===1440);
+    await click(p.getByText('返回看板',{exact:true}).first());
+   }
+   // At the two review sizes, visit each visible main control on every
+   // top-level page. Reset from the role selector before each action so
+   // paging, sorting, dialogs and detail screens cannot shift later targets.
+   if(width===390||width===1440){
+    const routes=role?[[0],[1],[2],[0,0],...(role===2?[[0,1]]:[])]:
+      [[0],[1],[0,1],[1,1],[0,2],[1,2],[0,3],[1,3],[0,-1]];
+    const main='main button:visible:enabled,main summary:visible';
+    for(const [channel,menu] of routes){
+     const base=width+'-r'+role+'-c'+channel+'-p'+(menu??'home');
+     const reset=async()=>{
+      if(await p.locator('dialog[open]').count())await p.keyboard.press('Escape');
+      await p.selectOption('[data-set=role]',String(role));
+      await p.waitForSelector('#mws:not([aria-busy]) main');
+      await p.locator('.channelNav button').nth(channel).click();
+      if(menu===-1)await p.locator('.inboxNav').click();
+      else if(menu!=null)await p.locator('.pageMenu button').nth(menu).click();
+     };
+     await reset();
+     const labels=await p.locator(main).evaluateAll(els=>els.map(el=>el.textContent.trim()));
+     for(let j=0;j<labels.length;j++){
+      key=base+'-b'+j;
+      try{
+       if(j)await reset();
+       const target=p.locator(main).nth(j);
+       assert.equal((await target.textContent()).trim(),labels[j]);
+       await target.evaluate(el=>el.scrollIntoView({block:'center',inline:'center'}));
+       await click(target);
+       await p.waitForSelector('#mws:not([aria-busy]) main');
+       await check('click',false);
+       if(await p.locator('#originFlow[open]').count())await click(p.locator('#originFlow button'));
+      }catch(e){
+       error(key+' '+labels[j].slice(0,30),e);
+       await p.screenshot({path:dir+'/'+key+'-error.png'});
+       if(errors.length>20)throw Error('too many failures');
+      }
+     }
+    }
+   }
   }catch(e){error(key,e);await p.screenshot({path:dir+'/'+key+'-error.png'}).catch(()=>{})}
  }
  await p.close();
@@ -93,7 +169,7 @@ async function run(width,height){
 try{
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('demo server failed')})]);
  browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
- for(let i=0;i<sizes.length;i+=3)await Promise.all(sizes.slice(i,i+3).map(s=>run(...s)));
+ await Promise.all([run(390,844),run(1440,900),(async()=>{for(const s of sizes)if(![390,1440].includes(s[0]))await run(...s)})()]);
 }finally{
  await browser?.close();server.kill();
  const summary=['## CRM 视觉巡检',shots.length+' 张截图 · '+events.length+' 次操作 · '+errors.length+' 项失败 · '+warnings.size+' 条待复核提示',...errors.map(x=>'- '+x),'','下载 visual-review 并打开 index.html，按岗位和宽度检查导航、触控、信息层级与截断。'].join('\n');
