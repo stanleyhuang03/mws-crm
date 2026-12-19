@@ -2515,6 +2515,19 @@ body {
   border-bottom: 1px solid var(--edge);
   overflow-wrap: anywhere;
 }
+/* Guide attention to the first action without adding another panel. */
+#mws .workList .contactCard:first-of-type h3 {
+  color: var(--ac);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+#mws .workList .contactCard:first-of-type .spread > :is(.flowLink, .act) {
+  background: var(--ac);
+  color: var(--paper);
+}
+#mws .workList .contactCard:first-of-type .spread > :is(.flowLink, .act):hover {
+  background: var(--ink);
+}
 #mws .contactCard h3 {
   font-size: 15px;
   font-weight: 600;
@@ -2974,7 +2987,7 @@ body {
     font-size: 17px;
   }
   #mws .taskLine {
-    grid-template-columns: 64px minmax(0, 1fr) 16px;
+    grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) 16px;
     gap: var(--s12);
     padding-block: var(--s12);
   }
@@ -3593,6 +3606,24 @@ body {
   }
 }
 @container (max-width:720px) {
+  #mws .managerRail ~ .content > .summaryFacts > div:nth-child(3):last-child {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--s4) var(--s12);
+  }
+  #mws .managerRail ~ .content > .summaryFacts > div:nth-child(3):last-child small {
+    margin-left: auto;
+  }
+  #mws .workList :is(.clientJump, .nextJump, .titleLink, .quietLink),
+  #mws .workList .contactCard .spread > :is(.flowLink, .act) {
+    min-height: var(--s44);
+  }
+  #mws .workList .opportunity {
+    padding-block: var(--s8);
+    grid-template-columns: minmax(0, 1fr) auto var(--s44);
+  }
   #mws .contactCard .spread > span {
     flex-basis: 136px;
   }
