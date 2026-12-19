@@ -630,3 +630,23 @@ test("研发工时为小数时合计不出现浮点尾数", async () => {
   assert.match(text, /小时/);
   assert.doesNotMatch(text, /\d\.\d{5,}/);
 });
+
+test("断崖预警仅合并当前可见且完全相同的多行建议", async () => {
+  const signals = [0, 1, 2, 3].map((id) => promptFor("cliff", id, 2, "原因" + id));
+  signals[3].action = "联系 <客户> ";
+  const app = await workbench(snapshot({ ...data, signals }, 2, meta));
+  const section = () => app.root.innerHTML.match(/<section class="panel analysisPanel cliffAlerts">.*?<\/section>/s)[0];
+  const column = '<th scope="col">下一步</th>';
+  const compact = section();
+  assert.equal(compact.match(/联系 &lt;客户&gt;/g).length, 1);
+  assert.ok(compact.indexOf("联系 &lt;客户&gt;") < compact.indexOf("<table"));
+  assert.ok(!compact.includes(column));
+  assert.doesNotMatch(compact, /原因3|<客户>/);
+  app.actions[compact.match(/data-do="(\d+)"[^>]*>查看全部 4 条/)[1]]();
+  const full = section();
+  assert.ok(full.includes(column));
+  assert.equal(full.match(/联系 &lt;客户&gt;/g).length, 4);
+  assert.match(full, /原因3.*联系 &lt;客户&gt; /s);
+  const single = await workbench(snapshot({ ...data, signals: signals.slice(0, 1) }, 2, meta));
+  assert.ok(single.root.innerHTML.includes(column));
+});
