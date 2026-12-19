@@ -1027,13 +1027,25 @@ function cliffAlerts(rs) {
     .filter((s) => s.kind === "cliff" && customers.has(s.salesId))
     .sort((a,b) => b.severity-a.severity);
   if (!alerts.length) return "";
-  const rows = (S.allSignals ? alerts : alerts.slice(0,3)).map((s) => {
+  const visible = S.allSignals ? alerts : alerts.slice(0, 3);
+  const action = visible[0].action;
+  const shared = visible.length > 1 && typeof action === "string" && action.trim().length > 0 &&
+    visible.every((s) => s.action === action);
+  const hint = shared ? '<p class="ins"><strong>下一步</strong> ' + esc(action) + "</p>" : "";
+  const headers = ["客户", "负责人", "原因与来源"];
+  if (!shared) headers.push("下一步");
+  const rows = visible.map((s) => {
     const r = customers.get(s.salesId);
-    return [cmd(()=>detail(r),esc(r.client),"link"), esc(owners[r.p]),
+    const row = [
+      cmd(() => detail(r), esc(r.client), "link"),
+      esc(owners[r.p]),
       esc(s.reason) + '<small class="lineHint">' + esc(s.source) + "</small>",
-      esc(s.action)];
+    ];
+    if (!shared) row.push(esc(s.action));
+    return row;
   });
-  return panel("大客户断崖预警",gridTable(["客户","负责人","原因与来源","下一步"],rows),signalExpansion(alerts.length)).replace("panel analysisPanel","panel analysisPanel cliffAlerts");
+  return panel("大客户断崖预警", hint + gridTable(headers, rows), signalExpansion(alerts.length))
+    .replace("panel analysisPanel", "panel analysisPanel cliffAlerts");
 }
 
 function signalExpansion(count){
