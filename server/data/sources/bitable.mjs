@@ -613,6 +613,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
         const { record_id: recordId } = record;
         const { out, problems, skippedBy } = coerceRow(name, t.fields, record);
         out.$recordId = recordId;
+        if (name === "staff" && t.join?.fields.active) out.active = false;
         if (joinIndex && out[t.join.on.field] !== undefined) {
           const j = joinIndex.get(String(out[t.join.on.field]).trim());
           if (j) for (const [f, v] of Object.entries(j)) if (v !== undefined) out[f] = v;

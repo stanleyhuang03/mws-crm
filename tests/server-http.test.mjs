@@ -354,7 +354,10 @@ test("events: disabled without keys, body limit enforced", async (t) => {
   const big = await ctx.req("/crm/feishu/events", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "x".repeat(1024 * 1024 + 1),
+    // Stream without Content-Length so the client finishes sending before
+    // the server rejects the last byte. Early close can race fetch (EPIPE).
+    duplex: "half",
+    body: (async function* () { yield Buffer.alloc(1024 * 1024 + 1, 120); })(),
   });
   assert.equal(big.status, 413);
 });

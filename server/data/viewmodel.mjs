@@ -260,7 +260,7 @@ export function buildViewModel(ds) {
 
   const bets = new Map(ds.dealerBets.map((b) => [b.engagementCode, b]));
   const caseTasks = Map.groupBy(
-    [...ds.caseTasks].sort((a, b) => b.primary - a.primary || byCode()(a, b)),
+    ds.caseTasks.filter(t => ds.features?.customerStrategy === true || t.title !== "经营计划节点").sort((a, b) => b.primary - a.primary || byCode()(a, b)),
     (t) => t.engagementCode,
   );
   const portfolio = sorted(ds.engagements).map((e, i) => {

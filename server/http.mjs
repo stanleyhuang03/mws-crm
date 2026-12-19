@@ -230,9 +230,11 @@ export function createApp({
     const id = cookies.session.read(req);
     const session = sessions.get(id);
     if (!session) return null;
-    if (now() - session.checkedAt >= PRINCIPAL_RECHECK_MS) {
+    if (data.verifySession || now() - session.checkedAt >= PRINCIPAL_RECHECK_MS) {
       // Re-resolve so de-authorised staff lose access within minutes.
-      const principal = await data.principal(session.identity);
+      const principal = data.verifySession
+        ? await data.verifySession(session.identity, session.principal)
+        : await data.principal(session.identity);
       if (!principal) {
         sessions.revoke(session.id);
         ctx.note = "deauthorised";
