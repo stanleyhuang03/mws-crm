@@ -11,7 +11,7 @@ function guideBox() {
     },
     "收起",
     "link",
-  )}</div>${(isRD() ? ["试样按项目首次寄样月份归组，同一项目只计一次。", "首单转化率取首次寄样后 30 天内下单项目数，除以已满 30 天的项目数。未满 30 天的批次独立展示。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货偏晚按经销商同品最近三次补货间隔的中位数判断。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。")]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
+  )}</div>${(isRD() ? ["试样按记录月份分组。同一项目有多条试样记录时分别计数。", "前四个月的试样中，截至数据日标为已下单的记录占比即为转化率。本月试样单列。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货偏晚按经销商同品最近三次补货间隔的中位数判断。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。")]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
 }
 // A disclosure stays open across a filter change, independent of its neighbours.
 function boardFold(id, title, body, expanded = false) {
@@ -282,26 +282,26 @@ function rdView(rs) {
     low = full.filter((r) => !r.won);
   const cards =
     tile(
-      "30 天首单转化率",
+      "前四个月试样转化率",
       pct(hit.length, full.length),
       "",
-      `已转化 ${hit.length} / 满期 ${full.length} 项`,
+      `已下单 ${hit.length} / 共 ${full.length} 项`,
       ring(hit.length / full.length),
-      () => go("满期试样", full, "按首次寄样后 30 天内是否下单统计。", "rd"),
+      () => go("前四个月的试样", full, "按截至数据日的下单状态统计，本月试样单列。", "rd"),
     ) +
     tile(
-      "观察期内",
+      "本月试样",
       wait.length,
       "项",
       `其中 ${wait.filter((r) => r.won).length} 项已下单`,
       ring(wait.length / rs.length, "var(--prev)"),
-      () => go("仍在观察期", wait, "不计入满期转化率。", "rd"),
+      () => go("本月试样", wait, "不计入前四个月的试样转化率。", "rd"),
     ) +
     tile(
       "累计研发投入",
       hrs,
       "小时",
-      `满期未转化占 ${pct(
+      `前四个月未转化试样占 ${pct(
         sum(low, (r) => r.hours),
         hrs,
       )}`,
@@ -332,15 +332,15 @@ function rdView(rs) {
   let byproduct = groups(rs, "product")
     .map((x) => ({ ...x, h: sum(x.rs, (r) => r.hours) }))
     .sort((a, b) => b.h - a.h);
-  const left = !lowest ? panel("各月寄样首单转化率", "暂无满期试样。") : `<div class="panel chart"><div class="spread wrap"><h2>各月寄样首单转化率</h2><small>首次寄样后 30 天</small></div><div class="legend"><span><i></i>按期转化</span><span>已转化 / 满期项目</span></div><div class="ranks">${gg.map((x) => cmd(() => go(Number(sampleMonths[x.key].slice(-2)) + " 月寄样", x.rs, `已转化 ${x.h} 项，满期未转化 ${x.rs.length - x.h} 项。`, "rd"), `<span>${Number(sampleMonths[x.key].slice(-2))} 月</span>${meter(x.h / x.rs.length)}<span class="mut end">${x.h} / ${x.rs.length}</span><b class="end">${pct(x.h, x.rs.length)}</b>`, "cohort")).join("")}</div>${cmd(
+  const left = !lowest ? panel("各月试样转化率", "前四个月暂无试样。") : `<div class="panel chart"><div class="spread wrap"><h2>各月试样转化率</h2><small>按试样月份分组</small></div><div class="legend"><span><i></i>截至数据日已下单</span><span>已下单 / 试样总数</span></div><div class="ranks">${gg.map((x) => cmd(() => go(Number(sampleMonths[x.key].slice(-2)) + " 月试样", x.rs, `已转化 ${x.h} 项，尚未转化 ${x.rs.length - x.h} 项。`, "rd"), `<span>${Number(sampleMonths[x.key].slice(-2))} 月</span>${meter(x.h / x.rs.length)}<span class="mut end">${x.h} / ${x.rs.length}</span><b class="end">${pct(x.h, x.rs.length)}</b>`, "cohort")).join("")}</div>${cmd(
     () =>
       go(
-        "满期未转化",
+        "尚未转化",
         lowest.rs.filter((r) => !r.won),
         "查看客户反馈与研发投入。",
         "rd",
       ),
-    `${Number(sampleMonths[lowest.key].slice(-2))} 月转化率最低，${lowest.rs.length - lowest.h} 项未在 30 天内下单。`,
+    `${Number(sampleMonths[lowest.key].slice(-2))} 月转化率最低，${lowest.rs.length - lowest.h} 项尚未下单。`,
     "ins",
   )}</div>`;
   let right = `<div class="panel side"><div class="spread wrap"><h2>按产品看投入</h2><small>累计工时</small></div><div class="ranks">${byproduct.map((x) => cmd(() => go(prods[x.key] + "的研发投入", x.rs, `共 ${x.h} 小时。`, "rd"), `<span>${prods[x.key]}</span>${meter(x.h / byproduct[0].h)}<b>${x.h}</b>`, "rank")).join("")}</div><div class="ins">${prods[byproduct[0].key]} 占总工时 ${pct(byproduct[0].h, hrs)}，仍有 ${byproduct[0].rs.filter((r) => !r.won).length} 项未下单。</div></div>`;
@@ -372,7 +372,7 @@ function table(rs, mode = "action", home = false) {
     sales: ["客户及产品", "渠道及区域", "业务员", amountLabel("本期 / 万", "本期净出库额 / 万"), "同比增减 / 万"],
     price: ["客户及产品", "区域及业务员", "成交价", "指导价", "价差率"],
     stock: ["客户及产品", "跟进事项", "业务员", "距签收", "晚于惯例"],
-    rd: ["客户及产品", "项目状态", "研发", "首次寄样", "工时"],
+    rd: ["客户及产品", "项目状态", "研发", "试样日期", "工时"],
   }[mode];
   const top = home
     ? ["我的跟进", "需要我介入", "待决策事项", "试样跟进"][S.role]
@@ -400,8 +400,8 @@ function table(rs, mode = "action", home = false) {
               r.won
                 ? pill("已下首单", false, true)
                 : mature(r)
-                  ? "满期未转化"
-                  : "观察中",
+                  ? "尚未转化"
+                  : "本月未转化",
               esc(r.owner),
               r.date.slice(5).replace("-", "/"),
               r.hours + " 时",
@@ -516,8 +516,8 @@ function orderInfo(r) {
 function detailView(r) {
   if (!r.rd) return orderInfo(r);
   const metrics = [
-    ["首次寄样", r.date],
-    ["观察期", mature(r) ? "已满 30 天" : "未满 30 天"],
+    ["试样日期", r.date],
+    ["试样分组", mature(r) ? "前四个月" : "本月"],
     ["首单", r.won ? `寄样后 ${r.days} 天下单` : "暂未下单"],
     ["累计工时", r.hours + " 小时"],
     ["所属业务员", owners[r.p]],
@@ -611,7 +611,7 @@ function overview(rs) {
         : `候选 ${acq.filter((r) => r.stage < 3).length} 家 · 首批后待二购 ${acq.filter((r) => r.stage === 3 || r.stage === 4 || r.stage === 5).length} 家`;
       if (isRD()) {
         l1 = i ? "客户应用验证与定制试产" : "标准品试销与下游反馈";
-        l2 = `已满期 ${a.filter(mature).length} 项 · 首单转化率 ${pct(a.filter((r) => mature(r) && r.won).length, a.filter(mature).length)}`;
+        l2 = `前四个月 ${a.filter(mature).length} 项 · 转化率 ${pct(a.filter((r) => mature(r) && r.won).length, a.filter(mature).length)}`;
       }
       return cmd(
         () => chooseTrack(i + 1),

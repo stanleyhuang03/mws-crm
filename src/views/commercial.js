@@ -37,7 +37,7 @@ function commercialPage() {
     miss = (x) => !x.first && mature(x.r);
   const overview = facts([
     [
-      "首次寄样",
+      "试样记录",
       active.length + " 项",
       sum(active, (x) => x.r.hours) + " 小时研发投入",
     ],
@@ -108,10 +108,10 @@ function commercialPage() {
     "<small>按实际发生月计数 · " + month + " 月截至 " + dateNumber + " 日</small>",
   );
   const groups = [
-    ["满 30 天未转化", miss],
+    ["前四个月未转化", miss],
     ["首单待复购", (x) => x.first && !x.repeat],
     ["已复购", (x) => x.repeat],
-    ["观察中", (x) => !x.first && !mature(x.r)],
+    ["本月未转化", (x) => !x.first && !mature(x.r)],
   ];
   const current = groups[S.cmFilter] ? S.cmFilter : 0;
   const filter =
@@ -147,7 +147,7 @@ function commercialPage() {
     "项目复盘",
     filter +
       (current === 0
-        ? '<p class="ins">' + (reasons || "无满期未转化项目") + "。</p>"
+        ? '<p class="ins">' + (reasons || "前四个月无未转化试样") + "。</p>"
         : "") +
       gridTable(
         ["客户", "产品", "寄样", "首单", "复购", "进展与下一步", "负责人"],
