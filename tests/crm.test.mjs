@@ -630,3 +630,57 @@ test("研发工时为小数时合计不出现浮点尾数", async () => {
   assert.match(text, /小时/);
   assert.doesNotMatch(text, /\d\.\d{5,}/);
 });
+
+test("工作重点打开客户返回原渠道及展开状态，客户列表打开仍返回原列表", async () => {
+  const state = snapshot(data, 0, meta);
+  const terminal = state.sales.find(r => r.ch !== 1);
+  state.signals = [{ salesId: terminal.id, kind: "cliff", reason: "出库下滑", source: "金蝶", action: "核实原因" }];
+  const { env, root } = mount(0, state);
+  runInNewContext(code.replace("boot().catch",
+    "globalThis.ready=boot().then(()=>{globalThis.app={S,actions,openPage,draw}}).catch"), env);
+  await env.ready;
+  const { S, actions, openPage, draw } = env.app;
+  const click = pattern => {
+    const match = root.innerHTML.match(pattern);
+    assert.ok(match, String(pattern));
+    actions[Number(match[1])]();
+  };
+  for (const track of [1, 2]) {
+    openPage("home", track);
+    S.allBets = true;
+    S.riskOnly = true;
+    draw();
+    click(track === 1 ? /class="clientJump" data-do="(\d+)"/ : /data-do="(\d+)"[^>]*>查看客户</);
+    assert.equal(S.page, "plans");
+    assert.notEqual(S.plan, null);
+    click(/data-do="(\d+)"[^>]*>返回工作重点</);
+    assert.equal(S.page, "home");
+    assert.equal(S.track, track);
+    assert.ok(S.allBets && S.riskOnly);
+    assert.match(root.innerHTML, /<h1>工作重点<\/h1>/);
+    openPage("plans", track);
+    click(/data-do="(\d+)"[^>]*>(?:年度计划|项目跟进|客户详情)</);
+    click(/data-do="(\d+)"[^>]*>返回客户列表</);
+    assert.equal(S.page, "plans");
+    assert.equal(S.plan, null);
+    assert.equal(S.track, track);
+  }
+});
+
+test("大区经理和项目负责人从看板进入增长分析时沿用已选期间", async () => {
+  for (const role of [1, 2]) {
+    const { S, actions, root, draw, openPage } = await workbench(snapshot(data, role, meta));
+    for (const q of [1, 0]) {
+      openPage("home", 0);
+      S.q = q;
+      draw();
+      const nav = root.innerHTML.match(/<nav class="pageMenu"[^>]*>(.*?)<\/nav>/s)[1];
+      const growth = nav.split("</button>").find((item) => item.includes("增长分析"));
+      actions[Number(growth.match(/data-do="(\d+)"/)[1])]();
+      assert.equal(S.page, "growth");
+      assert.equal(S.q, q);
+      assert.ok(root.innerHTML.includes(`<option value="${q}" selected>${meta.periods[q].label}</option>`));
+      assert.match(root.innerHTML, q ? /季度目标/ : /月度目标/);
+    }
+  }
+});
