@@ -47,12 +47,28 @@ function moveChanges(old) {
     opts,
   );
 }
+// Replacing the whole tree can make some engines (iOS WebKit) clamp the scroll
+// position to the top. An in-place redraw puts every scroller back where it was.
+function scrollState() {
+  const kept = [];
+  for (
+    let node = root.parentElement;
+    node;
+    node = node.parentElement
+  )
+    if (node.scrollTop > 0) kept.push([node, node.scrollTop]);
+  const page = document.scrollingElement;
+  if (page && page.scrollTop > 0 && !kept.some(([n]) => n === page))
+    kept.push([page, page.scrollTop]);
+  return kept;
+}
 function draw(scroll = false) {
   if (unmountCatalog) {
     unmountCatalog();
     unmountCatalog = null;
   }
   const old = measure();
+  const kept = scroll ? [] : scrollState();
   actions.length = 0;
   S.searchStart = null;
   const rs = scope(),
@@ -128,6 +144,7 @@ function draw(scroll = false) {
   moveChanges(old);
   if (scroll && root.getBoundingClientRect().top < 0)
     root.scrollIntoView({ block: "start", behavior: "instant" });
+  for (const [node, top] of kept) if (node.scrollTop !== top) node.scrollTop = top;
 }
 root.addEventListener("click", (e) => {
   let btn = e.target.closest("button[data-do]");
