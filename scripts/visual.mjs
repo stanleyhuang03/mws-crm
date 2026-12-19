@@ -72,7 +72,7 @@ async function run(width,height){
    }
    await click(p.locator('[data-guide=exit]'));
    await click(p.locator('.guideLaunch'));
-   await click(p.locator('[data-guide=0]'));
+   await click(p.locator('[data-guide="0"]'));
    await click(p.locator('[data-guide=next]'));
    await click(p.locator('[data-guide=visit]'));
    assert.equal(await p.locator('.crmGuide').count(),0);
