@@ -429,11 +429,11 @@ test("bitable source: the pilot base connects through the example mapping alone"
   assert.deepEqual([vm.samples[0].group, vm.samples[0].done, vm.samples[0].won], [2, false, false]);
 });
 
-test("samples: reject the old requester mapping and resolve only a verified assignee column", async () => {
+test("samples: ignore the old requester mapping and resolve only a verified assignee column", async () => {
   const config = structuredClone(example);
   const fields = config.tables.samples.fields;
   fields.engineerCode = { column: "申请人", from: "person" };
-  assert.throws(() => validateMapping(config), /engineerCode 不得映射申请人/);
+  assert.equal(validateMapping(config).tables.samples.fields.engineerCode, undefined);
   fields.engineerCode.column = "实际承接人";
   const mapping = validateMapping(config);
   const rows = pilotBase();

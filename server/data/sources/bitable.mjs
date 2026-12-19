@@ -248,9 +248,9 @@ function fieldMapping(where, spec, m, problems, { allowFrom = true } = {}) {
     problems.push(`${where} 缺少列名`);
     return undefined;
   }
-  // Reject the legacy example, including deployments that copied it verbatim.
+  // Ignore just this optional legacy field. Keep loading the other sample data.
   if (where === "samples.fields.engineerCode" && m.column.trim() === "申请人")
-    problems.push("samples.fields.engineerCode 不得映射申请人，未核准承接人员列时请删除此映射");
+    return undefined;
   out.column = m.column;
   out.columns = [m.column];
   if (has("from")) {
