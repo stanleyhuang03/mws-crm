@@ -7,7 +7,14 @@ function hasAccountPlan(r) {
     && !!(r.ch===1?r.dealerPlan:r.terminalPlan);
 }
 function accountNavigation(r) {
-  return '<div class="wrap">'+catalogButton(r)+cmd(()=>{S.plan=null;draw(true)},'返回客户列表','act')+'</div>';
+  const origin = S.accountOrigin;
+  const leave = () => {
+    if (origin) Object.assign(S, freshPage(), origin, { page: "home" });
+    else S.plan = null;
+    draw(true);
+  };
+  return '<div class="wrap">' + catalogButton(r) +
+    cmd(leave, origin ? "返回工作重点" : "返回客户列表", "act") + "</div>";
 }
 // Surface a real assignment or an existing system signal. Never create a
 // maintenance task merely because an optional field was not collected.

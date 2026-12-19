@@ -297,6 +297,7 @@ const freshPage = () => ({
   growthFilter: "",
   sourceFilter: "",
   plan: null,
+  accountOrigin: null,
   phase: null,
   deal: null,
   slice: null,

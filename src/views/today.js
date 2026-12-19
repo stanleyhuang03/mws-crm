@@ -121,10 +121,19 @@ function agenda(items) {
     .join("");
   return `<section class="agenda"><div class="spread listTitle"><h2>${cmd(() => open(), "今天要办 <span>" + items.length + "</span>", "titleLink")}</h2>${cmd(() => (items.length > 3 ? open() : openPage("inbox")), (items.length > 3 ? "查看全部 " + items.length + " 项" : "全部待办") + icon("right"), "quietLink")}</div>${actionsToday || '<p class="freeDay">今天暂无待办。</p>'}</section>`;
 }
+function openAccountFromHome(r) {
+  const { track, channel, allBets, allSignals, riskOnly } = S;
+  Object.assign(S, freshPage(), {
+    page: "plans",
+    plan: r.id,
+    accountOrigin: { track, channel, allBets, allSignals, riskOnly },
+  });
+  draw(true);
+}
 function opportunityList(rows, more) {
   return `<section class="priority"><div class="spread listTitle"><h2>优先推进</h2>${more}</div>${rows
     .map((b) => {
-      const account = () => openPage("plans", b.r.ch === 1 ? 1 : 2, b.r.id);
+      const account = () => openAccountFromHome(b.r);
       const next = () => {
         if (b.r.ch === 1) return account();
         S.deal = b.x.id;
@@ -165,7 +174,7 @@ function contactToday(customers, signals) {
     const r = customers.get(s.salesId);
     const button = s.flow
       ? openFlow(s.flow, { customer: r.id })
-      : cmd(() => openPage("plans", r.ch === 1 ? 1 : 2, r.id), "查看客户", "act mainbtn");
+      : cmd(() => openAccountFromHome(r), "查看客户", "act mainbtn");
     const cue = {cliff:"出库下滑", replenish:"补货偏晚", sampleStall:"试样停滞", rdReply:"研发待回复"}[s.kind];
     return `<article class="contactCard"><h3>${esc(r.client)}</h3><details><summary>${esc(cue || "跟进提醒")} · 查看依据</summary><p>${esc(s.reason)}</p><small>${esc(s.source)}</small></details><div class="spread wrap"><span>${esc(s.action)}</span>${button}</div></article>`;
   });
