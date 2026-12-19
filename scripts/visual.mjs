@@ -71,6 +71,11 @@ async function run(width,height){
     assert.equal(await p.locator('[aria-current=step]').getAttribute('data-guide'),String(i));
    }
    await click(p.locator('[data-guide=exit]'));
+   await click(p.locator('.guideLaunch'));
+   await click(p.locator('[data-guide=0]'));
+   await click(p.locator('[data-guide=next]'));
+   await click(p.locator('[data-guide=visit]'));
+   assert.equal(await p.locator('.crmGuide').count(),0);
    for(const space of ['test','demo']){
     await set('[data-space=true]',space);
     assert.equal(await p.locator('#mws').getAttribute('data-space'),space);
@@ -85,6 +90,13 @@ async function run(width,height){
      await check(sel.slice(1).split(' ')[0]+i,[390,1440].includes(width));
      if(sel==='.rulesToggle')await click(buttons.nth(i));
     }
+   }
+   if(!role){
+    await click(p.locator('.channelNav button').first());
+    await click(p.locator('.pageMenu button').first());
+    await click(p.locator('.clientJump').first());
+    await click(p.getByText('返回工作重点',{exact:true}).first());
+    assert.equal(await p.locator('main h1').first().innerText(),'工作重点');
    }
    // Traverse both field channels, including the channel-specific fourth tab.
    if(!role){
@@ -134,8 +146,11 @@ async function run(width,height){
     for(const [channel,menu] of routes){
      const base=width+'-r'+role+'-c'+channel+'-p'+(menu??'home');
      const reset=async()=>{
-      if(await p.locator('dialog[open]').count())await p.keyboard.press('Escape');
-      await p.selectOption('[data-set=role]',String(role));
+      // Disclosure widgets deliberately survive redraws. Isolate each
+      // action in a new document so expanded rows cannot shift the index.
+      await p.goto(origin+'/crm/');
+      await p.waitForSelector('main');
+      if(role)await p.selectOption('[data-set=role]',String(role));
       await p.waitForSelector('#mws:not([aria-busy]) main');
       await p.locator('.channelNav button').nth(channel).click();
       if(menu===-1)await p.locator('.inboxNav').click();
