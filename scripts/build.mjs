@@ -12,6 +12,7 @@ import { resolve, join } from "node:path";
 import { Script } from "node:vm";
 import masterdata from "../demo/masterdata.json" with { type: "json" };
 import directory from "../demo/staff-directory.json" with { type: "json" };
+import { testFixtures } from "../demo/testspace.mjs";
 import { derive } from "../demo/derive.mjs";
 import { createCatalog } from "../demo/catalog.mjs";
 
@@ -28,6 +29,7 @@ const parts = [
   "views/accounts",
   "views/today",
   "views/reports",
+  "guide",
   "render",
   "transport",
 ];
@@ -39,6 +41,8 @@ export async function assemble() {
   // Inline the shared rule module in the classic browser script.
   const rules = parts.indexOf("caseRules");
   source[rules] = source[rules].replace(/^export /gm, "");
+  const nodes=(await load("src/intelligence.js")).replace(/^export /gm,"");
+  source.splice(1,0,"const {dealerHint}=(()=>{"+nodes+"\nreturn {dealerHint};})();");
   const app = "(function app(){\n" + source.join("\n") + "\n})();\n";
   new Script(app);
   return app;
@@ -108,28 +112,32 @@ export async function build() {
       "demo/fixtures.json",
     ].map(load),
   ]);
-  const data = await demoData(JSON.parse(json));
+  const raw=JSON.parse(json);
+  const [data,testData,guideCss,nodeCss,nodes]=await Promise.all([demoData(raw),demoData(testFixtures(raw)),load("src/guide.css"),load("src/intelligence.css"),load("src/intelligence.js")]);
   const assets = new Map([
     ["app.js", app],
     ["index.html", html],
-    ["styles.css", css],
-    ["matches.js", matches],
+    ["styles.css", [css,guideCss,nodeCss].join("\n")],
+    ["matches.js", matches.replace("../intelligence.js","./intelligence.js")],
+    ["intelligence.js",nodes],
     ["matches.css", styles],
   ]);
+  for (const [folder,feed] of [["demo",data],["test-data",testData]]) {
   for (const role of [0, 1, 2, 3])
     assets.set(
-      "demo/role-" + role + ".json",
-      JSON.stringify(snapshot(data, role)),
+      folder+"/role-" + role + ".json",
+      JSON.stringify(snapshot(feed, role)),
     );
-  for (const [id, record] of createCatalog(data)) {
+  for (const [id, record] of createCatalog(feed)) {
     if (!Number.isSafeInteger(id) || id < 0) throw Error("客户编号无效");
-    assets.set("demo/account-" + id + ".json", JSON.stringify(record));
+    assets.set(folder+"/account-" + id + ".json", JSON.stringify(record));
+  }
   }
   const dist = join(root, "dist");
   await mkdir(dist, { recursive: true });
   const stage = await mkdtemp(join(dist, ".crm-"));
   try {
-    await mkdir(join(stage, "demo"));
+    await Promise.all(["demo","test-data"].map(dir=>mkdir(join(stage,dir))));
     await Promise.all(
       Array.from(assets, ([name, body]) => writeFile(join(stage, name), body)),
     );

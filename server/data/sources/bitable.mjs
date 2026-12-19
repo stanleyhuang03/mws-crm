@@ -288,7 +288,7 @@ function tableIds(where, t, problems) {
 }
 
 /** Validates the mapping file and lists every problem at once. */
-export function validateMapping(json) {
+export function validateMapping(json, { externalShipments = false } = {}) {
   const problems = [];
   if (!isObject(json)) throw new BitableConfigError(["映射文件必须是 JSON 对象"]);
   if (!SAFE_ID.test(json.appToken ?? "")) problems.push("appToken 缺失或格式无效");
@@ -383,7 +383,7 @@ export function validateMapping(json) {
   const orders = Boolean(tables.orders) + Boolean(tables.orderLines);
   if (orders === 1) problems.push("orders 与 orderLines 须同时映射");
   if (orders === 2 && tables.shipments) problems.push("shipments 与 orders/orderLines 只能二选一");
-  if (!orders && !tables.shipments && !tables.customerMetrics)
+  if (!externalShipments && !orders && !tables.shipments && !tables.customerMetrics)
     problems.push("缺少订单数据：须映射 orders + orderLines，或 shipments");
 
   let settings;
@@ -411,7 +411,7 @@ export function validateMapping(json) {
   return { appToken: json.appToken, flowHosts: [...flowHosts], timeZone, settings, tables };
 }
 
-export async function readMapping(path) {
+export async function readMapping(path, options) {
   if (!path) throw new BitableConfigError(["未设置 CRM_BITABLE_MAPPING（多维表格映射文件路径）"]);
   let text;
   try {
@@ -425,7 +425,11 @@ export async function readMapping(path) {
   } catch {
     throw new BitableConfigError(["映射文件不是有效 JSON"]);
   }
-  return validateMapping(json);
+  if (options?.externalShipments && isObject(json?.tables)) {
+    // Do not request the same transactions a second time from Feishu.
+    for (const name of ["orders", "orderLines", "shipments"]) delete json.tables[name];
+  }
+  return validateMapping(json, options);
 }
 
 /** Columns one table read requests; never empty, never a denied column. */

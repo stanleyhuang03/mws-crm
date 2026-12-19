@@ -1,0 +1,126 @@
+/* Guide only. The launch button is styled with the other navigation controls. */
+#mws dialog.crmGuide {
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: var(--s24);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--edge);
+  border-radius: var(--s16);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 16px 64px rgb(15 32 22 / 16%);
+}
+#mws dialog.crmGuide::backdrop {
+  background: rgb(18 33 25 / 34%);
+}
+#mws .crmGuide :is(header, nav, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s8);
+}
+#mws .crmGuide header {
+  color: var(--mut);
+  font-size: 13px;
+}
+#mws .crmGuide button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+  min-height: var(--s40);
+  padding: var(--s8);
+  color: var(--ac);
+  font-size: 14px;
+  border-radius: var(--s8);
+}
+#mws .crmGuide button:hover {
+  background: var(--soft);
+}
+#mws .crmGuide nav {
+  justify-content: start;
+  margin-block: var(--s8) var(--s20);
+}
+#mws .crmGuide nav button {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--mut);
+  font-weight: 540;
+  font-variant-numeric: tabular-nums;
+}
+#mws .crmGuide nav button:hover {
+  background: var(--soft);
+  color: var(--ac);
+}
+#mws .crmGuide :is([aria-current="step"], [data-guide="next"]) {
+  background: var(--ink);
+  color: var(--paper);
+}
+#mws .crmGuide :is([aria-current="step"], [data-guide="next"]):hover {
+  background: var(--ac);
+  color: var(--paper);
+}
+#mws .crmGuide h2 {
+  font-size: 21px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  outline: none;
+}
+#mws .crmGuide dl {
+  display: grid;
+  gap: var(--s16);
+  margin-block: var(--s20);
+}
+#mws .crmGuide dt {
+  color: var(--ac);
+  font-size: 13px;
+  font-weight: 580;
+}
+#mws .crmGuide dd {
+  margin: var(--s4) 0 0;
+  line-height: 1.65;
+  font-size: 15px;
+}
+#mws .crmGuide footer {
+  border-top: 1px solid var(--edge);
+  padding-top: var(--s16);
+  flex-wrap: wrap;
+}
+#mws .crmGuide footer [data-guide="next"] {
+  padding-inline: var(--s16);
+}
+#mws .crmGuide footer .symbol {
+  width: var(--s16);
+  height: var(--s16);
+}
+#mws main .guideFocus:focus {
+  outline: 2px solid var(--ac);
+  outline-offset: var(--s4);
+}
+@media (max-width: 480px), (max-height: 600px) {
+  #mws dialog.crmGuide {
+    padding: var(--s16);
+    max-height: calc(100dvh - 32px);
+  }
+  #mws .crmGuide h2 {
+    font-size: 19px;
+  }
+  #mws .crmGuide dd {
+    font-size: 14px;
+  }
+  #mws .crmGuide dl {
+    gap: var(--s12);
+    margin-block: var(--s16);
+  }
+  #mws .crmGuide nav {
+    margin-block: var(--s4) var(--s12);
+  }
+  #mws .crmGuide button {
+    min-height: var(--s44);
+  }
+}

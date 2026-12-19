@@ -162,7 +162,7 @@ body {
   box-shadow: var(--shadow);
   background: var(--paper);
   border: 1px solid var(--edge);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: var(--s20) var(--s20);
 }
 #mws .tiles {
@@ -1187,20 +1187,8 @@ body {
 }
 #mws .workspace {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 100dvh;
-}
-#mws .rail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--section);
-  padding: var(--s28) var(--inset) var(--s20);
-  background: #f5f5f1;
-  border-right: 1px solid var(--edge);
-  height: 100dvh;
-  position: sticky;
-  top: 0;
-  overflow: auto;
 }
 #mws .symbol {
   width: 20px;
@@ -1209,8 +1197,6 @@ body {
 }
 #mws
   :is(
-    .rail button,
-    .railBottom,
     .deskTitle,
     .dateLabel,
     .listTools,
@@ -1225,38 +1211,9 @@ body {
   align-items: center;
   gap: var(--inline);
 }
-#mws .role select {
-  width: 100%;
-  font-weight: 550;
-  padding: var(--s8) var(--s32) var(--s8) var(--s12);
-  box-shadow: 0 1px 2px #21262108;
-}
-#mws .eyebrow {
-  display: block;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--mut);
-  margin: 0 var(--s12) var(--s8);
-}
-#mws :is(.channelNav, .timeMenu) {
+#mws .timeMenu {
   display: grid;
   gap: var(--related);
-}
-#mws .rail button {
-  gap: var(--s12);
-  padding: 0 var(--s12);
-  height: 44px;
-  border-radius: 8px;
-  color: #484f62;
-  font-weight: 500;
-}
-#mws .rail button:hover {
-  background: var(--track);
-}
-#mws .rail :is(.current, .selected) {
-  background: var(--soft);
-  color: var(--ac);
-  font-weight: 620;
 }
 #mws .timepick b {
   margin-left: auto;
@@ -1266,18 +1223,6 @@ body {
 #mws .late :is(b, svg) {
   color: var(--red);
 }
-#mws .railBottom {
-  margin-top: auto;
-  border-top: 1px solid var(--edge);
-  padding: var(--s20) var(--s8) 0;
-  gap: var(--s12);
-}
-#mws .railBottom small {
-  display: block;
-  font-size: 12px;
-  margin-top: var(--related);
-}
-#mws .portrait,
 #mws .monogram {
   display: grid;
   place-items: center;
@@ -1289,13 +1234,6 @@ body {
   color: #4b618a;
   font-size: 13px;
   font-weight: 600;
-}
-#mws .portrait {
-  border-radius: 50%;
-  background: #292e47;
-  color: white;
-  width: 36px;
-  height: 36px;
 }
 #mws .content {
   display: grid;
@@ -1346,7 +1284,7 @@ body {
   box-shadow: 0 2px 4px #4338a31c;
 }
 #mws .mainbtn:hover {
-  background: #4339af;
+  background: #204a37;
   color: white;
 }
 #mws .listTools {
@@ -1419,7 +1357,7 @@ body {
 }
 #mws .deskHead {
   background: #f5f5f1;
-  color: #646b7c;
+  color: #626b62;
   font-size: 13px;
   font-weight: 550;
   padding-block: var(--s12);
@@ -1430,15 +1368,15 @@ body {
   text-align: right;
 }
 #mws .rec:hover {
-  background: #f9f9ff;
+  background: #f6f8f4;
   color: var(--ink);
 }
 #mws .customerName {
   gap: var(--s12);
 }
 #mws .development .monogram {
-  background: #f0edfc;
-  color: #6958ad;
+  background: #f3eee2;
+  color: #735322;
 }
 #mws .jadeMark {
   background: #e6f4f2;
@@ -1469,7 +1407,7 @@ body {
   background: var(--line);
 }
 #mws .nextStep {
-  color: #464e61;
+  color: #3f4b42;
 }
 #mws .openCase {
   color: var(--ac);
@@ -1502,12 +1440,9 @@ body {
 }
 @container (max-width:1200px) {
   #mws .workspace {
-    grid-template-columns: 192px minmax(0, 1fr);
+    grid-template-columns: 208px minmax(0, 1fr);
     --gutter: var(--s24);
     --group: var(--s16);
-  }
-  #mws .rail {
-    padding-inline: var(--s12);
   }
   #mws .deskRow {
     gap: var(--s12);
@@ -1528,31 +1463,8 @@ body {
     display: block;
     --section: var(--s24);
   }
-  #mws .rail {
-    height: auto;
-    position: static;
-    overflow: visible;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    border: 0;
-    border-bottom: 1px solid var(--edge);
-    gap: var(--s16);
-    padding: var(--s16) var(--gutter);
-  }
-  #mws .role {
-    grid-column: 1/-1;
-  }
-  #mws .railBottom,
-  #mws .eyebrow {
-    display: none;
-  }
-  #mws .channelNav,
   #mws .timeMenu {
     display: flex;
-  }
-  #mws .rail button {
-    height: 40px;
-    gap: var(--s8);
   }
   #mws .content {
     padding-block: var(--s24);
@@ -1564,17 +1476,6 @@ body {
     --gutter: var(--s16);
     --section: var(--s20);
   }
-  #mws .rail {
-    display: flex;
-    gap: var(--s12);
-    padding-bottom: var(--s12);
-  }
-  #mws .rail button {
-    flex: 1;
-    justify-content: center;
-    padding-inline: var(--s4);
-    font-size: 14px;
-  }
   #mws .timeMenu button {
     font-size: 13px;
     gap: var(--s4);
@@ -1585,16 +1486,6 @@ body {
   }
   #mws .timeMenu svg {
     display: none;
-  }
-  #mws .channelNav {
-    border: 1px solid var(--edge);
-    background: #edeff5;
-    padding: var(--s4);
-    border-radius: 12px;
-  }
-  #mws .channelNav .current {
-    background: white;
-    box-shadow: 0 1px 4px #1b24431a;
   }
   #mws .deskTitle h1 {
     font-size: 22px;
@@ -1677,14 +1568,9 @@ body {
   #mws .openCase {
     font-size: 14px;
   }
-  #mws .rail .rulesToggle {
-    align-self: flex-start;
-    height: 28px;
-  }
 }
 @container (max-width:370px) {
   #mws .views b,
-  #mws .channelNav svg,
   #mws .monogram {
     display: none;
   }
@@ -1744,7 +1630,7 @@ body {
   gap: var(--related);
   position: relative;
   font-size: 13px;
-  color: #50576b;
+  color: #4d564e;
   line-height: 20px;
   padding: var(--inline) var(--inset);
 }
@@ -1861,24 +1747,6 @@ body {
     min-width: 0;
   }
 }
-
-#mws .pageMenu,
-#mws .role {
-  display: grid;
-  gap: var(--s4);
-}
-#mws .role {
-  gap: var(--s16);
-}
-#mws .inboxNav b {
-  margin-left: auto;
-  background: var(--ac);
-  color: white;
-  padding: 0 var(--s8);
-  font-size: 12px;
-  border-radius: 12px;
-  line-height: 20px;
-}
 #mws .stackPanels,
 #mws .duo {
   display: grid;
@@ -1986,7 +1854,7 @@ body {
   border-radius: 16px;
 }
 #mws dialog::backdrop {
-  background: #17193b4d;
+  background: #11191259;
 }
 #mws dialog p {
   margin-block: var(--s16);
@@ -2015,44 +1883,6 @@ body {
 @container (max-width:1150px) {
   #mws .duo {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@container (max-width:1040px) {
-  #mws .rail {
-    display: flex;
-    gap: var(--s8);
-    padding-block: var(--s12);
-  }
-  #mws .role {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  #mws .role .pick {
-    flex: 1;
-    max-width: 224px;
-  }
-  #mws .role .inboxNav {
-    flex: none;
-  }
-  #mws .channelNav button {
-    flex: 1;
-    justify-content: center;
-  }
-  #mws .pageMenu {
-    display: flex;
-    overflow: auto;
-    gap: var(--s8);
-  }
-  #mws .pageMenu button {
-    flex: 1;
-    justify-content: center;
-    white-space: nowrap;
-    font-size: 13px;
-    padding-inline: var(--s8);
-  }
-  #mws .pageMenu svg {
-    display: none;
   }
 }
 @container (max-width:720px) {
@@ -2100,13 +1930,6 @@ body {
   }
   #mws .dataSheet td > * {
     grid-column: 2;
-  }
-  #mws .pageMenu {
-    gap: 0;
-  }
-  #mws .pageMenu button {
-    font-size: 12px;
-    padding-inline: var(--s4);
   }
   #mws .overviewActions .act:last-child {
     margin-left: 0;
@@ -2167,9 +1990,6 @@ body {
   }
   #mws .dataSheet td {
     grid-template-columns: minmax(80px, 30%) minmax(0, 1fr);
-  }
-  #mws .inboxNav b {
-    margin-left: var(--s4);
   }
 }
 
@@ -2280,23 +2100,23 @@ body {
     inset 0 0 0 3px white;
 }
 #mws .xg .xgNone {
-  background: #f5f6fa;
-  color: #777f91;
+  background: #f2f4ef;
+  color: #68716b;
 }
 #mws .xg .xgLow {
-  background: #eeecfc;
-  color: #463a9c;
+  background: #e1eee3;
+  color: #28513a;
 }
 #mws .xg .xgMid {
-  background: #d1ccfa;
-  color: #302970;
+  background: #b8d8bf;
+  color: #193c29;
 }
 #mws .xg .xgHigh {
-  background: #9e95ed;
-  color: #161435;
+  background: #83b297;
+  color: #13291b;
 }
 #mws .xg .xgMain {
-  background: #5045bf;
+  background: #286046;
   color: white;
 }
 #mws .xg .xgMarked::after,
@@ -2304,7 +2124,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #0c9276;
+  background: #b5631d;
   box-shadow: 0 0 0 1px white;
 }
 #mws .xg .xgMarked::after {
@@ -2314,8 +2134,8 @@ body {
   right: 4px;
 }
 #mws .xg .xgOther {
-  background: #f7f8fa;
-  color: #73798a;
+  background: #f6f6f3;
+  color: #6a7167;
 }
 #mws .xgInfo {
   padding: var(--s16);
@@ -2525,9 +2345,6 @@ body {
 #mws .analysisPanel > p {
   line-height: 1.75;
 }
-#mws .pageMenu {
-  min-width: 0;
-}
 @container (max-width:820px) {
   #mws .crossStrip {
     display: grid;
@@ -2544,12 +2361,6 @@ body {
   }
   #mws .crossStrip strong {
     font-size: 15px;
-  }
-  #mws .rail {
-    gap: var(--s8);
-  }
-  #mws .pageMenu button {
-    font-size: 13px;
   }
   #mws .dataSheet td:before {
     align-self: start;
@@ -2618,82 +2429,7 @@ body {
 }
 /* Navigation and page hierarchy */
 #mws .workspace {
-  --gutter: clamp(24px, 4vw, 64px);
   background: var(--paper);
-}
-#mws .rail {
-  background: var(--bg);
-  padding: var(--s32) var(--s16) var(--s20);
-  gap: var(--s32);
-}
-#mws .identity {
-  display: flex;
-  gap: var(--s12);
-  align-items: center;
-  padding-inline: var(--s12);
-}
-#mws .identity strong {
-  font-size: 15px;
-  font-weight: 600;
-}
-#mws .portrait {
-  width: 40px;
-  height: 40px;
-  background: var(--ink);
-  font-size: 16px;
-}
-#mws .identity .pick select {
-  padding: 0 var(--s20) 0 0;
-  font-size: 12px;
-  min-height: 24px;
-  background: none;
-  border: 0;
-  color: var(--mut);
-  box-shadow: none;
-  font-weight: 450;
-}
-#mws .identity .pick:after {
-  right: 4px;
-  width: 5px;
-  height: 5px;
-}
-#mws .rail button {
-  height: 40px;
-  font-size: 14px;
-  color: #484b46;
-}
-#mws .rail button .symbol {
-  width: 18px;
-  height: 18px;
-}
-#mws .rail .current {
-  color: var(--ac);
-  background: var(--soft);
-}
-#mws .pageMenu .current,
-#mws .role .current {
-  background: var(--ink);
-  color: white;
-}
-#mws .inboxNav b {
-  color: var(--ink);
-  background: #e5e5dc;
-  min-width: 24px;
-  text-align: center;
-}
-#mws .eyebrow {
-  font-weight: 450;
-  font-size: 12px;
-}
-#mws .railBottom {
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--mut);
-  gap: var(--s4);
-}
-#mws .railBottom small {
-  margin: 0;
-  font-size: 11px;
 }
 #mws .content {
   padding: var(--s40) var(--gutter);
@@ -2772,28 +2508,89 @@ body {
 /* Action queue */
 #mws .contactCard {
   display: grid;
-  gap: var(--s4);
-  padding: var(--s16);
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s4) var(--s16);
+  align-items: center;
+  padding-block: var(--s16);
+  border-bottom: 1px solid var(--edge);
   overflow-wrap: anywhere;
 }
-#mws .contactCard + .contactCard,
+#mws .contactCard h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
 #mws .contactCard .spread {
-  margin-top: var(--s12);
+  grid-column: 1 / -1;
+  gap: var(--s8) var(--s16);
+  margin-top: var(--s4);
+}
+#mws .contactCard .spread > span {
+  color: #454e45;
+  flex: 1 1 160px;
+  line-height: 1.65;
+}
+#mws .contactCard .spread > :is(.flowLink, .act) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s8) var(--s12);
+  min-height: var(--s36);
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ac);
+  border: 0;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 550;
+}
+#mws .contactCard .spread > :is(.flowLink, .act):hover {
+  background: var(--ac);
+  color: var(--paper);
+}
+#mws .contactCard details[open] {
+  grid-column: 1 / -1;
+  padding: var(--s12) var(--s16);
+  margin-block: var(--s4);
+  background: var(--bg);
+  border-radius: 8px;
+}
+#mws .contactCard summary {
+  font-size: 13px;
+  font-weight: 500;
+  padding-block: var(--s4);
+  color: var(--ac);
+  cursor: pointer;
 }
 #mws .contactCard p {
-  margin: 0;
+  margin: var(--s4) 0;
+  line-height: 1.7;
 }
-#mws .contactCard .flowLink {
-  padding: var(--s8) var(--s16);
-  background: var(--ink);
-  color: white;
-  border-radius: 8px;
-  text-decoration: none;
+#mws .contactCard details small {
+  display: block;
+  font-size: 12px;
 }
-#mws .contactCard .flowLink:hover {
-  background: var(--ac);
+#mws .contactCard summary::marker {
+  color: var(--line);
+  font-size: 10px;
+}
+@container (max-width:560px) {
+  #mws .contactCard {
+    gap: var(--s4) var(--s8);
+    padding-block: var(--s12);
+  }
+  #mws .contactCard summary {
+    font-size: 12px;
+    padding-block: var(--s8);
+  }
+  #mws .contactCard .spread {
+    margin: 0;
+  }
+  #mws .contactCard .spread > :is(.flowLink, .act) {
+    min-height: var(--s40);
+  }
+  #mws .contactCard details[open] {
+    padding: var(--s4) var(--s12) var(--s12);
+  }
 }
 #mws .daily + .fold .seg {
   flex-wrap: wrap;
@@ -3124,40 +2921,6 @@ body {
   }
 }
 @container (max-width:1040px) {
-  #mws .rail {
-    gap: var(--s12);
-    padding: var(--s12) var(--gutter);
-    background: var(--paper);
-  }
-  #mws .identity {
-    padding: 0;
-  }
-  #mws .identity > div {
-    display: flex;
-    align-items: center;
-    gap: var(--s8);
-  }
-  #mws .portrait {
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
-  }
-  #mws .rail .channelNav {
-    display: flex;
-    background: var(--bg);
-    padding: var(--s4);
-    border: 0;
-    border-radius: 10px;
-  }
-  #mws .rail .channelNav button {
-    height: 32px;
-    font-size: 13px;
-  }
-  #mws .rail .channelNav .current {
-    color: var(--ink);
-    background: white;
-    box-shadow: 0 1px 4px #2223;
-  }
   #mws .content {
     padding-block: var(--s24);
     gap: var(--s24);
@@ -3187,37 +2950,6 @@ body {
   #mws .content {
     padding: var(--s20) var(--gutter) calc(88px + env(safe-area-inset-bottom));
     gap: var(--s20);
-  }
-  #mws .rail {
-    padding-block: var(--s8);
-    gap: var(--s8);
-  }
-  #mws .rail .pageMenu {
-    position: fixed;
-    z-index: 12;
-    inset: auto 0 0;
-    gap: 0;
-    padding: var(--s8) var(--s4) calc(var(--s8) + env(safe-area-inset-bottom));
-    background: var(--paper);
-    border-top: 1px solid var(--edge);
-  }
-  #mws .pageMenu button {
-    height: auto;
-    flex-direction: column;
-    gap: var(--s4);
-    font-size: 12px;
-    padding: var(--s4) 0;
-    min-height: 44px;
-    white-space: nowrap;
-  }
-  #mws .rail .pageMenu svg {
-    display: block;
-    width: 20px;
-    height: 20px;
-  }
-  #mws .pageMenu .current {
-    background: var(--soft);
-    color: var(--ac);
   }
   #mws .daily {
     grid-template-columns: minmax(0, 1fr);
@@ -3278,13 +3010,6 @@ body {
   #mws .pageHead :is(.act, .matrixOpen) {
     padding: var(--s8);
     font-size: 13px;
-  }
-  #mws .rail .rulesToggle {
-    display: block;
-    flex: none;
-    height: 28px;
-    font-size: 12px;
-    text-align: center;
   }
   #mws .rulesToggle .symbol {
     display: none;
@@ -3350,18 +3075,566 @@ body {
   #mws .opportunity {
     gap: var(--s4) var(--s8);
   }
-  #mws .rail .channelNav button {
+}
+@container (max-width:1040px) {
+  #mws .taskLine .when {
+    grid-area: auto;
+  }
+}
+@container (max-width:720px) {
+  #mws .tierTabs button {
+    text-align: center;
+  }
+  #mws .taskLine .jobCopy {
+    min-width: 0;
+  }
+  #mws .taskLine .jobCopy small {
+    overflow-wrap: anywhere;
+  }
+  #mws .match-evidence {
+    scroll-margin-bottom: 96px;
+  }
+}
+
+/* Navigation. The channel changes the scope, the page changes the task.
+   All roles share the same identity and environment controls. */
+#mws .rail {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  gap: var(--s20);
+  padding: var(--s28) var(--s16) var(--s20);
+  background: var(--bg);
+  border-right: 1px solid var(--edge);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
+#mws :is(.railSection, .pageMenu, .role, .channelNav) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s4);
+  min-width: 0;
+}
+#mws .role {
+  gap: var(--s16);
+}
+#mws .identity,
+#mws .railTools,
+#mws .railBottom,
+#mws .rail button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--s8);
+}
+#mws .identity {
+  padding-inline: var(--s8);
+  gap: var(--s12);
+}
+#mws .identity > div {
+  min-width: 0;
+}
+#mws .identity strong {
+  font-size: 15px;
+  font-weight: 600;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mws .identity small {
+  display: block;
+}
+#mws .portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--s40);
+  height: var(--s40);
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 550;
+  color: #fff;
+  background: var(--ink);
+}
+#mws .identity .pick select {
+  padding: 0 var(--s20) 0 0;
+  font-size: 13px;
+  color: var(--mut);
+  min-height: var(--s24);
+  border: 0;
+  background: transparent;
+}
+#mws .identity .pick:after {
+  right: var(--s4);
+}
+#mws .rail button {
+  min-height: var(--s44);
+  border-radius: 8px;
+  padding-inline: var(--s12);
+  gap: var(--s12);
+  font-size: 14px;
+  font-weight: 500;
+  color: #414a42;
+}
+#mws .rail .symbol {
+  width: 18px;
+  height: 18px;
+}
+#mws .rail button:hover {
+  color: var(--ac);
+  background: #e7eae3;
+}
+#mws .rail button.current {
+  color: var(--ac);
+  font-weight: 620;
+  background: var(--soft);
+}
+#mws .rail :is(.pageMenu, .role) button.current {
+  background: var(--ink);
+  color: var(--paper);
+}
+#mws .railTools {
+  justify-content: space-between;
+  border-block: 1px solid var(--edge);
+  padding-block: var(--s8);
+  gap: var(--s4);
+}
+#mws :is(.spaceSlot, .guideSlot):empty,
+#mws .railTools:not(:has(:is(.spaceSlot, .guideSlot) > *)) {
+  display: none;
+}
+#mws .spaceSlot {
+  min-width: 0;
+}
+#mws .railTools select {
+  min-height: var(--s36);
+  padding: var(--s4) var(--s24) var(--s4) var(--s8);
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 13px;
+}
+#mws .spacePick:after {
+  right: var(--s12);
+}
+#mws[data-space$="test"] .rail .spacePick select {
+  border-color: #e3c793;
+  background: #fff7e5;
+  color: #754706;
+}
+#mws .railTools .guideLaunch {
+  min-height: var(--s36);
+  padding-inline: var(--s8);
+  font-size: 13px;
+  letter-spacing: 0;
+  gap: var(--s4);
+  color: var(--mut);
+  white-space: nowrap;
+}
+#mws .guideLaunch .symbol {
+  width: 16px;
+  height: 16px;
+}
+#mws .inboxNav b {
+  min-width: var(--s24);
+  line-height: var(--s20);
+  padding-inline: var(--s4);
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 550;
+  text-align: center;
+  border-radius: 12px;
+  background: #e2e6dc;
+  color: var(--ink);
+}
+#mws .fieldRail .channelNav {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--s4);
+  background: #e9eae4;
+  border-radius: 10px;
+}
+#mws .fieldRail .channelNav button {
+  padding: 0;
+  gap: var(--s4);
+  min-height: var(--s36);
+  font-size: 13px;
+  justify-content: center;
+}
+#mws .fieldRail .channelNav button.current {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #142e2017;
+}
+#mws .fieldRail .channelNav .symbol {
+  display: none;
+}
+#mws .fieldRail .role {
+  gap: var(--s8);
+}
+#mws .fieldRail .identity {
+  margin-bottom: var(--s8);
+}
+#mws .fieldRail {
+  gap: var(--s12);
+}
+#mws .managerRail .navigation {
+  padding-top: var(--s16);
+  border-top: 1px solid var(--edge);
+}
+#mws .rail .rulesToggle {
+  font-size: 13px;
+  color: var(--mut);
+}
+#mws .railBottom {
+  margin-top: auto;
+  padding: var(--s16) var(--s8) 0;
+  border-top: 1px solid var(--edge);
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--mut);
+}
+#mws[aria-busy="true"] .rail select {
+  cursor: progress;
+  opacity: 0.74;
+}
+#mws[aria-busy="true"] .content {
+  opacity: 0.54;
+  pointer-events: none;
+}
+#mws[data-space$="test"] .liveDemo {
+  color: #825716;
+  font-weight: 550;
+}
+#mws .role .spacePick select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+#mws .role .guideLaunch:focus-visible {
+  outline-offset: 0;
+}
+#mws .role .inboxNav.current b {
+  background: #e4eae0;
+  color: #1c2d22;
+}
+@container (max-width:1200px) {
+  #mws .rail {
+    padding-inline: var(--s12);
+  }
+  #mws .railTools .guideLaunch {
+    padding-inline: var(--s4);
+  }
+}
+@container (max-width:1040px) {
+  #mws .rail {
+    position: static;
+    height: auto;
+    overflow: visible;
+    gap: var(--s8);
+    padding: var(--s8) var(--gutter) var(--s12);
+    background: var(--paper);
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+  #mws .rail .role,
+  #mws .rail .navigation,
+  #mws .rail .channelNav,
+  #mws .rail .pageMenu {
+    display: flex;
+    align-items: center;
+    gap: var(--s8);
     padding: 0;
+    border: 0;
+  }
+  #mws .rail .role {
+    gap: var(--s12);
+    min-height: var(--s44);
+  }
+  #mws .rail .identity {
+    padding: 0;
+    gap: var(--s8);
+    margin: 0 auto 0 0;
+  }
+  #mws .identity > div {
+    display: flex;
+    align-items: center;
+    gap: var(--s8);
+  }
+  #mws .identity .pick select {
+    min-height: var(--s40);
+  }
+  #mws .identity .pick {
+    flex: initial;
+  }
+  #mws .rail .portrait {
+    width: var(--s32);
+    height: var(--s32);
+    font-size: 14px;
+  }
+  #mws .railTools {
+    padding: 0;
+    border: 0;
+    flex: none;
+  }
+  #mws .rail .inboxNav {
+    flex: none;
+    gap: var(--s8);
+    padding-inline: var(--s8);
+  }
+  #mws .rail .channelNav {
+    padding: var(--s4);
+    background: var(--bg);
+    border-radius: 10px;
+    gap: var(--s4);
+  }
+  #mws .rail .channelNav .symbol {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  #mws .rail .channelNav button,
+  #mws .rail .pageMenu button,
+  #mws .rail .rulesToggle {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: var(--s36);
+    padding-inline: var(--s4);
+    font-size: 13px;
+    gap: var(--s8);
+    white-space: nowrap;
+  }
+  #mws .rail .channelNav button.current {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 1px 3px #13211520;
+  }
+  #mws .rail .pageMenu {
+    flex: 1;
+  }
+  #mws .managerRail .rulesToggle {
+    flex: 0 0 auto;
+    padding-inline: var(--s16);
+  }
+  #mws .rail .railBottom {
+    display: none;
+  }
+}
+@container (max-width:820px) {
+  #mws .fieldRail .navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 12;
+    padding: var(--s4) var(--s8)
+      calc(var(--s4) + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--edge);
+    background: var(--paper);
+  }
+  #mws .fieldRail .pageMenu {
+    gap: var(--s4);
+  }
+  #mws .fieldRail .pageMenu button {
+    min-height: var(--s56);
+    flex-direction: column;
+    padding: var(--s4) 0;
+    font-size: 12px;
+    gap: var(--s4);
+  }
+  #mws .fieldRail .pageMenu .symbol {
+    width: 20px;
+    height: 20px;
+  }
+  #mws .fieldRail .pageMenu .current {
+    color: var(--ac);
+    background: var(--soft);
+  }
+  #mws .fieldRail ~ .content :is(button, input, select, a, summary) {
+    scroll-margin-block: var(--s16)
+      calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+  #mws .managerRail ~ .content {
+    padding-bottom: calc(var(--s32) + env(safe-area-inset-bottom, 0px));
+  }
+  #mws .customerFind {
+    font-size: 16px;
+  }
+  #mws .role .inboxNav span {
+    display: none;
+  }
+  #mws .role .inboxNav {
+    gap: var(--s4);
+    padding-inline: var(--s4);
+  }
+  #mws .role .inboxNav b {
+    font-size: 11px;
+    min-width: var(--s20);
+  }
+  #mws .spacePick select {
+    min-height: var(--s40);
+  }
+}
+@container (max-width:560px) {
+  #mws .rail .role {
+    gap: var(--s8);
+  }
+  #mws .role .guideLaunch {
+    min-width: var(--s40);
+    min-height: var(--s40);
+    justify-content: center;
+  }
+  #mws .role .guideLaunch .symbol {
+    width: 20px;
+    height: 20px;
+  }
+  #mws .role .guideLaunch span {
+    display: none;
+  }
+  #mws .identity strong {
+    display: none;
+  }
+  #mws .identity .pick select {
+    font-size: 13px;
+  }
+  #mws .rail .channelNav button,
+  #mws .managerRail .pageMenu button,
+  #mws .rail .rulesToggle {
+    gap: var(--s4);
+  }
+  #mws .managerRail .rulesToggle {
+    padding-inline: var(--s8);
+  }
+  #mws .managerRail .pageMenu {
+    gap: 0;
+  }
+  #mws .managerRail .pageMenu .symbol,
+  #mws .managerRail .rulesToggle .symbol {
+    display: none;
+  }
+  #mws .rail .spacePick select {
+    background: var(--bg);
+    border-color: transparent;
+  }
+}
+@container (max-width:370px) {
+  #mws .identity .portrait,
+  #mws .managerRail .channelNav .symbol {
+    display: none;
+  }
+  #mws .rail .role {
     gap: var(--s4);
   }
 }
-@container(max-width:1040px){
- #mws .rail .railBottom{display:none}
- #mws .taskLine .when{grid-area:auto}
+
+/* Content that comes from the data source must be allowed to wrap. */
+#mws .content > *,
+#mws .stackPanels > *,
+#mws .panelHead > *,
+#mws .pageHead > *,
+#mws .dataSheet td > * {
+  min-width: 0;
 }
-@container(max-width:720px){
- #mws .tierTabs button{text-align:center}
- #mws .taskLine .jobCopy{min-width:0}
- #mws .taskLine .jobCopy small{overflow-wrap:anywhere}
- #mws .match-evidence{scroll-margin-bottom:96px}
+#mws :is(.stackPanels, .context, .lead, .workList, .foot) {
+  overflow-wrap: anywhere;
+}
+#mws :is(.pageHead, .panelHead, .lead) h1 {
+  text-wrap: balance;
+}
+#mws .dataSheet td {
+  overflow-wrap: anywhere;
+}
+#mws .dataSheet td > a.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--s32);
+}
+#mws .dataScroll,
+#mws .xgScroll {
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+#mws .content .foot {
+  border-top: 1px solid var(--edge);
+  padding-top: var(--s12);
+  margin-top: var(--s4);
+}
+#mws .foot .link {
+  min-height: var(--s36);
+}
+#mws [role="status"] {
+  padding: var(--s12) var(--s16);
+}
+#mws .content > small[role="status"] {
+  font-size: 13px;
+  background: #f8f2e3;
+  color: var(--amber);
+  border-left-color: var(--gold);
+}
+#mws dialog#originFlow {
+  max-height: calc(100dvh - var(--s48));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#mws button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+#mws :is(button, a, summary, select, input) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+@media (hover: hover) {
+  #mws .seg button:not(.sel):hover {
+    background: #e8eee7;
+    color: var(--ac);
+  }
+}
+@container (max-width:720px) {
+  #mws .contactCard .spread > span {
+    flex-basis: 136px;
+  }
+  #mws .dataSheet td > :is(button, a) {
+    min-height: var(--s36);
+  }
+  #mws .clientSheet .dataSheet tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  }
+  #mws .clientSheet .dataSheet td,
+  #mws .clientSheet .dataSheet td:first-child {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  #mws .clientSheet .dataSheet td::before {
+    flex-shrink: 0;
+  }
+  #mws .clientSheet td button {
+    overflow-wrap: anywhere;
+  }
+  #mws .clientTools .tierTabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  #mws .clientTools .tierTabs button {
+    min-width: 0;
+    white-space: normal;
+    min-height: var(--s36);
+    line-height: 1.4;
+  }
+  #mws .workList .goNext {
+    min-height: var(--s44);
+  }
+  #mws .lead .wrap {
+    max-width: 100%;
+    gap: var(--s8);
+  }
+  #mws .lead .pick {
+    min-width: 0;
+  }
+  #mws .dataSheet .decisionHint summary {
+    line-height: 1.6;
+  }
 }

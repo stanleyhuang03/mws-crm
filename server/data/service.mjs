@@ -2,6 +2,7 @@
 // validates, builds the view-model and caches it. A failed refresh may serve
 // the previous data, flagged stale, only within a bounded grace window; after
 // that it is 503. Demo data is never substituted for a failing source.
+import { withKingdee, readKingdeeMapping } from "../kingdee/source.mjs";
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
 import { deriveFromShipments } from "./shipments.mjs";
@@ -51,17 +52,24 @@ export async function createDataService({
   config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
 } = {}) {
   if (computeSignals === undefined) computeSignals = await loadComputeSignals();
-  const kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
+  let kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
     else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
       if (!feishu) throw Error("bitable 数据源需要飞书客户端");
+      const externalShipments = env.CRM_KINGDEE_MAPPING
+        ? (await readKingdeeMapping(env.CRM_KINGDEE_MAPPING)).shipments?.enabled === true : false;
       source = createBitableSource({
         feishu, clock, asOf: env.CRM_AS_OF || undefined,
-        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING),
+        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING, { externalShipments }),
       });
     } else throw Error("未知数据源 " + kind);
+  }
+  if (env.CRM_KINGDEE_MAPPING) {
+    if (kind !== "bitable") throw Error("金蝶映射仅适用于员工多维表格源");
+    source = await withKingdee(source, env);
+    kind = source.name;
   }
   const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
   const grace = seconds(config.dataGraceSeconds ?? env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
@@ -103,6 +111,7 @@ export async function createDataService({
       }
     }
     const loadedAt = clock();
+    if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
     entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);

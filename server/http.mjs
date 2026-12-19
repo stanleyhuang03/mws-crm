@@ -274,10 +274,15 @@ export function createApp({
     await send(res, 200, { "Content-Type": f.type }, f.body, f.encoded);
   };
 
+  const canTest = (principal) => config.testStaffCodes?.includes(principal.staffCode) === true;
+
   async function state(req, res, ctx) {
     const session = await authenticate(req, ctx);
     if (!session) return expired(req, res);
-    await json(res, 200, await data.snapshot(session.principal));
+    const live = await data.snapshot(session.principal);
+    const { canTest: _ignored, ...body } = live;
+    if (canTest(session.principal)) body.canTest = true;
+    await json(res, 200, body);
   }
 
   async function matches(req, res, ctx, url) {
@@ -288,6 +293,20 @@ export function createApp({
     ctx.customer = query.customer;
     await json(res, 200, await data.matches(session.principal, query));
   }
+
+  const testSpace = (matrix) => async (req, res, ctx, url) => {
+    const session = await authenticate(req, ctx);
+    if (!session) return expired(req, res);
+    if (!canTest(session.principal)) throw new HttpError(403, "无测试权限");
+    const query = matrix ? parseMatchesQuery(url.searchParams) : null;
+    if (matrix ? !query : url.searchParams.size > 0) throw new HttpError(400, "参数无效");
+    if (query) ctx.customer = query.customer;
+    // Use only the latest authorised role and policy. A source failure can
+    // never automatically substitute test data for an employee response.
+    const { role, meta } = await data.snapshot(session.principal);
+    const { staffTestSpace } = await import("./testspace.mjs");
+    await json(res, 200, await staffTestSpace(role, meta.features, query));
+  };
 
   async function logout(req, res, ctx) {
     if (!sameOrigin(req)) throw new HttpError(403, "请求来源无效");
@@ -376,6 +395,8 @@ export function createApp({
     ["/crm/", { limit: true, GET: index }],
     ["/crm/state", { limit: true, GET: state }],
     ["/crm/state/matches", { limit: true, GET: matches }],
+    ["/crm/staff-test", { limit: true, GET: testSpace(false) }],
+    ["/crm/staff-test/matches", { limit: true, GET: testSpace(true) }],
     ["/crm/logout", { limit: true, POST: logout }],
     ["/crm/flow", { limit: true, GET: openFlow }],
     ["/crm/flows", { limit: true, GET: listFlows }],

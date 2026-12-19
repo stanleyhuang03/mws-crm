@@ -1,11 +1,10 @@
 function dealerScopePlans() {
-  const book = mine();
   return scope()
     .filter((r) => r.ch === 1 && r.dealerPlan)
     .map((r) => ({
       ...r.dealerPlan,
       r,
-      stock: book.find((a) => a.type === 0 && a.baseId === r.id),
+      stock: (related.get(r.id)||[]).find((a) => a.type === 0 && a.p===r.p),
       target: r.targets?.[1],
       actual: r.now[1],
       prior: r.old?.[1],
@@ -13,16 +12,7 @@ function dealerScopePlans() {
 }
 function dealerPlans() {
   const plans = dealerScopePlans().filter((x) => qualified(x.r));
-  const jump = (id, text) =>
-    cmd(
-      () => {
-        S.plan = id;
-        draw(true);
-      },
-      text,
-      "link",
-    );
-  const wan = (n) => fmtWan(n / 10),
+  const wan = (n) => Number.isFinite(n)?fmtWan(n/10):"暂无",
     gap = (a, b) =>
       a < b ? "还差 " + wan(b - a) : a > b ? "超出 " + wan(a - b) : "已达目标";
   const p = plans.find((x) => x.r.id === S.plan);
@@ -54,46 +44,40 @@ function dealerPlans() {
     market,
     area,
   } = p;
-  if (![target, ...(hasPriorYear() ? [base] : []), shops, shopGoal, items, itemGoal, launch, launchGoal,
-    first, repeat, steady, restored, restoreGoal, budget, used].every(Number.isFinite) ||
-    !quarters?.length || !quarters.every(Number.isFinite))
-    return planShell(esc(r.client), footer, panel("年度计划", "暂无"), jump(null, "返回客户列表"));
+  const rate = (n,g)=>Number.isFinite(n)&&Number.isFinite(g)&&g>0?pct(n,g):"暂无";
+  const count = n=>Number.isFinite(n)?n+" 家":"暂无";
+  const remaining=(goal,actual,label)=>Number.isFinite(goal)&&Number.isFinite(actual)&&goal>actual ? label(goal-actual) : "—";
   const tier = tierLabels[tierOf(r)],
     lead = esc(owners[r.p]),
     core = prods[r.product],
     fresh = esc(p.launchProduct),
-    ytd = sum(quarters, (n) => n);
+    ytd = quarters?.length && quarters.every(Number.isFinite)?sum(quarters, (n) => n):null;
   const summary = facts([
-    ["年度累计订单", wan(ytd), "全年目标 " + wan(r.annualTarget)],
-    ["季度目标", wan(target), baseline("上年" + quarterLabel + " " + wan(base))],
-    [
-      "季度累计订单",
-      wan(actual),
-      "同比 " + yearRate(actual, prior, "暂无"),
-    ],
-    ["季度达成率", pct(actual, target), gap(actual, target)],
+    [amountLabel("本季订单", "本季净出库额"), wan(actual),'目标 '+wan(target)+' · '+gap(actual,target)],
+    ['有效网点',count(shops),'目标 '+count(shopGoal)],
+    ['新品二购率',rate(repeat,first),'首购 '+count(first)+' · 二购 '+count(repeat)]
   ]);
   const trend = panel(
-    "全年订单进度",
+    amountLabel("全年订单进度", "全年净出库额进度"),
     gridTable(
-      ["季度", "订单额", "目标", "达成率"],
-      quarters.map((v, k) => [
-        ["一季度", "二季度", "三季度", "四季度至今"][k],
+      ["季度", amountLabel("订单额", "净出库额"), "目标", "达成率"],
+      (quarters??[]).map((v, k) => [
+        (k + 1) + " 季度",
         wan(v),
-        wan(target),
-        pct(v, target),
+        k===Math.floor((month-1)/3)?wan(target):"—",
+        k===Math.floor((month-1)/3)?rate(v,target):"—",
       ]),
-    ),
+    ), '<small>年度累计 '+wan(ytd)+' / '+wan(r.annualTarget)+'</small>',
   );
   const subdiv = panel(
     "渠道覆盖与品项",
     gridTable(
       [quarterLabel, "实际", "目标", "达成率"],
       [
-        ["有效网点", shops, shopGoal, pct(shops, shopGoal)],
-        ["在售品项", items, itemGoal, pct(items, itemGoal)],
-        ["新品铺货网点", launch, launchGoal, pct(launch, launchGoal)],
-        ["恢复采购品项", restored, restoreGoal, pct(restored, restoreGoal)],
+        ["有效网点", shops, shopGoal, rate(shops, shopGoal)],
+        ["在售品项", items, itemGoal, rate(items, itemGoal)],
+        ["新品铺货网点", launch, launchGoal, rate(launch, launchGoal)],
+        ["恢复采购品项", restored, restoreGoal, rate(restored, restoreGoal)],
       ],
     ),
     "<small>" + esc(area) + " · " + esc(market) + "</small>",
@@ -112,7 +96,7 @@ function dealerPlans() {
         esc(line.due),
       ]),
     ) +
-      `<p class="mut">${baseline(`目标比上年整季${target >= base ? "增加" : "减少"} ${wan(Math.abs(target - base))}，截至目前同比${inc < 0 ? "减少" : "增加"} ${wan(Math.abs(inc))}`)}。订单按首个匹配的来源归类，不重复计算。</p>`,
+      '<p class="mut">'+baseline('本季同期净增 '+wan(Number.isFinite(prior)?inc:null)+' · 上年整季 '+wan(base))+'</p>',
     openFlow("拜访记录", { customer: r.id }),
   );
   const box = (x) => (x == null ? "未报" : x + " 箱");
@@ -159,7 +143,7 @@ function dealerPlans() {
           esc(v),
         ),
       ),
-    ) + '<p class="mut">终端用量不计入经销商订单。</p>',
+    ) + '<p class="mut">终端用量不计入经销商' + amountLabel("订单", "净出库额") + '。</p>',
     openFlow("拜访记录", { customer: r.id }),
   );
   const assign = panel(
@@ -177,9 +161,7 @@ function dealerPlans() {
         [
           "覆盖缺口",
           esc(focus),
-          "还差 " +
-            (shopGoal - shops) +
-            " 家有效网点，先核实配送半径，再决定是否引入新商",
+          remaining(shopGoal,shops,n=>"还差 "+n+" 家有效网点，核实配送半径"),
           lead + " · 经销商",
           esc(p.coverageDue),
         ],
@@ -201,32 +183,32 @@ function dealerPlans() {
       [
         [
           "已铺货",
-          launch + " 家",
-          pct(launch, launchGoal) + " 达成",
-          "核对剩余 " + (launchGoal - launch) + " 家铺货条件",
+          count(launch),
+          rate(launch, launchGoal) + " 达成",
+          remaining(launchGoal,launch,n=>"核对剩余 "+n+" 家铺货条件"),
         ],
         [
           "首笔付费订单",
-          first + " 家",
-          pct(first, launch) + " 的铺货网点",
-          "回访 " + (launch - first) + " 家尚未首购的网点",
+          count(first),
+          rate(first, launch) + " 的铺货网点",
+          remaining(launch,first,n=>"回访 "+n+" 家尚未首购的网点"),
         ],
         [
           "二次采购",
-          repeat + " 家",
-          pct(repeat, first) + " 的首购网点",
-          "核实 " + (first - repeat) + " 家尚未复购的原因",
+          count(repeat),
+          rate(repeat, first) + " 的首购网点",
+          remaining(first,repeat,n=>"核实 "+n+" 家尚未复购的原因"),
         ],
         [
           "三次及以上采购",
-          steady + " 家",
-          pct(steady, first) + " 的首购网点",
+          count(steady),
+          rate(steady, first) + " 的首购网点",
           "复盘可推广的终端应用",
         ],
       ],
     ) +
       '<p class="mut">按同一终端、同一新品的付费订单累计，赠样和经销商进货不算复购。</p>',
-    pill("终端复购率 " + pct(repeat, first)),
+    pill("终端复购率 " + rate(repeat, first)),
   );
   const resources = panel(
     "促销投入与复购",
@@ -237,47 +219,25 @@ function dealerPlans() {
           fresh + "铺货支持",
           wan(budget),
           wan(used),
-          pct(used, budget),
-          repeat + " 家",
-          repeat ? num((used * 1000) / repeat) + " 元" : "暂无",
+          rate(used, budget),
+          count(repeat),
+          repeat && Number.isFinite(used) ? num((used * 1000) / repeat) + " 元" : "暂无",
         ],
       ],
     ) + '<p class="mut">每家复购网点费用按本季活动支出除以复购网点数计算。</p>',
     openFlow("促销费用申请", { customer: r.id }),
   );
+  const bet=betsFor(r)[0];
+  const next=bet?.next||p.visitAction;
+  const focusPanel=next?panel('下一步','<h3>'+esc(next)+'</h3><p class="mut">'+esc((bet?[bet.name,bet.proof,bet.due]:[destination,p.visitDue]).filter(Boolean).join(' · '))+'</p>',openFlow("拜访记录",{customer:r.id})):"";
   return planShell(
     esc(r.client) + " · 年度计划",
-    footer +
-      " · " +
-      esc(tier) +
-      " · 负责人 " +
-      lead +
+    footer + " · " + esc(tier) + " · 负责人 " + lead +
       (r.sponsor ? " · 管理层赞助人 " + esc(r.sponsor) : ""),
-    summary +
-      panel(
-        "本季重点",
-        betsFor(r)
-          .map(
-            (b) =>
-              "<strong>" +
-              esc(b.name) +
-              "</strong> · " +
-              esc(b.proof) +
-              "<p>" +
-              esc(b.next) +
-              " · " +
-              esc(b.due) +
-              "</p>",
-          )
-          .join("") || "暂无",
-      ) +
-      growth +
-      roll("库存与终端动销", health + rollout + resources) +
-      roll("渠道与联合行动", uses + assign + subdiv) +
-      roll("交叉销售与年度进度", accountCross(r) + trend),
-    '<div class="wrap">' +
-      catalogButton(r) +
-      jump(null, "返回客户列表") +
-      "</div>",
+    accountNext(r,focusPanel)+summary+health+
+      roll("新品试销与促销费用",rollout+resources)+
+      roll("下游终端与联合行动",uses+assign+subdiv)+
+      roll("增长拆解与年度进度",accountCross(r)+growth+trend),
+    accountNavigation(r),
   );
 }

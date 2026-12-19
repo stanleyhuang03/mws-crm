@@ -1,0 +1,36 @@
+#mws .decisionHint {
+  min-width: 124px;
+  max-width: 36ch;
+  white-space: normal;
+}
+#mws .decisionHint summary {
+  color: var(--ac);
+  font-weight: 550;
+  cursor: pointer;
+  padding-block: var(--s8);
+}
+#mws .decisionHint summary:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+#mws .decisionHint strong,
+#mws .decisionHint small {
+  display: block;
+  margin-bottom: var(--s8);
+}
+#mws .decisionHint small,
+#mws .decisionHint p,
+#mws .match-evidence .nodeCaution {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mut);
+}
+#mws .match-evidence .nodeCaution {
+  margin-top: var(--s8);
+}
+@container (max-width:720px) {
+  #mws .decisionHint {
+    min-width: 0;
+    max-width: none;
+  }
+}

@@ -1,19 +1,32 @@
+/* Local scrolling keeps the selected customer's product in view on a phone. */
 #mws .matches {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s20);
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 #mws .matches header,
 #mws .match-options,
 #mws .match-pages {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s12);
   align-items: center;
+  gap: var(--s12);
 }
 #mws .matches header {
   justify-content: space-between;
+}
+#mws .matches > header {
+  padding-bottom: var(--s16);
+  border-bottom: 1px solid var(--edge);
+}
+#mws .matches > header > div {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+#mws .matches > header > button {
+  margin-left: auto;
 }
 #mws .matches p {
   margin-top: var(--s8);
@@ -22,11 +35,19 @@
 #mws .matches select {
   appearance: auto;
   padding: var(--s8);
+  width: auto;
+  min-height: var(--s40);
+  max-width: 100%;
+  flex: 1 1 auto;
   font-size: 14px;
+  text-overflow: ellipsis;
 }
 #mws .match-scroll {
   overflow: auto;
-  margin-block: var(--s16);
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  margin: var(--s16) calc(-1 * var(--s4));
+  scroll-padding-inline-start: 148px;
 }
 #mws .match-scroll table {
   width: 100%;
@@ -45,118 +66,41 @@
   left: 0;
   z-index: 1;
   background: var(--paper);
+  box-shadow:
+    4px 0 0 var(--paper),
+    0 4px 0 var(--paper),
+    0 -4px 0 var(--paper);
   min-width: 136px;
+  width: 136px;
+  padding-inline: var(--s4) var(--s8);
 }
 #mws .match-scroll small {
   display: block;
   font-size: 12px;
   font-weight: 400;
+  margin-top: var(--s4);
 }
 #mws .match-scroll td {
   text-align: center;
   padding: 0;
+  color: var(--mut);
 }
 #mws .match-scroll button {
   width: 100%;
+  min-height: var(--s44);
+  padding: var(--s4);
   border-radius: 8px;
-  min-height: 44px;
   text-align: center;
-  color: var(--ac);
+}
+#mws .match-scroll th button {
+  color: var(--ink);
+  font-weight: 550;
 }
 #mws .match-scroll td button {
   font-size: 13px;
-  background: #f3f5fa;
+  font-weight: 500;
+  background: var(--bg);
   color: var(--mut);
-}
-#mws .match-scroll .mc-need {
-  background: #fff0db;
-  color: #8a5017;
-}
-#mws .match-scroll .mc-lead {
-  background: var(--soft);
-  color: var(--ac);
-}
-#mws .match-scroll .mc-supplied {
-  background: var(--tint);
-  color: var(--green);
-}
-#mws .match-scroll .mc-testing {
-  background: #e1edfc;
-  color: #205992;
-}
-#mws .match-scroll button:hover,
-#mws .match-scroll [aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--ac);
-}
-#mws .match-evidence {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s20);
-  margin-top: var(--s16);
-  border-top: 1px solid var(--edge);
-  padding-top: var(--s16);
-}
-#mws .match-evidence > div {
-  padding: var(--s16);
-  min-width: 0;
-}
-#mws .match-evidence > div:last-child {
-  background: var(--bg);
-  border-radius: 12px;
-}
-#mws .match-evidence h3 {
-  font-size: 17px;
-  margin-top: var(--s4);
-}
-#mws .match-options {
-  gap: var(--s8);
-  margin-top: var(--s12);
-}
-#mws .match-options small {
-  width: 100%;
-}
-#mws .match-options button {
-  border: 1px solid var(--edge);
-  padding: var(--s8);
-  border-radius: 8px;
-  font-size: 13px;
-}
-#mws .match-options button.picked {
-  background: var(--ac);
-  color: white;
-}
-
-@container (max-width:760px) {
-  #mws .match-evidence {
-    grid-template-columns: 1fr;
-    gap: var(--s8);
-  }
-  #mws .match-evidence > div {
-    padding: var(--s8);
-  }
-  #mws .match-scroll th:first-child {
-    min-width: 108px;
-  }
-  #mws .matches select {
-    max-width: 100%;
-  }
-}
-#mws .matches header:first-child {
-  padding-bottom: var(--s16);
-  border-bottom: 1px solid var(--edge);
-}
-#mws .matches .panel header {
-  border: 0;
-  padding: 0;
-}
-#mws .matches select {
-  width: auto;
-  min-height: 40px;
-  flex: 1;
-}
-#mws .match-scroll td .mc-empty {
-  background: var(--bg);
-  color: #92988f;
 }
 #mws .match-scroll td .mc-lead {
   background: #f7f0df;
@@ -174,38 +118,122 @@
   background: #dceee0;
   color: #225139;
 }
+#mws .match-scroll td .mc-hold {
+  background: #eaeae6;
+  color: #4f524f;
+}
+#mws .match-scroll button:hover {
+  box-shadow: inset 0 0 0 1px var(--ac);
+}
 #mws .match-scroll td button[aria-pressed="true"] {
   background: var(--ink);
   color: white;
   box-shadow: none;
 }
-#mws .match-evidence > div:last-child {
-  background: var(--soft);
+#mws .match-scroll button:focus-visible {
+  outline-offset: -3px;
+  outline-width: 2px;
+}
+#mws .match-scroll td button[aria-pressed="true"]:focus-visible {
+  outline-color: white;
 }
 #mws .match-pages small {
   margin-right: auto;
 }
-#mws .match-scroll th button {
-  color: var(--ink);
-  font-weight: 550;
+#mws .match-pages button {
+  min-height: var(--s36);
+  padding-inline: var(--s4);
 }
-@container (max-width:720px) {
-  #mws .matches .panel header .wrap {
-    width: 100%;
-    gap: var(--s8);
+#mws .match-evidence {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--s20);
+  margin-top: var(--s16);
+  border-top: 1px solid var(--edge);
+  padding-top: var(--s16);
+  scroll-margin-block: var(--s16) var(--s24);
+}
+#mws .match-evidence > div {
+  padding: var(--s16);
+  min-width: 0;
+}
+#mws .match-evidence > div:last-child {
+  background: var(--soft);
+  border-radius: 12px;
+}
+#mws .match-evidence h3 {
+  font-size: 17px;
+  margin-top: var(--s4);
+}
+#mws .match-options {
+  gap: var(--s8);
+  margin-top: var(--s12);
+}
+#mws .match-options:empty {
+  display: none;
+}
+#mws .match-options small {
+  width: 100%;
+}
+#mws .match-options button {
+  border: 1px solid var(--edge);
+  padding: var(--s8);
+  border-radius: 8px;
+  font-size: 13px;
+  min-height: var(--s40);
+}
+#mws .match-options button.picked {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: white;
+}
+@container (max-width:820px) {
+  #mws .match-evidence {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s12);
+    scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  #mws .match-evidence > div:first-child {
+    padding: var(--s4);
+  }
+  #mws .match-evidence h3 {
+    font-size: 16px;
+  }
+  #mws .match-scroll {
+    scroll-padding-inline-start: 112px;
   }
   #mws .match-scroll th:first-child {
     min-width: 104px;
-    box-shadow: 4px 0 0 white;
+    width: 104px;
   }
   #mws .match-scroll th {
-    min-width: 84px;
+    min-width: 88px;
     font-size: 13px;
   }
   #mws .match-scroll td button {
     font-size: 12px;
   }
   #mws .matches p {
+    font-size: 13px;
+  }
+  #mws .matches .panel header .wrap {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s8);
+  }
+  #mws .match-pages {
+    gap: var(--s4) var(--s8);
+  }
+  #mws .match-pages button {
+    min-height: var(--s40);
+  }
+  #mws .match-pages small {
+    flex-basis: 100%;
+  }
+  #mws .matches select {
+    width: 100%;
     font-size: 13px;
   }
 }

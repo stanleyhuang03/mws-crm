@@ -92,6 +92,11 @@ export function loadConfig(env = process.env) {
   else if (dataSource !== "bitable" && text("CRM_ALLOW_FIXTURE") !== "1")
     problems.push("CRM_DATA_SOURCE=" + dataSource + " 会用样例数据代替员工数据，仅在设置 CRM_ALLOW_FIXTURE=1 时允许");
 
+  const testStaffCodes = [...new Set(text("CRM_TEST_STAFF_CODES")
+    .split(",").map((code) => code.trim()).filter(Boolean))];
+  if (testStaffCodes.some((code) => code.length > 64 || /[\s*\u0000-\u001f\u007f]/u.test(code)))
+    problems.push("CRM_TEST_STAFF_CODES 须为逗号分隔的员工编码，不允许通配符");
+
   const trustProxy = text("CRM_TRUST_PROXY");
   if (trustProxy && !["0", "1"].includes(trustProxy)) problems.push("CRM_TRUST_PROXY 只能是 0 或 1");
 
@@ -125,6 +130,7 @@ export function loadConfig(env = process.env) {
     port,
     host,
     dataSource,
+    testStaffCodes: Object.freeze(testStaffCodes),
     trustProxy: trustProxy === "1",
     flowsConfig: flowsConfig || null,
     flowHosts: Object.freeze(flowHosts),

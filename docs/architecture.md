@@ -7,10 +7,11 @@
 ### 读路径
 
 ```text
-源系统           金蝶（客户、物料、出库）──同步任务──┐
+源系统           金蝶（客户、物料、出库）──可选 WebAPI──┐
                  飞书多维表格（任务、拜访、试样、设置）─┤
                                                        ▼
-数据源           sources/bitable.mjs   按映射文件读表，把单元格转成规范值；订单 + 明细汇总为 shipments
+数据源           kingdee/source.mjs  可选按使用组织和业务编码读取金蝶主数据及出库
+                 sources/bitable.mjs   按映射文件读表，把单元格转成规范值；订单 + 明细汇总为 shipments
                  sources/fixture.mjs   演示样本（演练）
                  sources/synthetic.mjs 三年模拟数据（演练、性能）
                                                        ▼

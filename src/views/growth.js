@@ -163,7 +163,7 @@ function crossGrid(rs) {
     );
   };
   const matrix =
-    '<div class="xgViewport"><table aria-label="客户与产品族订单矩阵"><thead><tr><th>客户 / 已购产品族</th>' +
+    '<div class="xgViewport"><table aria-label="' + amountLabel("客户与产品族订单矩阵", "客户与产品族净出库额矩阵") + '"><thead><tr><th>客户 / 已购产品族</th>' +
     familyNames.map((v) => '<th scope="col">' + esc(v) + "</th>").join("") +
     "</tr></thead><tbody>" +
     visible
@@ -186,7 +186,7 @@ function crossGrid(rs) {
     (S.q ? quarterLabel + "至 " + shortDate : monthRange) +
     " · " +
     rows.length +
-    " 户 · 占比按该户订单额计算，空格仅表示当期未购</small>" +
+    amountLabel(" 户 · 占比按该户订单额计算，空格仅表示当期未购</small>", " 户 · 占比按该户净出库额计算，空格仅表示当期无净出库额</small>") +
     (pages > 1
       ? '<div class="row">' +
         (page
@@ -212,8 +212,8 @@ function crossGrid(rs) {
             qualified(r) ? "查看年度计划" : "查看客户",
             "link",
           )
-        : cmd(() => detail(r), "客户订单", "link");
-    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>本期订单 · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${baseline(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
+        : cmd(() => detail(r), amountLabel("客户订单", "客户净出库额"), "link");
+    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>${amountLabel("本期订单", "本期净出库额")} · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${baseline(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
   }
   return panel(
     "客户 × 产品族",
@@ -309,7 +309,7 @@ function growthPage(rs) {
     pick("q", periods.map((p) => p.label), "期间") +
     "</div>";
   const summary = facts([
-    ["本期订单额", wan(gross), baseline("上年同期 " + wan(last))],
+    [amountLabel("本期订单额", "本期净出库额"), wan(gross), baseline("上年同期 " + wan(last))],
     ["同比净增", net(gross, last), "变动 " + delta(gross, last)],
     ["目标达成率", pct(gross, targetValue), month + "目标 " + wan(targetValue)],
     [
@@ -372,7 +372,7 @@ function growthPage(rs) {
       cells +
       '</div><div class="grExtras">' +
       extras +
-      '</div><p class="mut">客户按首单年份分组，产品按配方分组。老客户首次跨品类采购计入交叉销售，其中引荐订单计入团队协作。两者均已计入上表。</p>',
+      '</div><p class="mut">交叉销售与跨团队协作已计入上方' + amountLabel("订单", "净出库额") + '。</p>',
     chosen == null
       ? ""
       : cmd(() => change({ gQuad: null }), "清除筛选", "link"),
@@ -397,13 +397,13 @@ function growthPage(rs) {
       .join("") +
     "</div>";
   const heading =
-    (chosen == null ? "全部订单" : names[chosen]) +
+    (chosen == null ? amountLabel("全部订单", "全部净出库额") : names[chosen]) +
     (owner != null ? " · " + owners[owner] : "") +
     (family != null ? " · " + familyNames[family] : "");
   const key = (x) => [x.r.id, x.j, x.r.p][view],
-    focus = view === 3 ? rows.filter((x) => joint.includes(x)) : rows;
+    focus = view === 3 ? rows.filter((x) => x.cross && x.r.referringTeam[x.j]) : rows;
   const more = S.gLimit || 10;
-  let data, headers;
+  let data, headers, count;
   if (view === 3) {
     headers = [
       "客户",
@@ -411,11 +411,13 @@ function growthPage(rs) {
       "客户负责人",
       "引荐团队",
       "技术协作",
-      "订单额",
+      amountLabel("订单额", "净出库额"),
     ];
+    count = focus.length;
     data = focus
       .slice()
       .sort((a, b) => b.a - a.a)
+      .slice(0, more)
       .map((x) => [
         cmd(() => detail(x.r), esc(x.r.client), "link"),
         familyNames[x.j],
@@ -428,19 +430,25 @@ function growthPage(rs) {
     headers = [
       ["客户", "产品族", "负责人"][view],
       ["所属团队", "购买客户", "成交客户"][view],
-      "订单额",
-      "同期订单额",
+      amountLabel("订单额", "净出库额"),
+      amountLabel("同期订单额", "同期净出库额"),
       "净增",
       "同比",
       "交叉销售",
     ];
-    const grouped = [...new Set(rows.map(key))]
-      .map((k) => rows.filter((x) => key(x) === k))
-      .sort((a, b) => amt(b) - amt(a));
-    data = grouped.map((l) => {
+    const index = new Map();
+    for (const row of rows) {
+      const id = key(row);
+      if (!index.has(id)) index.set(id, []);
+      index.get(id).push(row);
+    }
+    count = index.size;
+    data = [...index.values()].map(l=>({l,amount:amt(l)}))
+      .sort((a,b)=>b.amount-a.amount)
+      .slice(0, more).map(({l,amount}) => {
       const x = l[0],
         r = x.r,
-        a = amt(l),
+        a = amount,
         p = prior(l);
       const title =
         view === 0
@@ -470,7 +478,7 @@ function growthPage(rs) {
       " 户　" +
       wan(amt(focus)) +
       (view === 3
-        ? "　订单归属客户负责人"
+        ? amountLabel("　订单归属客户负责人", "　净出库额归属客户负责人")
         : "　净增 " + net(amt(focus), prior(focus))) +
       (owner != null || family != null
         ? cmd(
@@ -480,14 +488,14 @@ function growthPage(rs) {
           )
         : "") +
       "</div>" +
-      gridTable(headers, data.slice(0, more)) +
-      (more < data.length
+      gridTable(headers, data) +
+      (more < count
         ? cmd(
             () => {
               S.gLimit = more + 10;
               draw();
             },
-            "查看更多 · 剩余 " + (data.length - more) + " 项",
+            "查看更多 · 剩余 " + (count - more) + " 项",
             "link grMore",
           )
         : ""),
@@ -501,7 +509,7 @@ function growthPage(rs) {
       ` · 截至 ${year} 年 ${shortDate}`,
     summary +
       matrix +
-      report +
+      (chosen == null ? boardFold("growthDetails",amountLabel("按客户、产品和团队查看订单", "按客户、产品和团队查看净出库额"),report) : report) +
       (S.showGrid
         ? crossGrid(rs)
         : cmd(

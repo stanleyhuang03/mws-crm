@@ -136,7 +136,7 @@ function draw(scroll = false) {
           "act",
         )}<small>${roles[S.role]}　/　${S.track === 2 && S.channel === 0 ? "全部终端" : chs[S.channel]}</small></div>`
       : ""
-  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">${access.preview ? "只读演示" : "数据截至 " + day}</span><div class="row">${cmd(() => location.reload(), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
+  }${S.notice ? `<div class="ins" role="status">${esc(S.notice)}</div>` : ""}${content}<div class="spread foot"><span class="liveDemo">${root.dataset.space?.endsWith("test") ? "测试空间 · 不影响正式数据" : access.preview ? "只读演示" : "数据截至 " + day}</span><div class="row">${cmd(() => switchContext(root.dataset.space,S.role), "刷新数据", "link")}${access.preview ? "" : cmd(logout, "退出", "mut")}</div></div>${flowInfo()}</main></div>`;
   if (S.catalogId != null) showCatalog();
   if (observer) observer.disconnect();
   const plot = root.querySelector(".plot");
@@ -151,6 +151,7 @@ root.addEventListener("click", (e) => {
   if (btn) actions[+btn.dataset.do]?.();
 });
 root.addEventListener("change", (e) => {
+  if(e.target.dataset.space){switchContext(e.target.value,S.role);return}
   const k = e.target.dataset.set;
   if (k === "role") {
     loadRole(+e.target.value);
@@ -241,7 +242,7 @@ function bindTrend(el, data) {
         `<path d="${d}" fill="none" stroke="var(--${c})" stroke-width="${sw}" stroke-dasharray="${dash}" stroke-linecap="round"/>`,
       dot = (i, v, c) =>
         `<circle cx="${x(i)}" cy="${y(v)}" r="4.7" fill="var(--${c})" stroke="var(--paper)" stroke-width="2"/>`;
-    let out = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="本期${b ? "与去年同期" : ""}订单趋势（万元）"><defs><linearGradient id="mwsFade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--line)" stop-opacity=".2"/><stop offset="1" stop-color="var(--line)" stop-opacity=".015"/></linearGradient></defs><g fill="var(--mut)" font-size="12">`;
+    let out = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="本期${b ? "与去年同期" : ""}${amountLabel("订单趋势","净出库趋势")}（万元）"><defs><linearGradient id="mwsFade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--line)" stop-opacity=".2"/><stop offset="1" stop-color="var(--line)" stop-opacity=".015"/></linearGradient></defs><g fill="var(--mut)" font-size="12">`;
     for (let j = 0; j <= 4; j++) {
       let v = j * step;
       out +=
@@ -268,7 +269,7 @@ function bindTrend(el, data) {
       (n - 1) +
       '" value="' +
       selected +
-      '" aria-label="查看各日期订单额">';
+      '" aria-label="' + amountLabel("查看各日期订单额","查看各日期净出库额") + '">';
     const tip = el.querySelector(".hint"),
       mark = el.querySelector(".mark"),
       slider = el.querySelector(".slider");

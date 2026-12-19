@@ -52,7 +52,7 @@ function feature(name) {
 }
 const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
   baseline = (text) => hasPriorYear() ? text : "无基期",
-  yearRate = (a, b, empty = "同期无订单") =>
+  yearRate = (a, b, empty = amountLabel("同期无订单","同期无净出库")) =>
     baseline(b ? sign((a / b - 1) * 100) + "%" : empty);
 // Rounded to 1e-6 so decimal inputs (e.g. 2.3 hours) never print as 11058.099999999995.
 const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
@@ -68,7 +68,7 @@ const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
   pct = (a, b = 1) => (b ? num((a / b) * 100) + "%" : "暂无"),
   changeRate = (a, b) =>
     !b
-      ? "同期无订单"
+      ? amountLabel("同期无订单","同期无净出库")
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
   delta = (a, b) => baseline(changeRate(a, b)),
   money = (x) => num(x / 10);
@@ -123,7 +123,7 @@ const pill = (label, bad = false, good = false) =>
           ? pill("今日到期")
           : pill("待跟进");
 function pick(key, labels, aria) {
-  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${S[key] === i ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${S[key] === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
 function seg(key, labels) {
   return `<div class="seg">${labels
@@ -253,7 +253,7 @@ function openFlow(name, { customer, task } = {}) {
     () => {
       S.flow = name;
       draw();
-      root.querySelector("dialog")?.showModal();
+      root.querySelector("#originFlow")?.showModal();
     },
     esc(name) + " ↗",
     "link flowLink",
@@ -261,10 +261,10 @@ function openFlow(name, { customer, task } = {}) {
 }
 function flowInfo() {
   return S.flow
-    ? `<dialog aria-label="流程说明"><h2>${esc(S.flow)}</h2><p>流程尚未接入，请在原表单或审批中办理。</p>${cmd(
+    ? `<dialog id="originFlow" aria-label="流程说明"><h2>${esc(S.flow)}</h2><p>流程尚未接入，请在原表单或审批中办理。</p>${cmd(
         () => {
           S.flow = null;
-          root.querySelector("dialog")?.close();
+          root.querySelector("#originFlow")?.close();
         },
         "关闭",
         "act mainbtn",
@@ -372,8 +372,8 @@ function newDealers() {
           cmd(() => detail(x), esc(x.client), "link"),
           prods[x.product],
           phase(x),
-          x.stage >= 3 ? x.stores + " / " + x.launch : "尚未铺货",
-          advice(x),
+          x.stage < 3 ? "尚未铺货" : Number.isFinite(x.stores) && Number.isFinite(x.launch) ? x.stores + " / " + x.launch : "暂无",
+          typeof dealerHint === "function" ? dealerHint(x, {firstOrder: 3, repeat: 6}) : advice(x),
           x.due,
         ]),
       ),
@@ -393,45 +393,54 @@ function shell() {
     ...(S.role !== 3 ? [["growth", "chart", "增长分析"]] : []),
     ...(S.role !== 1 ? [["commercial", "funnel", "新品商业化"]] : []),
   ];
-  const menu = my
-    ? '<div class="railSection"><span class="eyebrow">' +
-      frontLabel[S.track - 1] +
-      '经营</span><nav class="pageMenu">' +
-      menus
-        .map(([page, id, label]) =>
-          cmd(
-            () => openPage(page),
-            icon(id) + label,
-            S.page === page ? "current" : "",
-            S.page === page ? 'aria-current="page"' : "",
-          ),
-        )
-        .join("") +
-      "</nav></div>"
-    : '<div class="railSection"><span class="eyebrow">专题分析</span><nav class="pageMenu">' +
-      management
-        .map(([page, id, label]) =>
-          cmd(
-            () => openPage(page, 0),
-            icon(id) + label,
-            S.page === page ? "current" : "",
-          ),
-        )
-        .join("") +
-      "</nav></div>";
-  return `<aside class="rail"><div class="role"><div class="identity"><span aria-hidden="true" class="portrait">${my ? owners[S.person][0] : roles[S.role][0]}</span><div><strong>${my ? owners[S.person] : S.role === 1 ? areas[S.region] + "大区" : S.role === 2 ? "产品经营" : "研发项目"}</strong>${access.preview ? pick("role", roles, "切换岗位") : "<small>" + roles[S.role] + "</small>"}</div></div>${my ? cmd(() => openPage("inbox"), icon("tray") + "待办事项<b>" + inboxCount() + "</b>", "inboxNav " + (S.page === "inbox" ? "current" : "")) : ""}</div>
- <div class="railSection"><span class="eyebrow">${my ? "业务渠道" : "经营分析"}</span>${navTracks()}</div>
- ${menu}${
-   my
-     ? ""
-     : cmd(
-         () => {
-           S.info = !S.info;
-           draw();
-         },
-         icon("info") + "指标口径",
-         "rulesToggle",
-       )
- }
- <div class="railBottom"><span>数据日期</span><small>${day.replaceAll("-", ".")}</small></div></aside>`;
+  const activePage = S.deal != null && my ? "funnel" : S.page;
+  const pages = (my ? menus : management).map(([page, id, label]) =>
+    cmd(
+      () => openPage(page, my ? S.track : 0),
+      icon(id) + label,
+      activePage === page ? "current" : "",
+      activePage === page ? 'aria-current="page"' : "",
+    ),
+  ).join("");
+  const owner = my ? owners[S.person] : S.role === 1 ? areas[S.region] + "大区" :
+    S.role === 2 ? "产品经营" : "研发项目";
+  const role = access.preview
+    ? pick("role", roles, "切换岗位")
+    : "<small>" + esc(roles[S.role]) + "</small>";
+  const count = my ? inboxCount() : 0;
+  const inboxSummary = Number.isFinite(count) ? count + " 项待处理" : "暂无数据";
+  const inbox = my ? cmd(
+    () => openPage("inbox"),
+    icon("tray") + '<span>待办事项</span>' + (count ? "<b>" + count + "</b>" : ""),
+    "inboxNav" + (S.page === "inbox" ? " current" : ""),
+    'aria-label="待办事项，' + inboxSummary + '"' + (S.page === "inbox" ? ' aria-current="page"' : ""),
+  ) : "";
+  const rules = my ? "" : cmd(
+    () => {
+      S.info = !S.info;
+      draw(true);
+    },
+    icon("info") + (S.info ? "收起口径" : "指标口径"),
+    "rulesToggle",
+    'aria-expanded="' + Boolean(S.info) + '"',
+  );
+  return `<aside class="rail ${my ? "fieldRail" : "managerRail"}" aria-label="工作台导航">
+    <div class="role">
+      <div class="identity">
+        <span class="portrait" aria-hidden="true">${esc(owner?.[0] || roles[S.role][0])}</span>
+        <div><strong>${esc(owner || roles[S.role])}</strong>${role}</div>
+      </div>
+      <div class="railTools">
+        <div class="spaceSlot">${typeof spaceControl === "function" ? spaceControl() : ""}</div>
+        <div class="guideSlot">${typeof guideControl === "function" ? guideControl() : ""}</div>
+      </div>
+      ${inbox}
+    </div>
+    <div class="railSection channels">${navTracks()}</div>
+    <div class="railSection navigation">
+      <nav class="pageMenu" aria-label="${my ? "业务页面" : "专题分析"}">${pages}</nav>
+      ${rules}
+    </div>
+    <div class="railBottom"><span>数据日期</span><time datetime="${day}">${day.replaceAll("-", ".")}</time></div>
+  </aside>`;
 }

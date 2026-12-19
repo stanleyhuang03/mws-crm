@@ -1,11 +1,15 @@
 function hasInboxData() {
   return portfolio.some((r) => r.p === S.person && Array.isArray(r.tasks));
 }
+let taskIndexSnapshot, taskIndexPerson, indexedTasks;
 function inboxItems() {
+  if(taskIndexSnapshot===access && taskIndexPerson===S.person)return indexedTasks;
+  const accounts=new Map(sales.map(row=>[row.id,row]));
   const items = [];
   for (const r of portfolio) {
     if (r.p !== S.person || r.done) continue;
-    const account = sales.find((x) => x.id === r.baseId && x.client === r.client);
+    const linked = accounts.get(r.baseId);
+    const account = linked?.client===r.client?linked:undefined;
     for (const task of r.tasks ?? []) {
       const { id, due, bucket, title, assignee, flow, next } = task;
       if (!feature("customerStrategy") && title === "经营计划节点") continue;
@@ -14,7 +18,9 @@ function inboxItems() {
       items.push({ ...task, r, account });
     }
   }
-  return items.sort((x, y) => x.due.localeCompare(y.due));
+  taskIndexSnapshot=access;taskIndexPerson=S.person;
+  indexedTasks=items.sort((x, y) => x.due.localeCompare(y.due));
+  return indexedTasks;
 }
 function inboxCount() {
   if (!hasInboxData()) return "暂无";
@@ -198,21 +204,21 @@ function frontline(rows) {
     label = d ? "经销" : S.channel ? chs[S.channel] : "终端";
   const cards = [
     [
-      label + "本月订单额",
+      label + amountLabel("本月订单额", "本月净出库额"),
       orders.length ? money(amount) : "暂无",
       "万元",
       orders.length
-        ? "成交 " + orders.filter((x) => cur(x) > 0).length + " 户"
-        : "暂无订单数据",
+        ? amountLabel("成交 ", "净出库额为正 ") + orders.filter((x) => cur(x) > 0).length + " 户"
+        : amountLabel("暂无订单数据", "暂无出库数据"),
       withOrder
         .filter((x) => cur(order(x)) > 0)
         .sort((a, b) => cur(order(b)) - cur(order(a))),
     ],
     [
-      "订单额同比",
+      amountLabel("订单额同比", "净出库额同比"),
       yearRate(amount, last, "暂无"),
       "",
-      baseline(last ? "去年同期 " + money(last) + " 万" : "去年同期无订单"),
+      baseline(last ? "去年同期 " + money(last) + " 万" : amountLabel("去年同期无订单", "去年同期净出库额为零")),
       withOrder
         .filter((x) => cur(order(x)) || pre(order(x)))
         .sort((a, b) => diff(a) - diff(b)),
@@ -307,7 +313,7 @@ function quickRows(all) {
           "clearFilter",
         )
       : ""
-  }<div class="deskRow deskHead"><span>客户 / 产品</span><span>${metric && S.queue < 10 ? "订单额 / 同比" : d ? "库存或铺货进度" : "应用或项目阶段"}</span><span>下一步</span><span>跟进状态</span><span>操作</span></div>${
+  }<div class="deskRow deskHead"><span>客户 / 产品</span><span>${metric && S.queue < 10 ? amountLabel("订单额 / 同比", "净出库额 / 同比") : d ? "库存或铺货进度" : "应用或项目阶段"}</span><span>下一步</span><span>跟进状态</span><span>操作</span></div>${
     list.length
       ? list
           .map((r) => {
