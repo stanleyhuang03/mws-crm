@@ -1,9 +1,22 @@
-// Server only. Two fixed RPCs, a private cookie jar per client, and no session
-// eviction. Keep the upstream account restricted to read-only query permissions.
+// Server only. Fixed RPCs for authentication, read-only queries and cleanup.
+import { normalizeBusinessInfo } from "./metadata.mjs";
+
 const LOGIN =
   "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
+const APP_LOGIN =
+  "Kingdee.BOS.WebApi.ServicesStub.AuthService.LoginByAppSecret.common.kdsvc";
+const LOGOUT =
+  "Kingdee.BOS.WebApi.ServicesStub.AuthService.Logout.common.kdsvc";
 const QUERY =
   "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+const METADATA =
+  "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.QueryBusinessInfo.common.kdsvc";
+export const CRM_FORMS = Object.freeze([
+  "BD_Customer",
+  "BD_MATERIAL",
+  "SAL_OUTSTOCK",
+  "SAL_RETURNSTOCK",
+]);
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const column = (key) =>
   typeof key === "string" &&
@@ -111,7 +124,15 @@ function querySpec({
   };
 }
 
-function updateCookies(jar, headers, url) {
+const SESSION_ID = "kdservice-sessionid";
+function checkSid(sid) {
+  if (typeof sid !== "string" || !/^[A-Za-z0-9._~+\/=-]{1,1024}$/.test(sid))
+    throw new KingdeeError("SESSION", "金蝶会话格式无效");
+}
+
+function updateCookies(session, headers, url) {
+  const { jar } = session;
+  let receivedSid;
   const lines = headers.getSetCookie?.() ?? [headers.get("set-cookie") ?? ""];
   for (const line of lines) {
     const [pair, ...attrs] = line.split(";").map((v) => v.trim());
@@ -138,17 +159,27 @@ function updateCookies(jar, headers, url) {
       flags["max-age"] != null
         ? Date.now() + 1000 * Number(flags["max-age"])
         : Date.parse(flags.expires);
-    if (i === pair.length - 1 || expiry <= Date.now()) jar.delete(name);
+    const expired = i === pair.length - 1 || expiry <= Date.now();
+    if (name.toLowerCase() === SESSION_ID) {
+      const sid = expired ? "" : pair.slice(i + 1);
+      if (sid) checkSid(sid);
+      if (receivedSid !== undefined && sid !== receivedSid)
+        throw new KingdeeError("SESSION", "金蝶返回的会话不一致");
+      receivedSid = sid;
+      session.bound = true;
+      if (expired) jar.delete(SESSION_ID);
+      else jar.set(SESSION_ID, { pair: SESSION_ID + "=" + sid, expiry, sid });
+    } else if (expired) jar.delete(name);
     else jar.set(name, { pair, expiry });
   }
 }
-function cookieHeader(jar) {
+function cookieHeader({ jar, bound }) {
   const pairs = [];
   for (const [key, cookie] of jar) {
     if (cookie.expiry <= Date.now()) jar.delete(key);
     else pairs.push(cookie.pair);
   }
-  return pairs.join("; ");
+  return bound && !jar.has(SESSION_ID) ? "" : pairs.join("; ");
 }
 
 /**
@@ -161,15 +192,23 @@ export function createKingdeeClient({
   acctId,
   username,
   password,
+  appId,
+  appSecret,
+  expectedDataCenterName,
   lcid = 2052,
   fetchImpl = globalThis.fetch,
   timeoutMs = 15000,
 } = {}) {
   const root = applicationRoot(baseUrl);
+  const app = appId !== undefined || appSecret !== undefined;
+  const pinned = expectedDataCenterName !== undefined;
+  const required = [acctId, username];
+  if (app) required.push(appId, appSecret);
+  else required.push(password);
+  if (app || pinned) required.push(expectedDataCenterName);
   if (
-    ![acctId, username, password].every(
-      (v) => typeof v === "string" && v.trim(),
-    ) ||
+    (app && password !== undefined) ||
+    !required.every((v) => typeof v === "string" && v.trim()) ||
     !positive(lcid, 65535) ||
     !positive(timeoutMs, 120000) ||
     typeof fetchImpl !== "function"
@@ -178,7 +217,7 @@ export function createKingdeeClient({
 
   let active = null,
     loginInFlight = null;
-  async function request(rpc, args, jar) {
+  async function request(rpc, args, session) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -186,20 +225,26 @@ export function createKingdeeClient({
         Accept: "application/json",
         "Content-Type": "application/json; charset=utf-8",
       };
-      if (rpc === QUERY) {
-        headers.Cookie = cookieHeader(jar);
-        if (!headers.Cookie)
-          throw new KingdeeError("SESSION", "金蝶会话已过期");
+      if (rpc === QUERY || rpc === LOGOUT || rpc === METADATA) {
+        const cookies = cookieHeader(session);
+        if (!cookies) throw new KingdeeError("SESSION", "金蝶会话已过期");
+        headers.Cookie = cookies;
+        const sid = session.jar.get(SESSION_ID)?.sid;
+        if (sid) headers[SESSION_ID] = sid;
       }
-      // Non-SDK protocol: parameters is itself a JSON-encoded positional array.
-      const body = JSON.stringify({
-        format: 1,
-        useragent: "ApiClient",
-        rid: String(crypto.getRandomValues(new Uint32Array(1))[0] >>> 1),
-        parameters: JSON.stringify(args),
-        timestamp: new Date().toISOString(),
-        v: "1.0",
-      });
+      // The app login takes named fields. Legacy calls have a positional envelope.
+      const body = JSON.stringify(
+        rpc === APP_LOGIN
+          ? args
+          : {
+              format: 1,
+              useragent: "ApiClient",
+              rid: String(crypto.getRandomValues(new Uint32Array(1))[0] >>> 1),
+              parameters: JSON.stringify(args),
+              timestamp: new Date().toISOString(),
+              v: "1.0",
+            },
+      );
       let res, text;
       try {
         res = await fetchImpl(new URL(rpc, root).href, {
@@ -219,6 +264,8 @@ export function createKingdeeClient({
       }
       if (!res.ok)
         throw new KingdeeError("HTTP", "金蝶接口请求失败", res.status);
+      // The .NET endpoint may return plain True/False instead of JSON booleans.
+      if (rpc === LOGOUT) return /^true$/i.test(text.trim());
       if (!text || text.trimStart().startsWith("response_error:")) rejected();
       let json;
       try {
@@ -232,44 +279,138 @@ export function createKingdeeClient({
       } catch {
         rejected();
       }
-      updateCookies(jar, res.headers, new URL(QUERY, root));
+      if (rpc !== LOGOUT)
+        updateCookies(session, res.headers, new URL(QUERY, root));
       return json;
     } finally {
       clearTimeout(timer);
     }
   }
 
+  async function end(session) {
+    try {
+      if ((await request(LOGOUT, [], session)) === true) return true;
+      throw new KingdeeError("LOGOUT", "金蝶未确认注销");
+    } finally {
+      session.jar.clear();
+    }
+  }
+
   async function login() {
-    const jar = new Map();
-    const result = await request(
-      LOGIN,
-      [acctId, username, password, lcid],
-      jar,
-    );
+    const session = { jar: new Map(), bound: false };
+    const result = app
+      ? await request(
+          APP_LOGIN,
+          { acctID: acctId, username, appId, appSecret, lcid },
+          session,
+        )
+      : await request(LOGIN, [acctId, username, password, lcid], session);
     // A -5 result requires interactive processing. Never override it for a
     // background integration, and never force a logged-in user offline.
     if (result?.LoginResultType !== 1)
       throw new KingdeeError("AUTH", "金蝶登录未通过");
-    if (!cookieHeader(jar)) throw new KingdeeError("SESSION", "未取得金蝶会话");
-    active = jar;
-    return jar;
+    const sid = result.KDSVCSessionId;
+    if (sid != null && sid !== "") {
+      checkSid(sid);
+      // Some deployments provide the session ID only in the JSON body.
+      if (session.bound && session.jar.get(SESSION_ID)?.sid !== sid)
+        throw new KingdeeError("SESSION", "金蝶返回的会话不一致");
+      if (!session.bound) {
+        session.jar.set(SESSION_ID, {
+          pair: SESSION_ID + "=" + sid,
+          expiry: Infinity,
+          sid,
+        });
+        session.bound = true;
+      }
+    }
+    if (pinned) {
+      const ctx = result.Context;
+      const ids = ["DBid", "DBId", "DBID"].filter(
+        (k) => ctx && Object.hasOwn(ctx, k),
+      );
+      if (
+        !ids.length ||
+        !ids.every((k) => ctx[k] === acctId) ||
+        ctx.DataCenterName !== expectedDataCenterName
+      ) {
+        if (cookieHeader(session)) await end(session).catch(() => {});
+        throw new KingdeeError("ACCOUNT", "金蝶账套标识或名称未通过核验");
+      }
+      session.orgId = ctx.CurrentOrganizationInfo?.ID;
+    }
+    if (!cookieHeader(session))
+      throw new KingdeeError("SESSION", "未取得金蝶会话");
+    active = session;
+    return session;
   }
-  async function query(options) {
+  function getSession() {
+    if (active && cookieHeader(active)) return active;
+    return (loginInFlight ??= login().finally(() => {
+      loginInFlight = null;
+    }));
+  }
+  async function verifyAccount() {
+    if (!pinned) invalid("核验账套须提供目标账套名称");
+    await getSession();
+    return { verified: true };
+  }
+  async function currentOrganization() {
+    if (!pinned) invalid("查询组织须先锁定账套");
+    const session = await getSession();
+    const id = String(session.orgId);
+    if (!/^[1-9]\d{0,18}$/.test(id)) rejected();
+    const [row] = await read(
+      {
+        formId: "ORG_Organizations",
+        fields: ["FOrgId", "FNumber"],
+        filter: "FOrgId=" + id,
+        order: "FOrgId ASC",
+      },
+      true,
+      session,
+    );
+    if (
+      String(row?.FOrgId) !== id ||
+      typeof row.FNumber !== "string" ||
+      !/^[\p{L}\p{N}._-]{1,64}$/u.test(row.FNumber)
+    )
+      rejected();
+    return row.FNumber;
+  }
+  async function describe(formId) {
+    if (!pinned || !CRM_FORMS.includes(formId))
+      invalid("核对元数据须锁定账套及指定业务表单");
+    const session = await getSession();
+    const result = await request(
+      METADATA,
+      [JSON.stringify({ FormId: formId })],
+      session,
+    );
+    try {
+      return normalizeBusinessInfo(formId, result);
+    } catch {
+      rejected();
+    }
+  }
+  async function logout() {
+    if (loginInFlight) await loginInFlight;
+    const session = active;
+    active = null;
+    return session ? end(session) : true;
+  }
+  async function read(options, sample, existingSession) {
     const { fields, limit, maxRows, indices, data } = querySpec(options);
-    const jar =
-      active && cookieHeader(active)
-        ? active
-        : await (loginInFlight ??= login().finally(() => {
-            loginInFlight = null;
-          }));
+    const session = existingSession ?? (await getSession());
     const rows = [];
     const seen = new Set();
     for (;;) {
-      const count = Math.min(limit, maxRows + 1 - rows.length);
+      const count = sample ? 1 : Math.min(limit, maxRows + 1 - rows.length);
       let page;
       try {
         const packet = { ...data, StartRow: rows.length, Limit: count };
-        page = await request(QUERY, [JSON.stringify(packet)], jar);
+        if (sample) packet.TopRowCount = 1;
+        page = await request(QUERY, [JSON.stringify(packet)], session);
         if (!Array.isArray(page) || page.length > count) rejected();
         for (const row of page) {
           if (
@@ -293,16 +434,25 @@ export function createKingdeeClient({
         }
       } catch (err) {
         if (
-          active === jar &&
+          active === session &&
           (err.code === "RESPONSE" ||
             err.code === "SESSION" ||
             [401, 403].includes(err.status))
-        )
+        ) {
           active = null;
+          if (app && err.code !== "SESSION") await end(session).catch(() => {});
+        }
         throw err;
       }
-      if (page.length < count) return rows;
+      if (sample || page.length < count) return rows;
     }
   }
-  return { query };
+  return {
+    query: (options) => read(options, false),
+    sample: (options) => read(options, true),
+    verifyAccount,
+    currentOrganization,
+    describe,
+    logout,
+  };
 }

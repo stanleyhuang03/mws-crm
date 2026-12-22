@@ -121,7 +121,7 @@ export async function readKingdeeMapping(path) {
   return m;
 }
 
-async function rows(client, mapping, src, dateRange) {
+async function rows(client, mapping, src, dateRange, { sample = false } = {}) {
   const f = src.fields;
   // All interpolated identifiers/values are validated configuration. No raw
   // filter, field or arbitrary expression comes from the web request.
@@ -138,32 +138,47 @@ async function rows(client, mapping, src, dateRange) {
       f.date + "<'" + after + "'",
     );
   }
-  const result = await client.query({
+  const options = {
     formId: src.formId,
     fields: keys.map((k) => f[k]),
     order: f.id + " ASC" + (dateRange ? "," + f.line + " ASC" : ""),
     filter: predicates.join(" AND "),
     limit: mapping.limit,
     maxRows: mapping.maxRows,
-  });
-  return result.filter(
+  };
+  const result = sample
+    ? await client.sample(options)
+    : await client.query(options);
+  const matched = result.filter(
     (row) =>
       clean(row[f.org]) === src.organization &&
       (!dateRange ||
         (clean(row[f.status]) === src.approved &&
           clean(row[f.cancel]) === src.notCancelled)),
   );
+  if (sample && (result.length > 1 || matched.length !== result.length))
+    bad("抽样结果超量或与配置的组织和单据状态不符");
+  return matched;
+}
+
+function masterName(input) {
+  const name = clean(input);
+  if (!name || /[<>\u0000-\u001f]/.test(name)) bad("金蝶主数据名称无效");
+  return name;
 }
 
 async function names(client, mapping, src, base, stats) {
   const known = new Set(base.map((r) => businessCode(r.code)));
+  if (!known.size) {
+    Object.assign(stats, { matched: 0, unmatched: 0 });
+    return [];
+  }
   const f = src.fields,
     updates = new Map();
   for (const row of await rows(client, mapping, src)) {
     const code = businessCode(row[f.code]);
     if (!known.has(code) || !code) continue;
-    const name = clean(row[f.name]);
-    if (!name || /[<>\u0000-\u001f]/.test(name)) bad("金蝶主数据名称无效");
+    const name = masterName(row[f.name]);
     if (updates.has(code) && updates.get(code) !== name)
       bad("金蝶同一编码存在冲突名称");
     updates.set(code, name);
@@ -273,49 +288,134 @@ async function shipments(client, mapping, tables, stats) {
   });
 }
 
+function connectionOptions(env, fetchImpl) {
+  return {
+    baseUrl: env.KINGDEE_BASE_URL,
+    acctId: env.KINGDEE_ACCT_ID,
+    username: env.KINGDEE_USERNAME,
+    password: env.KINGDEE_PASSWORD || undefined,
+    appId: env.KINGDEE_APP_ID || undefined,
+    appSecret: env.KINGDEE_APP_SECRET || undefined,
+    expectedDataCenterName: env.KINGDEE_EXPECTED_DATA_CENTER_NAME || undefined,
+    lcid: Number(env.KINGDEE_LCID || 2052),
+    timeoutMs: Number(env.KINGDEE_TIMEOUT_MS || 15000),
+    fetchImpl,
+  };
+}
+
+export function clientFromEnv(env = process.env, { fetchImpl } = {}) {
+  return createKingdeeClient(connectionOptions(env, fetchImpl));
+}
+
+// A failed logout must not hide an earlier identity, query or validation error.
+export async function withSession(client, run) {
+  let completed = false;
+  try {
+    const result = await run(client);
+    completed = true;
+    return result;
+  } finally {
+    try {
+      await client.logout();
+    } catch (error) {
+      if (completed) throw error;
+    }
+  }
+}
+
+// Probe the exact configured projection, without loading a Feishu book or
+// returning row contents. Empty is inconclusive, not proof of a valid mapping.
+export async function sampleKingdee(env = process.env, { fetchImpl } = {}) {
+  const mapping = await readKingdeeMapping(env.CRM_KINGDEE_MAPPING);
+  const s = mapping.shipments;
+  const end = env.CRM_AS_OF;
+  if (s?.enabled && (!isDay(end) || end < s.fromDate))
+    invalid("抽样出库须配置有效的 CRM_AS_OF，且不能早于提取起点");
+  return withSession(clientFromEnv(env, { fetchImpl }), async (client) => {
+    await client.verifyAccount();
+    const checks = {};
+    async function probe(key, src, range) {
+      const data = await rows(client, mapping, src, range, { sample: true });
+      checks[key] = { count: data.length, verified: data.length === 1 };
+      if (!data.length) return;
+      const row = data[0],
+        f = src.fields;
+      const validId = (id) => /^[1-9]\d*$/.test(clean(id));
+      if (!validId(row[f.id])) bad("抽样记录内码无效");
+      if (!range) {
+        if (!businessCode(row[f.code]) || typeof row[f.name] !== "string")
+          bad("抽样主数据缺少编码或名称");
+        masterName(row[f.name]);
+        return;
+      }
+      if (
+        !validId(row[f.line]) ||
+        !businessCode(row[f.customer]) ||
+        !businessCode(row[f.product])
+      )
+        bad("抽样明细缺少分录内码、客户或物料编码");
+      const date = businessDate(row[f.date]);
+      if (date < range.start || date > range.end) bad("抽样日期超出范围");
+      const amount = money(row[f.amount]);
+      if (key === "shipments" && s.returnMode === "separate" && amount < 0)
+        bad("独立退货口径下出库额不能为负数");
+    }
+    for (const key of ["customers", "products"])
+      if (mapping[key]?.enabled) await probe(key, mapping[key]);
+    if (s?.enabled) {
+      const range = { start: s.fromDate, end };
+      await probe("shipments", s, range);
+      if (s.returnMode === "separate") await probe("returns", s.returns, range);
+    }
+    return { verified: Object.values(checks).every((c) => c.verified), checks };
+  });
+}
+
+async function overlay(client, mapping, raw) {
+  const tables = { ...raw.tables },
+    stats = {};
+  for (const key of ["customers", "products"]) {
+    if (mapping[key]?.enabled) {
+      stats[key] = {};
+      tables[key] = await names(
+        client,
+        mapping,
+        mapping[key],
+        tables[key],
+        stats[key],
+      );
+    }
+  }
+  if (mapping.shipments?.enabled) {
+    stats.shipments = {};
+    tables.shipments = await shipments(
+      client,
+      mapping,
+      tables,
+      stats.shipments,
+    );
+  }
+  return { ...raw, tables, stats: { ...raw.stats, kingdee: stats } };
+}
+
 export async function withKingdee(
   baseSource,
   env = process.env,
   { fetchImpl } = {},
 ) {
   const mapping = await readKingdeeMapping(env.CRM_KINGDEE_MAPPING);
-  const client = createKingdeeClient({
-    baseUrl: env.KINGDEE_BASE_URL,
-    acctId: env.KINGDEE_ACCT_ID,
-    username: env.KINGDEE_USERNAME,
-    password: env.KINGDEE_PASSWORD,
-    lcid: Number(env.KINGDEE_LCID || 2052),
-    timeoutMs: Number(env.KINGDEE_TIMEOUT_MS || 15000),
-    fetchImpl,
-  });
+  const options = connectionOptions(env, fetchImpl);
+  // Validate at startup. Each app refresh owns its session, including when
+  // two loads overlap. Legacy password clients retain their cookie reuse.
+  let prepared = createKingdeeClient(options);
   return {
     name: "bitable+kingdee",
     async load() {
       const raw = await baseSource.load();
-      const tables = { ...raw.tables },
-        stats = {};
-      for (const key of ["customers", "products"]) {
-        if (mapping[key]?.enabled) {
-          stats[key] = {};
-          tables[key] = await names(
-            client,
-            mapping,
-            mapping[key],
-            tables[key],
-            stats[key],
-          );
-        }
-      }
-      if (mapping.shipments?.enabled) {
-        stats.shipments = {};
-        tables.shipments = await shipments(
-          client,
-          mapping,
-          tables,
-          stats.shipments,
-        );
-      }
-      return { ...raw, tables, stats: { ...raw.stats, kingdee: stats } };
+      if (!options.appId) return overlay(prepared, mapping, raw);
+      const client = prepared ?? createKingdeeClient(options);
+      prepared = null;
+      return withSession(client, (c) => overlay(c, mapping, raw));
     },
   };
 }
