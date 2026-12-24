@@ -56,7 +56,7 @@
         "status": "FDocumentStatus",
         "cancel": "FCancelStatus",
         "date": "FDate",
-        "customer": "FReturnCustId.FNumber",
+        "customer": "FRetcustId.FNumber",
         "product": "FMaterialID.FNumber",
         "amount": ""
       }

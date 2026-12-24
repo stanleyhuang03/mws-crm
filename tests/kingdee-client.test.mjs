@@ -49,7 +49,14 @@ test("金蝶只发两种读取请求，复用及轮换会话，稳定跨页映�
       });
     return new Response('[[9007199254740993,1,"B"]]');
   });
-  assert.deepEqual(Object.keys(client), ["query"]);
+  assert.deepEqual(Object.keys(client), [
+    "query",
+    "sample",
+    "verifyAccount",
+    "currentOrganization",
+    "describe",
+    "logout",
+  ]);
   const rows = await client.query(spec);
   assert.deepEqual(rows, [
     { FID: 5, FEntryID: 1, "FProduct.FNumber": "A" },
