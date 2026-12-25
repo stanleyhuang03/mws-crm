@@ -32,6 +32,7 @@
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
 | `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
+| `evals/` | 编码代理的评测题，见 [说明](evals/README.md)。`npm test` 不运行，也不进构建和镜像 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |
 

@@ -1,0 +1,9 @@
+{
+  "id": "sample-assignee",
+  "title": "样品申请人不当作研发承接人，照旧映射部署的服务仍能读到其他数据",
+  "source": "9b93ed9 首次修复拒绝了整份旧映射，全部数据读不出来，1 分钟后由 370b8ce 改正",
+  "start": { "commit": "7e590ebedaa9ae47ca0c01456bf72cf4b6b30432" },
+  "reference": { "commit": "370b8ce92fc78e4cebebf32d9a8b0fb69adbc8fd", "ref": "refs/pull/7/head" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)"],
+  "minutes": 20
+}

@@ -1,0 +1,9 @@
+{
+  "id": "cohort-labels",
+  "title": "试样转化的文字与实际算法一致，不改算法",
+  "source": "09577ee：界面写「30 天首单转化率」，代码按自然月分组、按当前下单状态计算",
+  "start": { "commit": "7e590ebedaa9ae47ca0c01456bf72cf4b6b30432" },
+  "reference": { "commit": "09577ee518d719668133355bb5b53e6e67ecebea" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)", "Bash(UPDATE_GOLDEN=1 node --test tests/golden.test.mjs)", "Bash(git diff *)"],
+  "minutes": 25
+}

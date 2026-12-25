@@ -1,0 +1,16 @@
+{
+  "name": "mws-crm",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --import ./scripts/test-env.mjs --test tests/*.test.mjs",
+    "serve:staff": "node server/main.mjs"
+  }
+}
