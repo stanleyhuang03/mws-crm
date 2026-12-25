@@ -51,7 +51,11 @@ function dealerPlans() {
     lead = esc(owners[r.p]),
     core = prods[r.product],
     fresh = esc(p.launchProduct),
-    ytd = quarters?.length && quarters.every(Number.isFinite)?sum(quarters, (n) => n):null;
+    // The running quarter comes from the same shipment figure as the 本季 card;
+    // the plan table only supplies the closed quarters.
+    thisQuarter = Math.floor((month - 1) / 3),
+    orders = (quarters ?? []).map((v, k) => (k === thisQuarter && Number.isFinite(actual) ? actual : v)),
+    ytd = orders.length && orders.every(Number.isFinite)?sum(orders, (n) => n):null;
   const summary = facts([
     [amountLabel("本季订单", "本季净出库额"), wan(actual),'目标 '+wan(target)+' · '+gap(actual,target)],
     ['有效网点',count(shops),'目标 '+count(shopGoal)],
@@ -61,11 +65,11 @@ function dealerPlans() {
     amountLabel("全年订单进度", "全年净出库额进度"),
     gridTable(
       ["季度", amountLabel("订单额", "净出库额"), "目标", "达成率"],
-      (quarters??[]).map((v, k) => [
+      orders.map((v, k) => [
         (k + 1) + " 季度",
         wan(v),
-        k===Math.floor((month-1)/3)?wan(target):"—",
-        k===Math.floor((month-1)/3)?rate(v,target):"—",
+        k===thisQuarter?wan(target):"—",
+        k===thisQuarter?rate(v,target):"—",
       ]),
     ), '<small>年度累计 '+wan(ytd)+' / '+wan(r.annualTarget)+'</small>',
   );
