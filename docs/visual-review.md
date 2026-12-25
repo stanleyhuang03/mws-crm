@@ -19,4 +19,4 @@
 4. 对照上次通过版本同名截图，记录可复现现象、预期、尺寸、岗位、点击顺序、截图及负责人。小修拆分提交，补回归用例，复跑同一场景。涉及业务口径和大范围布局的改动单独提草稿。
 5. 自动化通过仅代表已覆盖断言。清晰度、节奏和视觉主次需要独立试用者复核。
 
-本地需 Node 24、Playwright 1.56.1、Chrome 和中文字体。设置 BROWSER_PATH 指向 Chrome 可执行文件并运行 node scripts/visual.mjs。报告写入 test-results/visual。端口 4173 必须可用。巡检按「宽度 × 岗位 × 入口页」拆成 72 个互不共享状态的单元并行运行，默认并发等于核数，至少为 3；用 VISUAL_JOBS 指定并发，VISUAL_JOBS=1 便于单步排查。report.json 的 checks 列出全部检查编号，可用来核对两次运行的覆盖范围。
+本地需 Node 24、Playwright 1.56.1、Chrome 和中文字体。设置 BROWSER_PATH 指向 Chrome 可执行文件并运行 node scripts/visual.mjs。报告写入 test-results/visual。端口 4173 必须可用。
