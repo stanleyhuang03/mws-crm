@@ -30,7 +30,7 @@
 | staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师，加上名下有客户的其他人员）、engineers、monthlyTargets；r.p |
 | products | 产品编码 | name、need、reported：多维表格，按金蝶物料组归并，不是 SKU | meta.products（reported）、矩阵 solutions（全部）；r.product |
 | families | 产品族编码 | name：多维表格 | meta.families（名称，按编码排序）；采购矩阵列序 j 与之一致，界面列名一律取自这里 |
-| flows | 流程名 | url、kind：多维表格；url 域名须在映射文件 flowHosts 内 | meta.flows 只给 `{kind, via:"server"}`，网址留在服务端 |
+| flows | 流程名 | 可选，仅静态演示使用。员工服务的 meta.flows 来自流程注册表（`CRM_FLOWS_CONFIG`），不需要这张表 | meta.flows 只给 `{kind, via:"server"}`，网址留在服务端 |
 
 ### 客户
 
