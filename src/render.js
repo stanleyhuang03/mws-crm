@@ -22,7 +22,6 @@ function moveChanges(old) {
   const opts = { duration: 220, easing: "cubic-bezier(.22,.7,.2,1)" };
   const line = root.querySelector(".channelNav .current");
   if (old.tab && line && old.title !== line.textContent) {
-    const rect = line.getBoundingClientRect();
     line.animate?.(
       [{ backgroundPosition: "0% 0%", opacity: 0.7 }, { opacity: 1 }],
       opts,
@@ -76,7 +75,7 @@ function draw(scroll = false) {
     title = ["我的工作台", "区域经营概览", "产品经营概览", "研发项目组合"][
       S.role
     ];
-  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", areas.map((a) => a + "大区"), "大区") : S.role === 0 ? owners[S.person] : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>" + samplePeriod + "</small>" : pick("q", periods.map((p) => p.label), "期间")}</div></div>`;
+  const heading = `<div class="spread lead"><h1>${S.track ? routes[S.track] : title}</h1><div class="wrap">${S.role === 1 && access.preview ? pick("region", areas.map((a) => a + "大区"), "大区") : ""}${S.track === 2 ? terminalPick() : ""}${rd ? "<small>" + samplePeriod + "</small>" : pick("q", periods.map((p) => p.label), "期间")}</div></div>`;
   let content =
     S.catalogId != null
       ? catalogScreen()

@@ -641,19 +641,9 @@ function readOnlyContext(r) {
   );
 }
 
-S.track = 1;
-S.queue = 0;
 const routes = ["经营总览", "经销商经营", "终端客户经营"];
-const channels = ["经销渠道", "终端客户"],
-  units = ["经销商", "终端"];
 const fresh = ["新经销商", "终端新项目", "经销商项目"],
   held = ["存量经销商", "已供货终端"];
-const labelsForWork = [
-  "核实库存与补货",
-  "确认铺货与二购",
-  "核实用量变化",
-  "推进下一阶段",
-];
 const rolesGuide = [
   [
     "逐户核库存、网点和下一次补货",

@@ -92,10 +92,10 @@ function tierRules() {
     !tiersKnown(),
   );
 }
+// By tier, then last year's amount; this month's amount while tiers are unknown (byTier).
+const rankedCustomers = () => scope().slice().sort(byTier);
 function customerList() {
-  const rs = scope()
-    .slice()
-    .sort(byTier);
+  const rs = rankedCustomers();
   if (!tiersKnown()) S.grade = 0;
   const tabs =
     '<div class="seg tierTabs">' +
@@ -222,10 +222,7 @@ async function showCatalog() {
 function customerPage() {
   const r = scope().find((x) => x.id === S.plan);
   if (!r) return customerList();
-  if (hasAccountPlan(r)) {
-    if (S.track === 1 && r.dealerPlan) return dealerPlans();
-    if (S.track === 2 && r.terminalPlan) return keyPlans();
-  }
+  if (hasAccountPlan(r)) return r.ch === 1 ? dealerPlans() : keyPlans();
   const x = (related.get(r.id) || []).find((t) => t.p === r.p && t.type % 2 === 0),
     projects =
       r.ch === 1 ? [] : opportunities(r);

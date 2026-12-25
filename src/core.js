@@ -34,23 +34,7 @@ function useMeta(meta) {
   );
   samplePeriod = Number(sampleMonths[0].slice(-2)) + " 至 " + month + " 月寄样";
 }
-const S = {
-  role: 0,
-  channel: 1,
-  search: "",
-  form: false,
-  q: 0,
-  person: 0,
-  region: 0,
-  kind: 0,
-  tab: 0,
-  mode: 0,
-  limit: 5,
-  detail: null,
-  list: null,
-  info: false,
-  notice: "",
-};
+const S = {};
 function feature(name) {
   return access.meta?.features?.[name] === true;
 }
@@ -137,14 +121,7 @@ function scope() {
           : true),
   );
 }
-const task = (r) =>
-  isRD()
-    ? !r.won
-    : S.role === 0
-      ? true
-      : S.role === 1
-        ? r.priority || r.owner === "区域经理"
-        : (r.exec && cur(r) > 0) || r.owner === "项目负责人";
+const task = (r) => !r.won;
 const people = (rs) => [...new Set(rs.map((r) => r.p))],
   target = (rs) =>
     S.channel ? 0 : sum(people(rs), (p) => goal[p]) * (S.q ? 3 : 1),
@@ -167,36 +144,20 @@ const pill = (label, bad = false, good = false) =>
         : r.due === day
           ? pill("今日到期")
           : pill("待跟进");
-function pick(key, labels, aria) {
-  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${S[key] === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+function pick(key, labels, aria, now = S[key]) {
+  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${now === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
-function seg(key, labels) {
-  return `<div class="seg">${labels
-    .map((l, i) =>
-      cmd(
-        () => {
-          S[key] = i;
-          S.limit = 5;
-          draw();
-        },
-        l,
-        S[key] === i ? "sel" : "",
-        `aria-pressed="${S[key] === i}"`,
-      ),
-    )
+function tabGroup(labels, active, choose, cls = "seg") {
+  return `<div class="${cls}">${labels
+    .map((l, i) => cmd(() => choose(i), l, active === i ? "sel" : "", `aria-pressed="${active === i}"`))
     .join("")}</div>`;
 }
-function back() {
-  Object.assign(S, {
-    list: null,
-    detail: null,
-    info: false,
-    limit: 5,
-    tab: 0,
-    notice: "",
+const seg = (key, labels) =>
+  tabGroup(labels, S[key], (i) => {
+    S[key] = i;
+    S.limit = 5;
+    draw();
   });
-  draw();
-}
 function go(title, rs, desc = "", mode = "sales") {
   S.list = { title, rs, desc, mode };
   S.detail = null;
@@ -222,10 +183,7 @@ const symbols = {
   people:
     "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4a3.5 3.5 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2",
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  late: "M12 7v6m0 3v.2M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0",
   now: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2zM7 3v4m10-4v4M3 10h18M8 14h3v3H8z",
-  future: "M12 7v5l4 2m5-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
-  add: "M5 12h14M12 5v14",
   info: "M12 11v6m0-10v.2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6",
 };
@@ -424,7 +382,7 @@ function newDealers() {
           esc(prods[x.product]),
           phase(x),
           x.stage < 3 ? "尚未铺货" : Number.isFinite(x.stores) && Number.isFinite(x.launch) ? x.stores + " / " + x.launch : "暂无",
-          typeof dealerHint === "function" ? dealerHint(x, {firstOrder: 3, repeat: 6}) : advice(x),
+          dealerHint(x, {firstOrder: 3, repeat: 6}),
           x.due,
         ]),
       ),
@@ -482,8 +440,8 @@ function shell() {
         <div><strong>${esc(owner || roles[S.role])}</strong>${role}</div>
       </div>
       <div class="railTools">
-        <div class="spaceSlot">${typeof spaceControl === "function" ? spaceControl() : ""}</div>
-        <div class="guideSlot">${typeof guideControl === "function" ? guideControl() : ""}</div>
+        <div class="spaceSlot">${spaceControl()}</div>
+        <div class="guideSlot">${guideControl()}</div>
       </div>
       ${inbox}
     </div>

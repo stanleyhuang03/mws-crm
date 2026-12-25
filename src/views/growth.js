@@ -70,19 +70,7 @@ function crossGrid(rs) {
     if (focus)
       root.querySelector(".xgInfo")?.scrollIntoView?.({ block: "nearest" });
   }
-  const mode =
-    '<div class="seg">' +
-    ["户内占比", "金额（万元）"]
-      .map((l, i) =>
-        cmd(
-          () => repaint({ xMode: i }),
-          l,
-          i === +amount ? "sel" : "",
-          `aria-pressed="${i === +amount}"`,
-        ),
-      )
-      .join("") +
-    "</div>";
+  const mode = tabGroup(["户内占比", "金额（万元）"], +amount, (i) => repaint({ xMode: i }));
   const tabs =
     '<div class="xgTabs">' +
     filters
@@ -293,20 +281,7 @@ function growthPage(rs) {
     draw();
   }
   const grHeader =
-    '<div class="wrap"><label class="pick"><select aria-label="增长分析渠道" data-set="scopeChannel">' +
-    chs
-      .map(
-        (c, i) =>
-          '<option value="' +
-          i +
-          '" ' +
-          (S.channel === i ? "selected" : "") +
-          ">" +
-          c +
-          "</option>",
-      )
-      .join("") +
-    "</select></label>" +
+    '<div class="wrap">' + pick("scopeChannel", chs, "增长分析渠道", S.channel) +
     (S.role === 1 && access.preview
       ? pick("region", areas.map((a) => a + "大区"), "大区")
       : "") +
@@ -387,19 +362,7 @@ function growthPage(rs) {
     (x) =>
       (owner == null || x.r.p === owner) && (family == null || x.j === family),
   );
-  const tabs =
-    '<div class="seg">' +
-    ["客户", "产品族", "团队", "协作明细"]
-      .map((label, i) =>
-        cmd(
-          () => change({ gView: i }),
-          label,
-          view === i ? "sel" : "",
-          'aria-pressed="' + (i === view) + '"',
-        ),
-      )
-      .join("") +
-    "</div>";
+  const tabs = tabGroup(["客户", "产品族", "团队", "协作明细"], view, (i) => change({ gView: i }));
   const heading =
     (chosen == null ? amountLabel("全部订单", "全部净出库额") : names[chosen]) +
     (owner != null ? " · " + esc(owners[owner]) : "") +

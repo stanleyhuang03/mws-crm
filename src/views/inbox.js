@@ -178,22 +178,16 @@ function navTracks() {
     .join("")}</nav>`;
 }
 function changeRole(i) {
-  if (!access.preview) i = access.role;
   Object.assign(S, freshPage(), {
     role: i,
     track: i === 0 ? 1 : 0,
     channel: i === 0 ? 1 : 0,
-    queue: 0,
-    kind: 0,
-    mode: 0,
-    form: false,
-    search: "",
-    confirm: false,
     region: access.region,
     person: access.person,
-    q: 0,
+    tab: 0,
+    limit: 5,
   });
-  back();
+  draw();
 }
 const mine = () =>
   portfolio.filter(
@@ -308,7 +302,6 @@ function performance(rows) {
         return cmd(
           () => {
             S.queue = selected ? 0 : 8 + i;
-            S.search = "";
             draw();
           },
           `<span>${name}</span><strong>${value}<em>${value === "暂无" ? "" : unit}</em></strong><small>${note}</small>`,
@@ -340,21 +333,13 @@ function quickRows(all) {
               !r.done && r.due === day && (actionable(r) || r.note),
               !r.done && (!(actionable(r) || r.note) || r.due > day),
             ][S.queue],
-        ),
-    cut = S.search.trim().toLowerCase();
+        );
   const tasks = new Map(inboxItems().map((x) => [x.id, x]));
-  const list = arr.filter((r) =>
-    [r.client, r.app, prods[r.product], r.note || "", r.saleOnly ? "" : block(r), chs[r.ch]]
-      .join(" ")
-      .toLowerCase()
-      .includes(cut),
-  );
   return `<div class="deskTable">${
     S.queue >= 5
       ? cmd(
           () => {
             S.queue = 0;
-            S.search = "";
             draw();
           },
           (metric
@@ -364,8 +349,8 @@ function quickRows(all) {
         )
       : ""
   }<div class="deskRow deskHead"><span>客户 / 产品</span><span>${metric && S.queue < 10 ? amountLabel("订单额 / 同比", "净出库额 / 同比") : d ? "库存或铺货进度" : "应用或项目阶段"}</span><span>下一步</span><span>跟进状态</span><span>操作</span></div>${
-    list.length
-      ? list
+    arr.length
+      ? arr
           .map((r) => {
             if (r.saleOnly) {
               // A customer with orders but no stock or usage record: still one row.

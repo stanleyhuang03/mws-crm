@@ -240,9 +240,5 @@ root.addEventListener("input", (e) => {
   if (!node) return;
   if (S.searchStart != null) actions.length = S.searchStart;
   else S.searchStart = actions.length;
-  node.innerHTML = customersTable(
-    scope()
-      .slice()
-      .sort(byTier),
-  );
+  node.innerHTML = customersTable(rankedCustomers());
 });
