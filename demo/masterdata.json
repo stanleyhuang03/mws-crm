@@ -76,9 +76,11 @@
       "declinePct": 20,
       "declineWindows": 2,
       "monthToDateFromDay": 11,
+      "declineOrderSlack": 0,
       "sampleStallDays": 14,
       "rdReplyDays": 7,
       "dealerMinAnnualWan": 5,
+      "terminalMinAnnualWan": 0,
       "visitQuietDays": 14
     }
   },

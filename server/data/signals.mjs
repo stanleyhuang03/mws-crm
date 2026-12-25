@@ -21,9 +21,11 @@ export const DEFAULT_SIGNAL_POLICY = Object.freeze({
   declinePct: 20,
   declineWindows: 2,
   monthToDateFromDay: 11,
+  declineOrderSlack: 0,
   sampleStallDays: 14,
   rdReplyDays: 7,
   dealerMinAnnualWan: 5,
+  terminalMinAnnualWan: 0,
   visitQuietDays: 14,
 });
 /** Share of trailing-12-month revenue covered by the "top accounts" monitored set. */
@@ -240,9 +242,12 @@ export function weightedMedian(parts) {
  * (on the 1st, with T−1 data, it is empty and reads −100%), so only complete
  * months are compared. From that day on the current partial month is included,
  * prorated to a full month (amount × daysInMonth / asOf day).
+ * `slack` (千元, usually one usual order): a month counts as down only if it would
+ * still be down with that much added. A customer on two or three orders a month
+ * swings ±1 order between calendar months without anything having changed.
  * @returns {{changes:number[], fired:boolean, prorated:boolean}|null} null = not enough history
  */
-export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, declinePct, monthToDateFromDay = 1) {
+export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, declinePct, monthToDateFromDay = 1, slack = 0) {
   const w = Math.max(1, Math.round(windows));
   const partial = asOfDayOfMonth >= monthToDateFromDay;
   const end = partial ? asOfMonth : asOfMonth - 1;
@@ -251,12 +256,15 @@ export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, decline
     return mi === asOfMonth ? (a * dim) / asOfDayOfMonth : a;
   };
   const changes = [];
+  let robust = true;
   for (let k = w - 1; k >= 0; k--) {
     const prev = amt(end - k - 1);
     if (!(prev > 0)) return null;
     changes.push(amt(end - k) / prev - 1);
+    // Would the month still be down if one more usual order had landed in it?
+    if (!((amt(end - k) + slack) / prev - 1 < -declinePct / 100)) robust = false;
   }
-  return { changes, fired: changes.every((c) => c < -declinePct / 100), prorated: partial && asOfDayOfMonth < dim };
+  return { changes, fired: robust && changes.every((c) => c < -declinePct / 100), prorated: partial && asOfDayOfMonth < dim };
 }
 
 /**
@@ -444,7 +452,8 @@ export function cliff(ctx, measures = measure(ctx)) {
       parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库` + stockUpNote(x.cadence, factor));
     }
     const { month, dom, dim } = ctx.data;
-    const dec = decline(x.months, month, dom, dim, p.declineWindows, p.declinePct, p.monthToDateFromDay);
+    const slack = p.declineOrderSlack * (x.cadence?.usualOrder ?? 0);
+    const dec = decline(x.months, month, dom, dim, p.declineWindows, p.declinePct, p.monthToDateFromDay, slack);
     if (dec?.fired)
       parts.push(`近 ${dec.changes.length} 个${dom < p.monthToDateFromDay ? "完整" : ""}月出库环比 ${dec.changes.map(pct).join("、")}` +
         (dec.prorated ? `（本月按 ${dom}/${dim} 天折算）` : ""));
@@ -481,7 +490,10 @@ export function replenish(ctx, measures = measure(ctx)) {
   const out = [];
   for (const x of measures.values()) {
     const c = ctx.customer.get(x.code);
-    if (c?.channel !== DEALER || wan(x.t12) < p.dealerMinAnnualWan || !x.cadence) continue;
+    // Dealers above dealerMinAnnualWan; terminals only when a floor is set (terminalMinAnnualWan > 0).
+    const dealer = c?.channel === DEALER;
+    const floor = dealer ? p.dealerMinAnnualWan : p.terminalMinAnnualWan > 0 ? p.terminalMinAnnualWan : Infinity;
+    if (!c || wan(x.t12) < floor || !x.cadence) continue;
     const factor = stockUpFactor(x.cadence, p);
     const over = overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio, factor);
     if (!(over > 0)) continue;
@@ -496,9 +508,11 @@ export function replenish(ctx, measures = measure(ctx)) {
       reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}` +
         (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算：近 ${x.cadence.months} 个有出库月份单均额的中位数）。` : "。"),
       source: ctx.data.source,
-      action: factor > 1
-        ? "上一次是备货量：先核实经销商的动销和剩余库存，再谈下一单，不要直接催补货。"
-        : "联系经销商确认库存与补货计划" + (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算）。` : "。"),
+      action: !dealer
+        ? "联系客户确认用量变化和下一单日期" + (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算）。` : "。")
+        : factor > 1
+          ? "上一次是备货量：先核实经销商的动销和剩余库存，再谈下一单，不要直接催补货。"
+          : "联系经销商确认库存与补货计划" + (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算）。` : "。"),
       flow: "拜访记录",
     }));
   }

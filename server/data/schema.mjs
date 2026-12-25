@@ -29,8 +29,8 @@ export const ASSIGNEE_ROLES = ["区域经理", "项目负责人"];
 /** Policy gates (types.mjs Features). Missing in master data = off. */
 export const FEATURES = ["downstreamNames", "keyContacts", "walletShare", "customerStrategy", "betRanking"];
 export const SIGNAL_POLICY = [
-  "minOrdersForInterval", "lateRatio", "severeRatio", "stockUpMinRatio", "stockUpCap", "declinePct", "declineWindows", "monthToDateFromDay",
-  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan", "visitQuietDays",
+  "minOrdersForInterval", "lateRatio", "severeRatio", "stockUpMinRatio", "stockUpCap", "declinePct", "declineWindows", "monthToDateFromDay", "declineOrderSlack",
+  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan", "terminalMinAnnualWan", "visitQuietDays",
 ];
 
 const f = (type, opts = {}) => ({ type, required: true, ...opts });

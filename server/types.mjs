@@ -90,7 +90,8 @@
  * @property {1|2|3} severity    3 = act today
  * @property {string} reason     one sentence, with the numbers that triggered it
  * @property {string} source     e.g. "金蝶出库 · 数据截至 2026-12-14" (the date the data runs to, not today)
- * @property {string} action     the suggested next step
+ * @property {string} action     the suggested next step (pages may replace it for a replenish card when the
+ *                               dealer's own stock case reports an overhang: src/caseRules.js signalAction)
  * @property {string} [flow]     flow name to open (key of meta.flows)
  */
 

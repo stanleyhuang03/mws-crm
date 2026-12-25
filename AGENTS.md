@@ -30,8 +30,8 @@
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
-| `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
+| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`signal-replay.mjs` 信号规则的试点规模回放、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
+| `tests/` | `node:test` 测试；`golden.json` 是界面基线；`signal-scenarios.*` 是信号场景集（预期判断 + 已知缺口清单） |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |
 
@@ -99,7 +99,7 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 
 ### 新增一条信号规则
 
-按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，注册到 `RULES` 和 `KIND_ORDER`；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。
+按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，注册到 `RULES` 和 `KIND_ORDER`；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。改动任何信号规则或阈值，都要在场景集（`tests/signal-scenarios.*`）和回放（`node scripts/signal-replay.mjs`）上量出前后：每人每天卡片数、健康客户占比、真停单报出数；场景集里仍判错的窗口留在 `KNOWN_GAPS`，不删除。
 
 ### 新增一个流程或表单
 

@@ -619,6 +619,33 @@ test("works on the real normalized dataset + buildViewModel output (demo fixture
   assert.equal(vm.sales[out[0].salesId].client, first.name);
 });
 
+// ---------------------------------------------------------------- policy options that are off by default
+test("terminalMinAnnualWan: off by default; when set, a mid-size terminal past its due line gets a late card", () => {
+  const mk = (floor) => {
+    const big = dealer("Z", 3000, "2026-12-15");
+    const rows = monthly("T", docs(every("2026-01-06", 14, "2026-11-03"), 20)); // ≈ 44 万 a year, stopped 42 days ago
+    return world({ customers: [big.customer, { code: "T", name: "终端T", channel: 2 }], shipments: [...big.rows, ...rows], asOf: "2026-12-15",
+      policy: { keyAccountWan: 100, signals: { declinePct: 100, ...(floor !== undefined && { terminalMinAnnualWan: floor }) } } });
+  };
+  assert.deepEqual(computeSignals(mk()), [], "no rule covers a 20–100 万 terminal by default");
+  const out = computeSignals(mk(20));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 3]]);
+  assert.match(out[0].action, /^联系客户确认用量变化和下一单日期/);
+  assert.deepEqual(computeSignals(mk(60)), [], "below the floor");
+});
+
+test("declineOrderSlack: off by default; when set, a month is down only if one more usual order would not close the gap", () => {
+  // Key terminal, 45 千元 an order: 3 orders, then 2, then 1 by the 20th. Calendar noise, not a decline.
+  const rows = [...months("K", prior2025), ...monthly("K", docs(["2026-09-02", "2026-09-14", "2026-09-28", "2026-10-12", "2026-10-26", "2026-11-09"], 45))];
+  const mk = (slack) => world({ customers: [{ code: "K", name: "大客户" }], shipments: rows, asOf: "2026-11-20",
+    policy: { keyAccountWan: 100, signals: { lateRatio: 9, ...(slack !== undefined && { declineOrderSlack: slack }) } } });
+  assert.match(computeSignals(mk())[0].reason, /近 2 个月出库环比 −33%、−25%/);
+  assert.deepEqual(computeSignals(mk(1)), []);
+  const d = decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 30);
+  assert.equal(d.fired, true, "40 + 30 is still 30% down");
+  assert.equal(decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 45).fired, false);
+});
+
 // ---------------------------------------------------------------- a filed visit closes the card for a while
 test("visit: a filed 拜访记录 quietens the customer's cards for visitQuietDays, then the card returns and says so", () => {
   const last = "2026-10-01"; // key account K, 30-day rhythm: late from day 46
