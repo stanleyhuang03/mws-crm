@@ -209,6 +209,7 @@ function frontPage() {
     betList(rs, false, inbox, signals) +
     '</div><aside class="context">' +
     monthlyGoal() +
+    dueOrders(rs) +
     channelPulse(rs, risks) +
     "</aside></div>" +
     roll(

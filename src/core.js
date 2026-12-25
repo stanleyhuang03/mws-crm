@@ -281,6 +281,8 @@ const freshPage = () => ({
   riskOnly: false,
   allSignals: false,
   allBets: false,
+  allLanding: false,
+  landGroup: 0,
   expandSales: false,
   showGrid: false,
   xMode: 0,

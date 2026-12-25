@@ -85,6 +85,7 @@ npm run serve:staff
 | 飞书应用配置、权限、事件、验收 | [飞书上线手册](docs/feishu.md) |
 | 规范化表、字段、出库推导、策略开关 | [数据契约](docs/data-contract.md) |
 | 系统信号规则 | [信号规则](docs/signals.md) |
+| 本月落点的算法、证据和局限 | [本月落点](docs/forecast.md) |
 | 模拟数据与性能预算 | [性能基准](docs/performance.md) |
 | 演示数据的推导字段 | [演示推导说明](demo/DERIVED.md) |
 | 产品原则与待管理层决定的政策 | [产品原则](docs/product-principles.md) |

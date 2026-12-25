@@ -3674,3 +3674,264 @@ body {
     line-height: 1.6;
   }
 }
+/* 本月落点: one calm block. Shipped is solid, expected is a tint of the same hue, the gap stays empty. */
+#mws .landing {
+  padding: var(--s24);
+  display: grid;
+  gap: var(--s16);
+}
+#mws .landing .panelHead {
+  margin: 0;
+}
+#mws .landFigures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s20);
+}
+#mws .landFigures > div {
+  display: grid;
+  align-content: start;
+  gap: var(--s4);
+  font-size: 13px;
+  color: var(--mut);
+  min-width: 0;
+}
+#mws .landFigures strong {
+  font-size: 23px;
+  line-height: 1.4;
+  color: var(--ink);
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+#mws .landFigures > div:first-child strong {
+  font-size: 31px;
+  line-height: 1.25;
+}
+#mws .landFigures strong b {
+  font-weight: inherit;
+}
+#mws .landFigures small {
+  font-size: 12px;
+}
+#mws .landBar {
+  position: relative;
+  display: flex;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--track);
+}
+#mws .landBar i {
+  height: 100%;
+  background: var(--line);
+  border-radius: 4px 0 0 4px;
+}
+#mws .landBar i.due {
+  background: var(--prev);
+  border-radius: 0;
+  opacity: 0.55;
+}
+/* Range of the landing: a whisker across the end of the bar, never a second fill. */
+#mws .landBar s {
+  position: absolute;
+  top: 50%;
+  height: 8px;
+  margin-top: -4px;
+  border-inline: 1.5px solid var(--ink);
+  background: linear-gradient(var(--ink), var(--ink)) center / 100% 1.5px no-repeat;
+}
+#mws .landBar b {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--gold);
+}
+#mws .landLegend,
+#mws .landSplit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s8) var(--s20);
+  font-size: 13px;
+}
+#mws .landLegend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: var(--s8);
+  background: var(--line);
+}
+#mws .landLegend i.due {
+  background: var(--prev);
+  opacity: 0.55;
+}
+#mws .landLegend i.gap {
+  background: var(--track);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+#mws .landLegend em {
+  font-style: normal;
+  color: var(--mut);
+  margin-left: var(--s8);
+  font-size: 12px;
+}
+#mws .landSplit {
+  padding-top: var(--s12);
+  border-top: 1px solid var(--edge);
+  color: var(--mut);
+}
+#mws .landSplit span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s4) var(--s8);
+}
+#mws .landSplit b {
+  color: var(--ink);
+  font-weight: 550;
+}
+#mws .landHead {
+  margin-top: var(--s8);
+}
+#mws .landHead h3 {
+  font-size: 15px;
+}
+#mws .dueOrders .dueLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s12);
+  width: 100%;
+  padding-block: var(--s12);
+  border-radius: 0;
+  border-bottom: 1px solid var(--edge);
+  text-align: left;
+}
+#mws .dueLine > span:first-child {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
+#mws .dueLine strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+#mws .dueLine .dueSize {
+  white-space: nowrap;
+  font-weight: 500;
+}
+#mws .dueOrders .dueNote {
+  display: block;
+  margin-top: var(--s12);
+  font-size: 12px;
+  line-height: 1.6;
+}
+#mws .landRows {
+  display: grid;
+  font-size: 14px;
+}
+#mws .landRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 2fr);
+  gap: var(--s16);
+  align-items: start;
+  padding: var(--s12) var(--s12);
+  border-top: 1px solid var(--edge);
+}
+#mws .landRows.plain .landRow {
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr);
+}
+#mws .landRowHead {
+  border-top: 0;
+  background: var(--bg);
+  color: var(--mut);
+  font-size: 13px;
+  border-radius: 6px;
+}
+#mws .landRow small {
+  display: block;
+  margin-top: var(--s4);
+  font-size: 12px;
+}
+#mws .landRow .link {
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#mws .landRow b {
+  font-weight: 550;
+}
+#mws .landRow .meta {
+  display: none;
+}
+@container (max-width:720px) {
+  #mws .landing {
+    padding: var(--s16);
+  }
+  #mws .landFigures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s16);
+  }
+  #mws .landFigures > div:first-child {
+    grid-column: 1 / -1;
+  }
+  #mws .landFigures strong {
+    font-size: 19px;
+  }
+  #mws .landFigures > div:first-child strong {
+    font-size: 27px;
+  }
+  #mws .landLegend em {
+    display: block;
+    margin-left: var(--s20);
+  }
+  /* Two lines per order: who and how much, then when and what counts. */
+  #mws .landRowHead {
+    display: none;
+  }
+  #mws .landRow,
+  #mws .landRows.plain .landRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "who worth" "meta counted";
+    gap: var(--s4) var(--s12);
+    padding-inline: 0;
+  }
+  #mws .landRow .who {
+    grid-area: who;
+  }
+  #mws .landRow .worth {
+    grid-area: worth;
+    text-align: right;
+  }
+  #mws .landRow .counted {
+    grid-area: counted;
+    text-align: right;
+  }
+  #mws .landRow :is(.who, .worth) small {
+    display: none;
+  }
+  #mws .landRow :is(.owner, .usual, .gapDays) {
+    display: none;
+  }
+  #mws .landRow .meta {
+    display: block;
+    grid-area: meta;
+    font-size: 12px;
+    color: var(--mut);
+  }
+  #mws .landRow .counted {
+    font-size: 12px;
+    color: var(--mut);
+  }
+  #mws .landRow .counted b:not(.neg) {
+    font-weight: 400;
+  }
+  #mws .landRow .counted b:not(.neg):before {
+    content: "计入 ";
+  }
+  #mws .landRow .counted small {
+    display: inline;
+    margin-left: var(--s8);
+  }
+}

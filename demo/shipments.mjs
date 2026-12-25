@@ -4,7 +4,8 @@
 // figures the demo screens show. See demo/DERIVED.md, "Demo shipments".
 //
 // Per sales row, consistent with what the screens show for that customer:
-//   - one shipment every `interval` days, the last one `age` days before asOf;
+//   - one shipment every `interval` days, the last one `age` days before asOf; one earlier
+//     shipment in four arrived 15–60 % of an interval late;
 //   - the calendar year before asOf sums to `priorYearWan`;
 //   - Oct..asOf of the current quarter sums to `now[1]`; the current month holds
 //     `now[0]` only when a shipment falls in it (age < day of month), else 0;
@@ -22,6 +23,8 @@ export const HISTORY_MONTHS = 36;
 /** New customers (no prior-year business) start shipping this many months before asOf. */
 const NEW_CUSTOMER_MONTHS = 6;
 const DAY = 86_400_000;
+/** How late the late orders were, as a share of the customer's interval. */
+const LATE = [0.3, 0.6, 0.15, 0.45];
 
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const monthKey = (mi) => Math.floor(mi / 12) + "-" + String((mi % 12) + 1).padStart(2, "0");
@@ -60,9 +63,15 @@ export function demoShipments(data, meta) {
 
     // Shipment dates: every `interval` days back from the last one.
     const months = new Map(); // month index -> {orders, last}
-    for (let t = asOf - r.age * DAY; monthOf(t) >= start; t -= r.interval * DAY) {
+    // One earlier order in four arrived late (LATE, fixed per customer and order), as real
+    // reorders do: without it nobody was ever late, and 本月落点 would read an order one day
+    // overdue as lost. The latest order stays `age` days back; the median interval is unchanged.
+    for (let grid = asOf - r.age * DAY, k = 0; monthOf(grid) >= start; grid -= r.interval * DAY, k++) {
+      const slip = k && (r.id + k) % 4 === 2 ? Math.round(r.interval * LATE[(r.id + (k >> 2)) % LATE.length]) : 0;
+      const t = grid + slip * DAY;
       const m = months.get(monthOf(t)) ?? { orders: 0, last: t };
       m.orders++;
+      if (t > m.last) m.last = t;
       months.set(monthOf(t), m);
     }
 

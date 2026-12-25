@@ -24,6 +24,7 @@
   → deriveFromShipments（仅当提供 shipments，含 orders + orderLines 汇总而来）
   → buildViewModel（稠密序号 + 允许列表 + 策略开关）
   → computeSignals（server/data/signals.mjs，存在时）
+  → computeLanding（server/data/forecast.mjs，仅当提供 shipments）
   → 按请求：scopeSnapshot（岗位范围）
 ```
 
@@ -184,7 +185,7 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | 方法 | 说明 |
 | --- | --- |
 | principal(identity) | 身份 → 岗位，或 null |
-| snapshot(principal) | 岗位快照，含 trends；有 signals 模块时含 signals；meta 另带 loadedAt、stale |
+| snapshot(principal) | 岗位快照，含 trends；有 signals 模块时含 signals；有出库表时含 landing（本月落点，按岗位裁剪，见 [forecast.md](forecast.md)）；meta 另带 loadedAt、stale |
 | matches(principal, query) | 矩阵分页，形状同 filterDemo 去掉 demo |
 | customer(principal, id) | 浏览器 id → `{code, name, channel}`（code 为金蝶客户编码），越权或不存在为 null。用于流程预填 |
 | task(principal, taskId) | 任务 id → `{id, caseId, customer（客户编码）, salesId}`，按所属跟进鉴权，否则 null |

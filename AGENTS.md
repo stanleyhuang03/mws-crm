@@ -27,10 +27,11 @@
 | `server/data/viewmodel.mjs` | 规范化数据 → 浏览器 view-model；字段白名单；策略开关 |
 | `server/data/scope.mjs` | 身份 → 岗位主体；按岗位裁剪；矩阵与客户鉴权 |
 | `server/data/signals.mjs` | 确定性信号规则（见 [signals.md](docs/signals.md)） |
+| `server/data/forecast.mjs` | 本月落点：由出库节奏推算，含回放记录（见 [forecast.md](docs/forecast.md)） |
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
+| `scripts/` | `build.mjs` 构建、`forecast-backtest.mjs` 落点回测、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |

@@ -65,9 +65,25 @@ const CATALOG_ROW = shape(["id", "name", "source", "subject", "links"], { links:
 const TREND_POINT = shape(["offset", "now", "old"]);
 const TREND = shape(["salesIds", "periods"], { periods: TREND_POINT });
 
+// 本月落点 (server/data/forecast.mjs). Amounts are 千元 of shipments; nothing here is entered by anyone.
+const LANDING_ORDER = shape(["salesId", "due", "late", "every", "size", "chance", "amount", "expected"]);
+const LANDING_CELL = shape(["area", "p", "ch", "forecast", "actual", "last", "short", "shortRecent", "expected"]);
+const LANDING = shape(
+  [
+    "month", "monthEnd", "asOf", "state", "festival", "months", "needed", "maxErrorPct", "seasonPct",
+    "replays", "judged", "orders", "cells",
+  ],
+  { orders: LANDING_ORDER, cells: LANDING_CELL },
+);
+/** What a front-line rep receives: own orders due by month end. No odds, no totals, no track record. */
+const LANDING_REP = shape(["month", "monthEnd", "asOf", "orders"], {
+  orders: shape(["salesId", "due", "late", "every", "size"]),
+});
+
 /** Allow-list shapes with every gate on (the demo). */
 export const SHAPES = Object.freeze({
   sales: SALES, portfolio: PORTFOLIO, samples: SAMPLE, catalogRow: CATALOG_ROW, trend: TREND,
+  landing: LANDING, landingRep: LANDING_REP,
 });
 
 /** Fields each policy gate removes, as [shape, field] pairs (types.mjs Features). */
@@ -104,7 +120,7 @@ export function shapesFor(features) {
 }
 
 const FORBIDDEN = /cost|profit|margin|成本|利润|毛利/i;
-for (const root of [SALES, ...PORTFOLIO, SAMPLE, CATALOG_ROW, TREND])
+for (const root of [SALES, ...PORTFOLIO, SAMPLE, CATALOG_ROW, TREND, LANDING, LANDING_REP])
   (function audit(s) {
     for (const name of s.fields) if (FORBIDDEN.test(name)) throw Error("禁止向销售界面输出字段 " + name);
     Object.values(s.nested).forEach(audit);

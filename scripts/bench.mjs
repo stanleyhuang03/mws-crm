@@ -25,6 +25,7 @@ export const BUDGETS = Object.freeze({
   managerSnapshotBytes: 1.5 * 1024 * 1024, // largest region, GET /crm/state
   viewModelMs: 1000, // buildViewModel (median)
   signalsMs: 300, // computeSignals (median)
+  landingMs: 400, // computeLanding incl. six replayed months (median)
   firstRenderMs: 150, // home screen, any role (median), node:vm
 });
 
@@ -50,6 +51,7 @@ async function optional(path, name) {
 }
 const deriveFromShipments = await optional("../server/data/shipments.mjs", "deriveFromShipments");
 const computeSignals = await optional("../server/data/signals.mjs", "computeSignals");
+const computeLanding = await optional("../server/data/forecast.mjs", "computeLanding");
 
 const quantile = (xs, q) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -83,6 +85,8 @@ if (computeSignals)
   await measure("computeSignals", () =>
     computeSignals({ dataset: derived, viewmodel: vm, asOf: derived.asOf, policy: derived.policy.signals ?? {} }),
   );
+if (computeLanding && derived.shipments)
+  await measure("computeLanding", () => computeLanding({ dataset: derived, viewmodel: vm }));
 
 // The real service (same assemble path as production), fed from memory.
 const svc = await createDataService({ source: { name: "synthetic", load: async () => raw }, env: {} });
@@ -162,6 +166,7 @@ const checks = [
   ["manager snapshot JSON", mgr?.bytes, BUDGETS.managerSnapshotBytes, "B"],
   ["buildViewModel", med("buildViewModel"), BUDGETS.viewModelMs, "ms"],
   ["computeSignals", med("computeSignals"), BUDGETS.signalsMs, "ms"],
+  ["computeLanding", med("computeLanding"), BUDGETS.landingMs, "ms"],
   ["first render (max role)", Math.max(...sizes.map((s) => s.renderMs)), BUDGETS.firstRenderMs, "ms"],
 ].map(([name, actual, budget, unit]) => ({ name, actual, budget, unit, ok: actual === undefined || actual <= budget, skipped: actual === undefined }));
 const badRender = sizes.filter((s) => s.badText).map((s) => s.label);

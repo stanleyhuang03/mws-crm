@@ -123,8 +123,14 @@ the view-model and passes these rows to `computeSignals` only, with
 `deriveFromShipments`, so `now`, `old` and `priorYearWan` on screen stay the
 fixture values.
 
+The same rows feed `computeLanding` (`server/data/forecast.mjs`), so the demo's
+本月落点, its order list and its track record come from the production engine;
+"shipped so far" on that block is the fixture `now[0]` the rest of the page shows.
+
 Shapes, per sales row: a shipment every `interval` days, the last one `age`
-days before `asOf`; last calendar year sums to `priorYearWan`; the current
+days before `asOf`, and one earlier shipment in four 15–60 % of an interval
+late (without late orders in the history, an order one day overdue would count
+as lost); last calendar year sums to `priorYearWan`; the current
 quarter sums to `now[1]` and the current month holds `now[0]` only if a
 shipment falls in it. Dealers with `age` in (1, 1.5] × `interval` get a
 `replenish` prompt (the fixture rows whose reason is 补货晚于惯例). Rows listed in
