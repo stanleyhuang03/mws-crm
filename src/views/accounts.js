@@ -1,7 +1,15 @@
 // A key account only opens an annual plan when the source provided one.
 const tierLabels = ["大客户", "重点培育", "常规服务"];
+// 大客户 is defined on last calendar year's net amount. When history does not
+// cover that year the tier is unknown (暂无), not "nobody qualifies".
+const tiersKnown = () => hasPriorCalendarYear();
 const qualified = (r) =>
-  Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
+  tiersKnown() && Number.isFinite(r?.priorYearWan) && r.priorYearWan >= access.meta.policy.keyAccountWan;
+const lastYearNet = (r, prefix = "") =>
+  !tiersKnown() ? "无基期" : r.isNew ? "本年新增" : Number.isFinite(r.priorYearWan) ? prefix + fmtWan(r.priorYearWan) : "暂无";
+const byTier = (a, b) => tiersKnown()
+  ? tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan
+  : b.now[0] - a.now[0];
 function hasAccountPlan(r) {
   return qualified(r) && Number.isFinite(r.targets?.[1]) && Number.isFinite(r.annualTarget)
     && !!(r.ch===1?r.dealerPlan:r.terminalPlan);
@@ -61,6 +69,7 @@ function tierOf(r) {
   return qualified(r) ? 0 : betsFor(r).length ? 1 : 2;
 }
 function tierBadge(r) {
+  if (!tiersKnown()) return '<span class="tier">分级暂无</span>';
   const i = tierOf(r);
   return '<span class="tier t' + i + '">' + tierLabels[i] + "</span>";
 }
@@ -78,16 +87,19 @@ function roll(name, body, opened = false) {
 function tierRules() {
   return roll(
     "分级依据",
-    amountLabel("<p>上年净采购额满 ", "<p>上年净出库额满 ") + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
+    amountLabel("<p>上年净采购额满 ", "<p>上年净出库额满 ") + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>" +
+      (tiersKnown() ? "" : "<p>" + historyNote() + "，暂不分级，列表按" + amountLabel("本月订单", "本月净出库额") + "排序。</p>"),
+    !tiersKnown(),
   );
 }
 function customerList() {
   const rs = scope()
     .slice()
-    .sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan);
+    .sort(byTier);
+  if (!tiersKnown()) S.grade = 0;
   const tabs =
     '<div class="seg tierTabs">' +
-    ["全部", ...tierLabels]
+    ["全部", ...(tiersKnown() ? tierLabels : [])]
       .map((l, k) =>
         cmd(
           () => {
@@ -138,7 +150,7 @@ function customersTable(rs) {
       return [
         cmd(open, esc(r.client), "link"),
         tierBadge(r),
-        baseline(r.isNew ? "本年新增" : Number.isFinite(r.priorYearWan)?fmtWan(r.priorYearWan):"暂无"),
+        lastYearNet(r),
         money(r.now[0]) + " 万",
         x && actionable(x) ? block(x) : b ? esc(b.name) : "常规跟进",
         cmd(
@@ -273,11 +285,11 @@ function customerPage() {
     esc(r.client),
     tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
     accountNext(r) + facts([
-      [amountLabel("本月订单", "本月净出库额"), fmtWan(r.now[0] / 10), baseline("去年同期 " + fmtWan(r.old?.[0] / 10))],
+      [amountLabel("本月订单", "本月净出库额"), fmtWan(r.now[0] / 10), baselineAt(0, "去年同期 " + fmtWan(r.old?.[0] / 10))],
       [
         amountLabel("订单同比", "净出库额同比"),
-        delta(r.now[0], r.old?.[0]),
-        baseline(r.isNew ? "本年新增" : Number.isFinite(r.priorYearWan)?amountLabel("上年净采购 ", "上年净出库额 ") + fmtWan(r.priorYearWan):"暂无"),
+        baselineAt(0, changeRate(r.now[0], r.old?.[0])),
+        lastYearNet(r, amountLabel("上年净采购 ", "上年净出库额 ")),
       ],
     ]) +
       grow +

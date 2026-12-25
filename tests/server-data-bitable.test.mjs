@@ -436,7 +436,14 @@ test("bitable source: the pilot base connects through the example mapping alone"
   const byName = Object.fromEntries(vm.sales.map((r) => [r.client, r]));
   assert.deepEqual(Object.keys(byName), ["虚构客户1", "虚构客户2", "虚构客户5"]);
   const c1 = byName["虚构客户1"];
-  assert.deepEqual([c1.now, c1.old, c1.ch, c1.age], [[15, 15], [9.677, 9.677], 2, 12]);
+  // Orders start in 2025-12: the month has a baseline (20 × 15/31); the quarter
+  // (2025-10 to 12) and the prior calendar year are not covered.
+  assert.deepEqual([c1.now, c1.old, c1.ch, c1.age], [[15, 15], [9.677, 0], 2, 12]);
+  assert.deepEqual(vm.meta.dataQuality, {
+    priorYear: true, priorYearQuarter: false, priorCalendarYear: false, historyFrom: "2025-12", baseline: "prorated",
+  });
+  assert.equal(Object.hasOwn(c1, "priorYearWan"), false);
+  assert.equal(vm.sales.some((r) => r.isNew), false);
   assert.equal(vm.meta.products[c1.product], "虚构产品一", "main product = top product of the last 12 months");
   assert.equal(c1.next, "约定报价", "latest visit wins");
   assert.equal(byName["虚构客户2"].ch, 1);
