@@ -179,3 +179,45 @@ export const KNOWN_GAPS = {
 
 /** 记账：场景集当前的总成绩。规则改动使它变化时，在同一个提交里更新。 */
 export const TALLY = { 对: 19, 误报: 15, 漏报: 4, 晚报: 3 };
+
+// ---------------------------------------------------------------- 卡片检查（某一天的一张卡对不对）
+const DAY0 = "2026-12-15";
+const ago = (n) => add(DAY0, -n);
+const steady = (code, step, amt, last = DAY0) => x(step, F, last, amt).map((d) => ({ ...d, customer: code }));
+const project = (code, customerCode, o) => ({ code, customerCode, type: 3, stage: 2, impact: 0, ...o });
+const BOOK = {
+  customers: [{ code: "T1", name: "示例终端", channel: 2 }, { code: "D1", name: "示例经销", channel: 1 }],
+  docs: [...steady("T1", 14, 45), ...steady("D1", 14, 12)],
+  asOf: DAY0,
+};
+const stall = (l) => l.filter((s) => s.kind === "sampleStall");
+
+/**
+ * world：传给 run() 的参数；ok(list)：这一天的卡片是否符合老业务的预期。
+ * gap：规则目前仍不符合时写明还缺什么（测试断言它确实不符合，修好后必须删掉）。
+ */
+export const cardChecks = [
+  { id: "S1", name: "应用验证第 20 天，已和客户约好 10 天后给结论", why: "约定日之前是在等客户，不是卡住。",
+    world: { ...BOOK, engagements: [project("G1", "T1", { stageSince: ago(20), due: add(DAY0, 10) })] }, ok: (l) => stall(l).length === 0 },
+  { id: "S2", name: "同 S1，第 30 天", why: "工业客户试用一两个月是常态，约定日之前不催。",
+    world: { ...BOOK, engagements: [project("G1", "T1", { stageSince: ago(30), due: add(DAY0, 10) })] }, ok: (l) => stall(l).length === 0 },
+  { id: "S2b", name: "同 S1，约定日已过 3 天仍没有推进", why: "约好的日子过了没动静，才是该问的时候。",
+    world: { ...BOOK, engagements: [project("G1", "T1", { stageSince: ago(30), due: ago(3) })] },
+    ok: (l) => stall(l).length === 1 && /约定的下一步日期 .* 已过 3 天/.test(stall(l)[0].reason) },
+  { id: "S3", name: "新经销商首批铺货后第 20 天，等二次进货", why: "要按这家的进货周期看，不到一个周期不用催。",
+    world: { ...BOOK, engagements: [{ code: "G1", customerCode: "D1", type: 1, stage: 5, impact: 0, stageSince: ago(20) }] },
+    ok: (l) => stall(l).length === 0, gap: "各阶段共用一个 14 天阈值；每个阶段的天数待定" },
+  { id: "S4", name: "项目卡了 60 天，但表里没有阶段变更日期", why: "卡这么久必须有人提醒。",
+    world: { ...BOOK, engagements: [project("G1", "T1", {})] },
+    ok: (l) => stall(l).length === 1, gap: "没有阶段日期就不出信号（不猜）；需要数据源写入阶段变更日期" },
+  { id: "S5", name: "项目昨天刚登记过拜访，阶段没变，阶段日期在 20 天前", why: "昨天刚跟过，今天不该再出现。",
+    world: { ...BOOK, engagements: [project("G1", "T1", { stageSince: ago(20) })], visits: [{ customerCode: "T1", date: ago(1) }] },
+    ok: (l) => stall(l).length === 0 },
+  { id: "S6", name: "同一客户：出库断崖 + 两个项目停滞", why: "一个客户一件事：先解决停单。",
+    world: { ...BOOK, docs: [...steady("T1", 14, 45, ago(40)), ...steady("D1", 14, 12)],
+      engagements: [project("G1", "T1", { stageSince: ago(40) }), project("G2", "T1", { stage: 3, stageSince: ago(16) })] },
+    ok: (l) => l.filter((s) => s.customer === "T1").length === 1, gap: "同一客户的出库卡和项目卡没有合并" },
+  { id: "R1", name: "寄样 30 天，研发没有回复（样品记录只有寄样日期）", why: "研发今天该收到一张卡。",
+    world: { ...BOOK, samples: [{ code: "Y1", customerCode: "T1", engineerCode: "E1", productCode: "P1", date: ago(30), group: 0 }] },
+    ok: (l) => l.some((s) => s.kind === "rdReply"), gap: "样品记录的寄样日期不在规则读取的日期字段里；答复期限待定" },
+];

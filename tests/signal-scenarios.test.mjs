@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { run, anchor, replayWindow } from "./signal-scenarios.lib.mjs";
-import { scenarios, merged, KNOWN_GAPS, TALLY } from "./signal-scenarios.data.mjs";
+import { scenarios, merged, cardChecks, KNOWN_GAPS, TALLY } from "./signal-scenarios.data.mjs";
 
 const results = [];
 const check = (r, label) => {
@@ -48,3 +48,13 @@ test("场景集总成绩与记账一致，已知缺口清单没有多余的键",
   const keys = new Set(results.map((r) => r.key));
   for (const k of Object.keys(KNOWN_GAPS)) assert.ok(keys.has(k), `KNOWN_GAPS 中的 ${k} 不对应任何场景窗口`);
 });
+
+// 卡片检查：某一天、某一张卡对不对（对的人、能关闭、不自相矛盾）。
+for (const c of cardChecks) {
+  test(`${c.id} ${c.name} ｜ ${c.why}` + (c.gap ? ` ｜ 已知缺口：${c.gap}` : ""), () => {
+    const { list, vm } = run(c.world);
+    const got = list.map((s) => `${s.customer} ${s.kind}/${s.severity} ${s.reason}`).join(" | ") || "没有卡片";
+    if (c.gap) assert.equal(c.ok(list, vm), false, `${c.id}：规则已经符合预期，请删除 gap。实际：${got}`);
+    else assert.equal(c.ok(list, vm), true, `${c.id}：实际：${got}`);
+  });
+}

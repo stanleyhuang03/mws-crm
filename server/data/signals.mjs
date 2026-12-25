@@ -526,10 +526,14 @@ export function sampleStall(ctx) {
     if (caseId === undefined || salesId === undefined || !since) continue;
     const days = ctx.asOfDay - since.day;
     if (days <= limit) continue;
+    // A next date agreed with the customer and not yet passed: the case is waiting, not stuck.
+    const due = dayNumber(e.due);
+    if (due !== null && due >= ctx.asOfDay) continue;
     out.push(signal({
       kind: "sampleStall", salesId, caseId, since: since.day,
       severity: days > 2 * limit ? 3 : 2,
-      reason: `第 ${num(e.stage) + 1} 阶段已停留 ${days} 天（阈值 ${limit} 天）。`,
+      reason: `第 ${num(e.stage) + 1} 阶段已停留 ${days} 天（阈值 ${limit} 天）` +
+        (due !== null ? `，约定的下一步日期 ${e.due} 已过 ${ctx.asOfDay - due} 天。` : "。"),
       source: "飞书审批 · 阶段日期 · 截至 " + ctx.asOfStr,
       action: "确认卡点（客户反馈、报价、试产排期），推进到下一阶段或标记暂不推进。",
     }));

@@ -440,6 +440,17 @@ test("sampleStall: stage date older than sampleStallDays -> owning rep; boundary
   assert.equal(out[1].caseId, 500);
 });
 
+test("sampleStall: an agreed next date that has not passed means waiting, not stalled", () => {
+  const mk = (due) => computeSignals(caseWorld([eng("E1", { stageSince: "2026-11-15", ...(due && { due }) })])); // 30 days in stage
+  assert.equal(mk().length, 1, "no agreed date: 30 days > 14");
+  assert.deepEqual(mk("2026-12-25"), [], "agreed for the 25th: wait");
+  assert.deepEqual(mk("2026-12-15"), [], "agreed for today: still the customer's day");
+  const late = mk("2026-12-12");
+  assert.deepEqual(late.map((s) => [s.id, s.severity]), [["sampleStall:500", 3]]);
+  assert.equal(late[0].reason, "第 3 阶段已停留 30 天（阈值 14 天），约定的下一步日期 2026-12-12 已过 3 天。");
+  assert.equal(mk("不是日期").length, 1, "an unreadable date is ignored, the rule falls back to the stage clock");
+});
+
 test("rdReply: case waiting on R&D > rdReplyDays -> R&D, not sampleStall", () => {
   const out = computeSignals(caseWorld(
     [eng("E1", { assignee: "E1", stageSince: addDays(asOf, -20) })],
