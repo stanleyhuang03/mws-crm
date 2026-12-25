@@ -451,6 +451,52 @@ test("bitable source: the pilot base connects through the example mapping alone"
   assert.deepEqual([vm.samples[0].group, vm.samples[0].done, vm.samples[0].won], [2, false, false]);
 });
 
+test("bitable source: an event elsewhere reuses the order aggregate; an order event, or no event list, reads it again", async () => {
+  const m = example.tables;
+  const base = pilotBase();
+  const feishu = fakeFeishu(base);
+  const source = createBitableSource({ feishu, mapping: validateMapping(example), asOf: "2026-12-15" });
+  const read = async (options) => {
+    feishu.calls.length = 0;
+    const loaded = await source.load(options);
+    const ids = new Set(feishu.calls.map((c) => c.tableId));
+    return { loaded, orders: ids.has(m.orders.tableId) && ids.has(m.orderLines.tableId), calls: feishu.calls.length };
+  };
+  const visits = { type: "bitable", tableId: m.customerTasks.tableId };
+
+  assert.deepEqual([(await read({ changes: [visits] })).orders, (await read()).orders], [true, true], "nothing to reuse yet; then a complete read");
+
+  base[m.customerTasks.tableId][1].fields.下一步动作 = txt("改约周五");
+  const part = await read({ changes: [visits, { type: "approval" }, { type: "user.updated" }] });
+  assert.deepEqual([part.orders, part.calls, part.loaded.reused], [false, 7, true]);
+  // Same result as a source that reads everything.
+  const whole = await createBitableSource({ feishu: fakeFeishu(base), mapping: validateMapping(example), asOf: "2026-12-15" }).load();
+  const plain = (l) => ({ ...l, reused: null, errors: l.errors.map((e) => JSON.stringify(e)).sort() });
+  assert.deepEqual(plain(part.loaded), plain(whole));
+  assert.deepEqual(assemble({ ...part.loaded, tenantKeys: ["t"] }).vm, assemble({ ...whole, tenantKeys: ["t"] }).vm);
+  assert.equal(part.loaded.tables.customerTasks.find((x) => x.customerCode === "01.0001").next, "改约周五");
+
+  base[m.orderLines.tableId][0].fields.销售金额 = 15000;
+  for (const e of [{ type: "bitable", tableId: m.orderLines.tableId }, { type: "flow", tableId: m.orders.tableId }, { type: "bitable", tableId: "" }, { type: "unknown" }]) {
+    const all = await read({ changes: [visits, e] });
+    assert.deepEqual([all.orders, all.loaded.reused, all.loaded.tables.shipments[1].amount], [true, false, 15], JSON.stringify(e));
+  }
+
+  // A failed read keeps the last complete aggregate usable, not a partial one.
+  const err = Object.assign(Error("timeout"), { status: 504 });
+  const flaky = fakeFeishu(base, { fail: {} });
+  let fail = false;
+  const src = createBitableSource({
+    mapping: validateMapping(example), asOf: "2026-12-15",
+    feishu: { bitableRecords: (a, id, o) => { if (fail && id === m.staff.tableId) throw err; return flaky.bitableRecords(a, id, o); } },
+  });
+  await src.load();
+  fail = true;
+  await assert.rejects(src.load(), { status: 504 });
+  fail = false;
+  assert.equal((await src.load({ changes: [visits] })).tables.shipments[1].amount, 15);
+});
+
 test("samples: ignore the old requester mapping and resolve only a verified assignee column", async () => {
   const config = structuredClone(example);
   const fields = config.tables.samples.fields;

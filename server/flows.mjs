@@ -375,7 +375,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     let changed = 0;
     if (type === "drive.file.bitable_record_changed_v1") changed = await onRecordChanged(e);
     else if (type === "approval_instance") changed = onApproval(e);
-    if (changed) await data.invalidate({ type: "flow", count: changed });
+    if (changed) await data.invalidate({ type: "flow", count: changed, tableId: e.table_id });
     return changed;
   }
 
@@ -397,6 +397,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
       }
       let changed = 0;
       for (const t of tables.values()) {
+        const before = changed;
         const fields = [...new Set(t.flows.map((f) => f.watch.refField))];
         const filter =
           fields.length === 1
@@ -404,8 +405,9 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
             : undefined;
         for await (const r of feishu.bitableRecords(t.appToken, t.tableId, { fieldNames: fields, filter, automaticFields: true }))
           if (applySubmission(t.flows, r, refs)) changed++;
+        if (changed > before)
+          await data.invalidate({ type: "flow", count: changed - before, tableId: t.tableId });
       }
-      if (changed) await data.invalidate({ type: "flow", count: changed });
       event("flow.reconciled", { changed });
       return changed;
     })().finally(() => {
