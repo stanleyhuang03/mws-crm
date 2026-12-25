@@ -18,6 +18,11 @@ const elsewhere = (t) => {
 
 export const pass = {
   "另一套措辞": (t) => { t.replaceAll(reports, [...board, ...detail]); elsewhere(t); t.golden(); },
+  "说明不看是否满 30 天": (t) => {
+    t.replaceAll(reports, [[board[0][0], "往月寄样中截至数据日已下单的项目数，除以往月寄样的全部项目数，不看寄样是否满 30 天，也不限下单用时。"], ...board.slice(1), ...detail]);
+    elsewhere(t);
+    t.golden();
+  },
 };
 export const fail = {
   "漏了样品明细页": (t) => { t.replaceAll(reports, board); elsewhere(t); t.golden(); },
