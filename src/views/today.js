@@ -175,7 +175,7 @@ function contactToday(customers, signals) {
     const button = s.flow
       ? openFlow(s.flow, { customer: r.id })
       : cmd(() => openAccountFromHome(r), "查看客户", "act mainbtn");
-    const cue = {cliff:"出库下滑", replenish:"补货偏晚", sampleStall:"试样停滞", rdReply:"研发待回复"}[s.kind];
+    const cue = {cliff:sourceWords("出库下滑"), replenish:"补货偏晚", sampleStall:"试样停滞", rdReply:"研发待回复"}[s.kind];
     return `<article class="contactCard"><h3>${esc(r.client)}</h3><details><summary>${esc(cue || "跟进提醒")} · 查看依据</summary><p>${esc(s.reason)}</p><small>${esc(s.source)}</small></details><div class="spread wrap"><span>${esc(s.action)}</span>${button}</div></article>`;
   });
   return `<section><div class="spread listTitle"><h2>今天先联系</h2>${more}</div>${cards.join("")}</section>`;

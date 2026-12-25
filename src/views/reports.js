@@ -3,6 +3,12 @@
 function amountLabel(orderText, shipmentText) {
   return access.meta.amountBasis === "net-shipments" ? shipmentText : orderText;
 }
+// Fixed copy written in shipment terms, reworded when the amounts are sales orders.
+function sourceWords(text) {
+  return access.meta.amountBasis === "orders"
+    ? text.replaceAll("金蝶出库", "销售订单").replaceAll("未出库", "未下单").replaceAll("出库", "订单")
+    : text;
+}
 function guideBox() {
   return `<div class="panel"><div class="spread"><h2>指标口径</h2>${cmd(
     () => {

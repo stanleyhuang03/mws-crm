@@ -345,6 +345,7 @@ export function buildViewModel(ds) {
     flowHosts: [],
     features: { ...ds.features },
     dataQuality: { ...ds.dataQuality },
+    ...(ds.amountSource?.basis && { amountBasis: ds.amountSource.basis }),
   };
   return {
     meta,

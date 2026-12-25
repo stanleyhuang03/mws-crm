@@ -29,6 +29,11 @@ const unavailable = () => new DataError(503, "业务数据暂时不可用，请�
 export function assemble(raw, { tenantKeys } = {}) {
   const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
   const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
+  // What the amounts are: Kingdee outbound net of returns, sales orders, or
+  // undeclared (a shipment aggregate as the model defines it). Labels and
+  // signal wording follow this; nothing is computed differently.
+  const amountSource = raw.stats?.kingdee?.shipments ? { basis: "net-shipments" } : raw.amountSource;
+  if (amountSource) dataset.amountSource = amountSource;
   return { report, dataset, vm: buildViewModel(dataset) };
 }
 
@@ -114,7 +119,6 @@ export async function createDataService({
       }
     }
     const loadedAt = clock();
-    if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
     entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
