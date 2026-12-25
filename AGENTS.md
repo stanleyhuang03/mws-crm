@@ -119,6 +119,10 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 4. 非生产数据源必须要求 `CRM_ALLOW_FIXTURE=1`。
 5. 用 `assemble()`（`service.mjs` 导出）写离线测试，参考 `tests/server-data-bitable.test.mjs`。
 
+### 修正示例配置
+
+- **示例配置会被照抄上线**：各环境的映射和流程配置都抄自 `config/*.example.json`，改示例不会改变已上线的环境。修正示例里的错误时，代码也要能正确处理旧写法：只忽略那一项，其余数据照常加载，并为旧配置补一条测试。
+
 ## 命名约定
 
 - 文件：服务端 `.mjs`（ESM），前端 `.js`（拼接为经典脚本，见[架构说明](docs/architecture.md#前端构建)）。
