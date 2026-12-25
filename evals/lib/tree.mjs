@@ -57,10 +57,13 @@ export function prepare(task, dir, { agentsMd } = {}) {
 }
 
 /** 子进程环境：去掉会指回原仓库或影响测试的变量，登录和代理变量保留。 */
+// 作答的代理和它写的代码都在这个环境里运行：凡是名字像凭据的变量一律不传。
+// 代理自身的登录变量（ANTHROPIC_、CLAUDE_ 开头）除外，否则它无法启动。
+const SECRET = /^(?!ANTHROPIC_|CLAUDE_).*(SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|API_?KEY|ACCESS_?KEY|COOKIE)|^(AWS|GH|GITHUB|AZURE|GOOGLE|GCP|OPENAI|NPM|SSH)_/i;
 export function cleanEnv(cwd) {
   const env = { ...process.env, PWD: cwd };
   for (const k of Object.keys(env))
-    if (/^(npm_|GIT_|CRM_|FEISHU_|NODE_TEST)/i.test(k) || ["INIT_CWD", "OLDPWD", "NODE_OPTIONS", "UPDATE_GOLDEN", "CLAUDECODE"].includes(k)) delete env[k];
+    if (/^(npm_|GIT_|CRM_|FEISHU_|KINGDEE_|NODE_TEST)/i.test(k) || ["INIT_CWD", "OLDPWD", "NODE_OPTIONS", "UPDATE_GOLDEN", "CLAUDECODE"].includes(k) || SECRET.test(k)) delete env[k];
   const outside = (p) => p && p !== repo && !p.startsWith(repo + sep);
   // 与运行器同一个 Node，避免机器上的旧版本混入。
   env.PATH = [dirname(process.execPath), ...(env.PATH ?? "").split(delimiter).filter(outside)].join(delimiter);
