@@ -63,7 +63,7 @@ npm run build       # 只构建 dist/crm/
 npm run serve:staff # 员工服务，环境变量见 docs/deploy.md
 node scripts/generate-dataset.mjs            # 打印模拟数据行数与哈希
 node scripts/bench.mjs --iterations 1        # 性能预算检查，超预算退出码 1
-npm run e2e         # 真实浏览器端到端（假飞书 + 员工服务 + 模拟数据）；未全局安装 Playwright 时跳过
+npm run e2e         # 真实浏览器端到端（假飞书 + 员工服务 + 模拟数据）；未全局安装 Playwright 时跳过；缺浏览器时设 BROWSER_PATH 指向本机 Chrome
 npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离线核对，只打印计数
 ```
 
