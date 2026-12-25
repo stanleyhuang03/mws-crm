@@ -1,0 +1,9 @@
+{
+  "id": "home-return",
+  "title": "从工作重点打开客户，返回时回到原处并保持展开状态",
+  "source": "0569df7：0.3.0 上线后发现返回按钮总是去客户列表",
+  "start": { "commit": "447622d92b6610aa2bd0fe6197d16df90da82e70" },
+  "reference": { "commit": "0569df75e46d21b8bd9dcb823791ea9c8eb765c6" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)", "Bash(UPDATE_GOLDEN=1 node --test tests/golden.test.mjs)", "Bash(git diff *)"],
+  "minutes": 20
+}

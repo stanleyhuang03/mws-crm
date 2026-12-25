@@ -32,6 +32,7 @@
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
 | `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步。可直接运行的脚本用 `is-main.mjs` 的 `isMain(import.meta.url)` 判断自己是否是入口，不要比较路径字符串，也不要用 `import.meta.main`（需要 Node 24.2） |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
+| `evals/` | 编码代理的评测题，见 [说明](evals/README.md)。`npm test` 不运行，也不进构建和镜像 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |
 
@@ -117,6 +118,10 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 3. 映射或配置错误要抛带 `config: true` 的错误（启动即失败）；网络错误正常抛出（服务继续运行，请求得到 503）。
 4. 非生产数据源必须要求 `CRM_ALLOW_FIXTURE=1`。
 5. 用 `assemble()`（`service.mjs` 导出）写离线测试，参考 `tests/server-data-bitable.test.mjs`。
+
+### 修正示例配置
+
+- **示例配置会被照抄上线**：各环境的映射和流程配置都抄自 `config/*.example.json`，改示例不会改变已上线的环境。修正示例里的错误时，代码也要能正确处理旧写法：只忽略那一项，其余数据照常加载，并为旧配置补一条测试。
 
 ## 命名约定
 

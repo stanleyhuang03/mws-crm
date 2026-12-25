@@ -21,3 +21,5 @@ playwright-report/
 .DS_Store
 .idea/
 .vscode/
+# 代理评测的运行结果
+evals/results/
