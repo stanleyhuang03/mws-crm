@@ -54,6 +54,16 @@ jobs:
           [[ "$font" == *'Noto Sans CJK SC'* ]]
         env:
           FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+      # Pull requests only: the weekly and manual runs use Chrome throughout.
+      # If the download stalls, the sweep falls back to Chrome and is just slower.
+      - name: Fetch headless shell for the button sweep
+        if: github.event_name == 'pull_request'
+        run: |
+          if timeout 60 node node_modules/playwright/cli.js install --only-shell chromium; then
+            echo "SWEEP_BROWSER_PATH=$(find ~/.cache/ms-playwright \( -name headless_shell -o -name chrome-headless-shell \) -type f | head -1)" >> "$GITHUB_ENV"
+          else
+            echo "::warning::未取得 headless shell，逐个点击改用 Chrome"
+          fi
       - name: Exercise demo only
         run: node scripts/visual.mjs
         env:
