@@ -29,8 +29,8 @@ export const ASSIGNEE_ROLES = ["区域经理", "项目负责人"];
 /** Policy gates (types.mjs Features). Missing in master data = off. */
 export const FEATURES = ["downstreamNames", "keyContacts", "walletShare", "customerStrategy", "betRanking"];
 export const SIGNAL_POLICY = [
-  "minOrdersForInterval", "lateRatio", "declinePct", "declineWindows",
-  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan",
+  "minOrdersForInterval", "lateRatio", "severeRatio", "stockUpMinRatio", "stockUpCap", "declinePct", "declineWindows", "monthToDateFromDay", "declineOrderSlack",
+  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan", "terminalMinAnnualWan", "visitQuietDays",
 ];
 
 const f = (type, opts = {}) => ({ type, required: true, ...opts });
@@ -54,6 +54,9 @@ export const TABLES = {
     key: null,
     fields: {
       asOf: f("date"),
+      // The date the shipment data runs to, when the sync job reports it. Absent:
+      // the signal rules use the latest shipment date in the load.
+      dataThrough: maybe("date"),
       keyAccountWan: nonNeg,
       // Set by management: true only when a prior-year baseline exists in the
       // supplied metrics. Overridden by shipments when that table is present.
@@ -362,6 +365,13 @@ export const TABLES = {
       now: f("number"),
       old: f("number"),
     },
+  },
+  // 拜访记录 the rep filed through the 飞书 form (a system record: one row per
+  // submitted form). Read by the signal rules only, to quieten a card that has
+  // been followed up; never sent to the browser.
+  visits: {
+    key: "code",
+    fields: { code, customerCode: ref("customers"), date: f("date") },
   },
   // 金蝶出库 aggregated per customer × product × month, net of returns, 千元.
   shipments: {
@@ -678,6 +688,7 @@ export function validateDataset(raw) {
   keep("terminalPlans", (r) => terminal(r.customerCode));
   keep("terminalContacts", (r) => terminal(r.customerCode));
   keep("terminalMilestones", (r) => terminal(r.customerCode));
+  keep("visits", (v) => known(v.customerCode));
 
   const asOf = valid.settings[0]?.asOf;
   // Defaults for rows from bases that do not record them: the customer's owner
@@ -748,6 +759,7 @@ export function validateDataset(raw) {
     counts,
     dataset: {
       asOf: settings?.asOf ?? null,
+      ...(settings?.dataThrough && { dataThrough: settings.dataThrough }),
       policy: {
         keyAccountWan: settings?.keyAccountWan ?? 0,
         ...(settings?.signals && { signals: settings.signals }),

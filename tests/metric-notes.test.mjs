@@ -48,9 +48,11 @@ test("管理岗位的指标口径不再写代码没有做的事", async () => {
     assert.match(notes[0], /只在本期有订单的客户同样计入合计和同比/);
     assert.match(notes[1], /目标取当前范围内名下有客户的业务员的月目标之和，季度为月目标的 3 倍；只看单一渠道时不显示目标/);
     assert.match(notes[1], /增长分析页的目标是客户目标之和/);
-    assert.match(notes[2], /距最近一次订单日期的天数超过源数据给出的该客户补货间隔/);
+    // One due line everywhere (interval × policy.signals.lateRatio); the home
+    // cards still derive their own interval, so the counts may differ.
+    assert.match(notes[2], /距最近一次订单日期的天数超过到期线的经销客户，到期线 = 源数据给出的该客户补货间隔 × 1\.5 倍/);
     assert.match(notes[2], /数据中没有签收日期/);
-    assert.match(notes[2], /两处规则不同/);
+    assert.match(notes[2], /两处规则不完全相同/);
   }
 });
 

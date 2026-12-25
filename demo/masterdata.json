@@ -80,11 +80,18 @@
     "signals": {
       "minOrdersForInterval": 3,
       "lateRatio": 1.5,
+      "severeRatio": 2,
+      "stockUpMinRatio": 1.5,
+      "stockUpCap": 3,
       "declinePct": 20,
       "declineWindows": 2,
+      "monthToDateFromDay": 11,
+      "declineOrderSlack": 0,
       "sampleStallDays": 14,
       "rdReplyDays": 7,
-      "dealerMinAnnualWan": 5
+      "dealerMinAnnualWan": 5,
+      "terminalMinAnnualWan": 0,
+      "visitQuietDays": 14
     }
   },
   "flows": {},
@@ -121,6 +128,12 @@
       0.06,
       0.09,
       0.04
+    ],
+    "visits": [
+      {
+        "salesId": 24,
+        "date": "2026-11-30"
+      }
     ],
     "flow": [
       3,

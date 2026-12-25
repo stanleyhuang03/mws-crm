@@ -56,7 +56,7 @@ function metricNotes() {
   return [
     basis,
     `达成率 = 合计${amount} ÷ 合计目标。目标取当前范围内名下有客户的业务员的月目标之和，季度为月目标的 3 倍；只看单一渠道时不显示目标。时间进度 = 已过自然日 ÷ 期间天数，按出货均匀估计，仅作参照。增长分析页的目标是客户目标之和，与这里不是同一个数。`,
-    `补货偏晚客户：距${lastDate}的天数超过源数据给出的该客户补货间隔的经销客户；数据中没有签收日期。业务员首页的「补货偏晚」提示由系统按出库月汇总另行计算，两处规则不同，户数可能不一致。` +
+    `补货偏晚客户：距${lastDate}的天数超过到期线的经销客户，到期线 = 源数据给出的该客户补货间隔 × ${access.meta.policy?.signals?.lateRatio ?? "规定的"} 倍；数据中没有签收日期。倍数与业务员首页的「补货到期」提示相同，但首页提示的间隔由系统按出库月汇总推算，并对备货后的客户放宽，两处规则不完全相同，户数可能不一致。` +
       // A tile that changes its own rule states it here (defined beside the tile).
       (typeof lateTileNote === "function" ? lateTileNote() : ""),
     amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"),
@@ -135,8 +135,8 @@ function trendData(rs) {
 // Read by 指标口径 when present, so the note follows the tile's rule.
 function lateTileNote() {
   const dealers = sales.filter((r) => r.ch === 1);
-  return dealers.length && !dealers.some((r) => Number.isFinite(r.late))
-    ? "当前源数据没有补货间隔字段，该卡片改为统计系统已给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批；没有提示数据时显示「暂无」。"
+  return dealers.length && !dealers.some((r) => Number.isFinite(r.age) && Number.isFinite(r.interval))
+    ? "当前源数据没有补货间隔字段，该卡片改为统计系统已给出「补货到期」提示的经销客户，与业务员首页的提示是同一批；没有提示数据时显示「暂无」。"
     : "";
 }
 function salesView(rs) {
@@ -150,14 +150,14 @@ function salesView(rs) {
     dist = rs.filter((r) => r.ch === 1),
     // Only dealers whose source carries a replenishment interval can be late or
     // on time; without the field the count is unknown, not zero.
-    timed = dist.filter((r) => Number.isFinite(r.late)),
-    // No interval field at all (the pilot source): count what the reps' 补货偏晚
+    timed = dist.filter((r) => Number.isFinite(r.age) && Number.isFinite(r.interval)),
+    // No interval field at all (the pilot source): count what the reps' 补货到期
     // cards show, the server's replenish signals, so tile and cards cannot disagree.
     flagged = new Map((access.signals ?? []).filter((s) => s.kind === "replenish").map((s) => [s.salesId, s])),
     bySignal = !timed.length && Array.isArray(access.signals),
     late = bySignal
       ? dist.filter((r) => flagged.has(r.id)).map((r) => ({ ...r, reason: flagged.get(r.id).reason }))
-      : timed.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
+      : timed.filter((r) => lateBy(r.age, r.interval) > 0).sort((x, y) => lateBy(y.age, y.interval) - lateBy(x.age, x.interval)),
     open = boardTasks(rs).filter((r) => !r.done),
     bad = open.filter(overdue),
     sold = rs.filter((r) => cur(r) > 0),
@@ -247,8 +247,8 @@ function salesView(rs) {
                 "补货偏晚客户",
                 late,
                 bySignal
-                  ? "源数据没有补货间隔字段，这里列出系统按出库节奏给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批。"
-                  : timed.length ? "上次签收至今的天数超过该客户同品历史补货间隔。" : "源数据暂无补货间隔，无法判断是否偏晚。",
+                  ? "源数据没有补货间隔字段，这里列出系统按出库节奏给出「补货到期」提示的经销客户，与业务员首页的提示是同一批。"
+                  : timed.length ? "距上次下单或出库的天数超过该客户补货间隔的到期线。" : "源数据暂无补货间隔，无法判断是否偏晚。",
                 "stock",
               ),
           )
@@ -298,7 +298,7 @@ function salesView(rs) {
     legend = amountLabel("距上次订单 / 惯例（天）", "距上次出库 / 惯例（天）");
     items = dist
       .slice()
-      .sort((a, b) => b.late - a.late)
+      .sort((a, b) => lateBy(b.age, b.interval) - lateBy(a.age, a.interval) || (b.late ?? 0) - (a.late ?? 0))
       .map((r) => [
         esc(r.client),
         r.age / 50,
@@ -306,15 +306,17 @@ function salesView(rs) {
         () => detail(r),
         r.interval / 50,
         false,
-        r.late > 0 ? "var(--gold)" : "var(--line)",
+        lateBy(r.age, r.interval) > 0 ? "var(--gold)" : "var(--line)",
       ]);
     ins = late.length
-      ? `${esc(late[0].client)} 比平时晚 ${late[0].late} 天，先核实库存。`
+      ? lateBy(late[0].age, late[0].interval) > 0
+        ? `${esc(late[0].client)} 补货已超期 ${lateBy(late[0].age, late[0].interval)} 天，先核实库存。`
+        : `${esc(late[0].client)} 有补货到期提示，先核实库存。`
       : !timed.length
         ? "暂无补货间隔数据。"
         : timed.length === dist.length
-          ? "所有经销客户均在常规补货周期内。"
-          : `有补货间隔的 ${timed.length} 户均在常规补货周期内。`;
+          ? "所有经销客户均未到补货到期线。"
+          : `有补货间隔的 ${timed.length} 户均未到补货到期线。`;
   } else if (!compare) {
     title = "产品同比增减额";
     items = [];
@@ -459,7 +461,7 @@ function table(rs, mode = "action", home = false) {
     ],
     sales: ["客户及产品", "渠道及区域", "业务员", amountLabel("本期 / 万", "本期净出库额 / 万"), "同比增减 / 万"],
     price: ["客户及产品", "区域及业务员", "成交价", "指导价", "价差率"],
-    stock: ["客户及产品", "跟进事项", "业务员", amountLabel("距上次订单", "距上次出库"), "晚于惯例"],
+    stock: ["客户及产品", "跟进事项", "业务员", amountLabel("距上次订单", "距上次出库"), "超期"],
     rd: ["客户及产品", "项目状态", "研发", "试样日期", "工时"],
   }[mode];
   const top = home
@@ -495,7 +497,7 @@ function table(rs, mode = "action", home = false) {
               withUnit(r.hours, " 时"),
             ]
           : mode === "stock"
-            ? [esc(r.reason), esc(owners[r.p]), withUnit(r.age, " 天"), Number.isFinite(r.late) ? r.late + " 天" : "见原因"]
+            ? [esc(r.reason), esc(owners[r.p]), withUnit(r.age, " 天"), lateBy(r.age, r.interval) > 0 ? lateBy(r.age, r.interval) + " 天" : "见原因"]
             : mode === "price"
               ? [
                   esc(areas[r.area]) + " · " + esc(owners[r.p]),
@@ -837,11 +839,11 @@ function channelView(rs) {
     chartA = `<div class="spread wrap"><h2>存量 · 库存与动销</h2><small>${n} 家经销商</small></div><div class="stack" role="img" aria-label="各类库存状态占比">${cats.map((a, k) => (a.length ? `<span style="width:${(a.length * 100) / n}%;background:var(--${colors[k]})"></span>` : "")).join("")}</div><div class="diag">${cats.map((a, k) => cmd(() => jump(stockTypes[k], a, stockSteps[k]), `<span class="row"><i style="background:var(--${colors[k]})"></i>${stockTypes[k]}</span><small>${["不足 10 天", "超过 42 天", "未报", "动销下降超 20%", "覆盖充足"][k]}</small><strong>${a.length} 户</strong>`, "cat")).join("")}</div>${cmd(
       () =>
         jump(
-          "补货晚于惯例",
-          base.filter((r) => r.gap > 0),
+          "补货已到期",
+          base.filter((r) => lateBy(r.elapsed, r.interval) > 0),
           "签收间隔较长可能源于库存积压，先核实下游出货。",
         ),
-      `补货晚于惯例 ${base.filter((r) => r.gap > 0).length} 户，其中 ${base.filter((r) => r.gap > 0 && stockClass(r) === 1).length} 户库存积压。`,
+      `补货已到期 ${base.filter((r) => lateBy(r.elapsed, r.interval) > 0).length} 户，其中 ${base.filter((r) => lateBy(r.elapsed, r.interval) > 0 && stockClass(r) === 1).length} 户库存积压。`,
       "ins",
     )}`;
   } else {
@@ -1032,7 +1034,7 @@ const inTray = (r) =>
   actionable(r) &&
   (S.role === 0 ||
     (S.role === 1 &&
-      (overdue(r) || r.gap > 0 || stageDays(r) > 14 || r.owner === "区域经理")) ||
+      (overdue(r) || lateBy(r.elapsed, r.interval) > 0 || stageDays(r) > 14 || r.owner === "区域经理")) ||
     (S.role === 2 &&
       ((r.type === 0 && stockClass(r) === 1) ||
         (r.type === 1 && r.stage === 1) ||
@@ -1085,8 +1087,8 @@ function why(r) {
   if (S.role === 1)
     return stageDays(r) > 14
       ? "停留 " + stageDays(r) + " 天"
-      : r.gap > 0
-        ? "补货晚 " + r.gap + " 天"
+      : lateBy(r.elapsed, r.interval) > 0
+        ? "补货超期 " + lateBy(r.elapsed, r.interval) + " 天"
         : overdue(r)
           ? "跟进已逾期"
           : "需协调";

@@ -39,10 +39,11 @@ const STAFF = [
   { code: "E1", name: "研发甲", role: null, engineer: true },
 ];
 /** Minimal dataset + matching view-model (rows ordered by code, as buildViewModel does). */
-function world({ customers, shipments = [], engagements = [], samples = [], asOf, policy }) {
+function world({ customers, shipments = [], engagements = [], samples = [], visits = [], asOf, policy }) {
   const byCode = (a, b) => (a.code < b.code ? -1 : 1);
   const cs = customers.map((c) => ({ channel: 2, ownerCode: "S1", ...c }));
-  const dataset = { asOf, staff: STAFF, customers: cs, shipments, engagements, samples };
+  // dataThrough = asOf: these worlds are tiny, the data is current unless a test says otherwise.
+  const dataset = { asOf, dataThrough: asOf, staff: STAFF, customers: cs, shipments, engagements, samples, visits };
   const viewmodel = {
     meta: { asOf },
     sales: [...cs].sort(byCode).map((c, id) => ({ id, client: c.name, ch: c.channel })),
@@ -97,7 +98,7 @@ test("cliff (a): fires only when days since last shipment > lateRatio × median"
   assert.equal(out[0].severity, 3, "key account + late = act today");
   assert.match(out[0].reason, /惯常 30 天补货，已 46 天未出库/);
   assert.match(out[0].reason, /去年出库 \d+(\.\d)? 万元/);
-  assert.match(out[0].source, /^金蝶出库 · 截至 2026-12-05$/);
+  assert.match(out[0].source, /^金蝶出库 · 数据截至 2026-12-05$/);
   assert.equal(out[0].id, "cliff:0");
   assert.equal(out[0].flow, "拜访记录");
 });
@@ -156,9 +157,28 @@ test("cliff (b): current partial month is prorated by asOf day / days in month",
   assert.match(out[0].reason, /−25%、−31%（本月按 15\/31 天折算）/);
 });
 
+test("cliff (b): before monthToDateFromDay only complete months are compared (no month-start doubling)", () => {
+  // Steady 100 a month, order on the 14th: with T−1 data nothing has shipped yet on the 1st..10th.
+  const steady = (asOf, policy) =>
+    world({ customers: [{ code: "K", name: "大客户" }], shipments: months("K", { ...prior2025, "2026-09": 100, "2026-10": 100, "2026-11": 100 }, 14), asOf, policy });
+  for (const day of ["2026-12-01", "2026-12-05", "2026-12-10"]) assert.deepEqual(computeSignals(steady(day)), [], day);
+  const old = steady("2026-12-01", { keyAccountWan: 100, signals: { monthToDateFromDay: 1, declineWindows: 1 } });
+  assert.match(computeSignals(old)[0].reason, /环比 −100%（本月按 1\/31 天折算）/, "the behaviour this replaces");
+  // A real two-month fall is still reported in the first days, on the two complete months.
+  const falling = (asOf) =>
+    world({ customers: [{ code: "K", name: "大客户" }], shipments: months("K", { ...prior2025, "2026-09": 100, "2026-10": 66, "2026-11": 48 }, 14), asOf });
+  const out = computeSignals(falling("2026-12-05"));
+  assert.match(out[0].reason, /近 2 个完整月出库环比 −34%、−27%。/);
+  assert.doesNotMatch(out[0].reason, /折算/);
+  // From the 11th the current month counts again, prorated: nothing shipped by the 11th reads −100%.
+  assert.match(computeSignals(falling("2026-12-11"))[0].reason, /近 2 个月出库环比 −27%、−100%（本月按 11\/31 天折算）/);
+  const d = decline(new Map([[10, { amount: 100 }], [11, { amount: 50 }], [12, { amount: 0 }]]), 12, 10, 30, 1, 20, 11);
+  assert.deepEqual(d, { changes: [-0.5], fired: true, prorated: false });
+});
+
 test("cliff (b): leap-year February prorates over 29 days", () => {
   const ctx = signalContext(world({ customers: [{ code: "K", name: "K" }], asOf: "2028-02-15" }));
-  assert.equal(ctx.dim, 29);
+  assert.equal(ctx.data.dim, 29);
   const m = new Map([[monthIndex("2027-12"), { amount: 100 }], [monthIndex("2028-01"), { amount: 70 }], [monthIndex("2028-02"), { amount: 29 }]]);
   const d = decline(m, monthIndex("2028-02"), 15, 29, 2, 20);
   assert.deepEqual(d.changes.map((x) => Math.round(x * 100)), [-30, -20]); // 29 × 29/15 = 56.07 vs 70
@@ -208,29 +228,120 @@ function dealerWorld(amount, last, asOf, extra = []) {
   return world({ customers: [big.customer, d.customer, ...extra.map((x) => x.customer)], shipments: [...big.rows, ...d.rows, ...extra.flatMap((x) => x.rows)], asOf, policy: NO_DECLINE });
 }
 
-test("replenish: dealer due/slightly late, ratio in (1, lateRatio]", () => {
-  const last = "2026-11-01";
-  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 30))), [], "ratio 1.0: on time");
-  const out = computeSignals(dealerWorld(20, last, addDays(last, 31)));
-  assert.deepEqual(kinds(out), ["replenish:0"]);
-  assert.equal(out[0].id, "replenish:0");
-  assert.match(out[0].reason, /惯常 30 天补货，已 31 天未出库/);
+test("replenish: nothing before the due line (lateRatio × median); severity 3 beyond severeRatio", () => {
+  const last = "2026-10-01";
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 31))), [], "ratio just over 1.0: a normal swing, no card");
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 45))), [], "exactly 1.5 × 30 days: not yet due");
+  const out = computeSignals(dealerWorld(20, last, addDays(last, 46)));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 2]]);
+  assert.match(out[0].reason, /惯常 30 天补货，已 46 天未出库，超过到期线（1\.5 倍）1 天/);
   assert.match(out[0].reason, /推算/);
   assert.equal(out[0].flow, "拜访记录");
-  assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 45)))[0].kind, "replenish", "ratio 1.5 still replenish");
-  const severe = computeSignals(dealerWorld(20, last, addDays(last, 46)));
-  assert.deepEqual(severe.map((s) => [s.id, s.severity]), [["replenish:0", 3]], "beyond lateRatio and not monitored for cliff: still a card");
-  assert.match(severe[0].reason, /已 46 天未出库，已严重超期/);
+  assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 60)))[0].severity, 2, "exactly 2 × 30 days: not yet severe");
+  const severe = computeSignals(dealerWorld(20, last, addDays(last, 61)));
+  assert.deepEqual(severe.map((s) => [s.id, s.severity]), [["replenish:0", 3]], "not monitored for cliff: still a card");
+  assert.match(severe[0].reason, /已 61 天未出库，超过到期线（1\.5 倍）16 天，已严重超期/);
+  const early = dealerWorld(20, last, addDays(last, 31));
+  early.policy = { keyAccountWan: 100, signals: { declinePct: 100, lateRatio: 1 } };
+  assert.deepEqual(kinds(computeSignals(early)), ["replenish:0"], "the start is a policy value");
 });
 
-test("replenish: suggested amount = mean of the last 3 order-months", () => {
-  const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 30, "2026-10": 70 }, 1); // mean(20,30,70)=40 千元 = 4 万
-  const big = dealer("Z", 3000, "2026-11-05");
-  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-05", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
+test("replenish: the suggested amount is the usual size of one order, not a month's volume", () => {
+  // Fortnightly dealer, 12 千元 an order: two or three orders a month, 24–36 千元 a month.
+  const last = "2026-11-03";
+  const big = dealer("Z", 3000, "2026-11-26");
+  const rows = monthly("D", docs(every("2026-01-06", 14, last), 12));
+  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-26", policy: NO_DECLINE });
   const out = computeSignals(w);
   assert.deepEqual(kinds(out), ["replenish:0"]);
-  assert.match(out[0].action, /建议补货约 4 万元（推算）/);
-  assert.match(out[0].reason, /建议量 4 万元为推算（近 3 个有出库月份的平均额）/);
+  assert.equal(out[0].action, "联系经销商确认库存与补货计划；常规一单约 1.2 万元（推算）。");
+  assert.match(out[0].reason, /常规一单约 1\.2 万元（推算：近 10 个有出库月份单均额的中位数）。$/);
+  assert.doesNotMatch(out[0].reason + out[0].action, /建议补货|建议量/);
+});
+
+// ---------------------------------------------------------------- stock-ups before festivals and promotions
+/** Dealer D on a steady rhythm, with `extra` documents; Z keeps D out of the top-80% set. */
+function stockWorld(step, amount, { until, extra = [], resume, asOf, channel = 1, policy = NO_DECLINE }) {
+  const usual = docs(every("2024-01-02", step, until), amount);
+  const later = resume ? docs(every(resume, step, asOf), amount) : [];
+  const all = [...usual, ...extra, ...later].filter((d) => d.date <= asOf);
+  const big = dealer("Z", 3000, asOf);
+  return world({ customers: [big.customer, { code: "D", name: "经销商D", channel }], shipments: [...big.rows, ...monthly("D", all)], asOf, policy });
+}
+const quietThrough = (mk, from, to) => {
+  for (let d = dayNumber(from); d <= dayNumber(to); d++)
+    assert.deepEqual(kinds(computeSignals(mk(ISO(d)))).filter((k) => k.endsWith(":0")), [], ISO(d));
+};
+
+test("stock-up: 3× before 春节 (29 Jan 2025 and 17 Feb 2026) keeps a fortnightly dealer quiet for five weeks", () => {
+  for (const [stock, back] of [["2025-01-13", "2025-03-05"], ["2026-02-01", "2026-03-25"]]) {
+    const mk = (asOf) => stockWorld(14, 12, { until: addDays(stock, -10), extra: [{ date: stock, amount: 40 }], resume: back, asOf });
+    quietThrough(mk, addDays(stock, 1), addDays(back, -1));
+    // Without the allowance the same history is "severely late" for weeks.
+    const off = mk(addDays(stock, 30));
+    off.policy = { keyAccountWan: 100, signals: { declinePct: 100, stockUpCap: 1 } };
+    assert.match(computeSignals(off)[0].reason, /已 30 天未出库，超过到期线（1\.5 倍）9 天，已严重超期/);
+  }
+});
+
+test("stock-up: 中秋 3× and a buy-10-get-1 double order are not late; the allowance shows on the card when it ends", () => {
+  const mid = (asOf) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 36 }], resume: "2026-10-14", asOf });
+  quietThrough(mid, "2026-09-09", "2026-10-13");
+  const promo = (asOf) => stockWorld(30, 25, { until: "2026-10-20", extra: [{ date: "2026-11-05", amount: 50 }], asOf });
+  quietThrough(promo, "2026-11-06", "2027-01-05"); // 61 days; the line is 30 × 1.5 × 2 = 90
+  // The dealer never comes back: day 91 is the first card, and it says why it waited.
+  assert.deepEqual(computeSignals(promo("2027-02-03")), []);
+  const out = computeSignals(promo("2027-02-04"));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 2]]);
+  assert.match(out[0].reason, /已 91 天未出库，超过到期线（1\.5 倍）1 天；上一出库月进货约为常规一单的 2 倍，到期线按 2 倍放宽/);
+  assert.match(out[0].action, /先核实经销商的动销和剩余库存/);
+  assert.doesNotMatch(out[0].action, /建议补货/);
+});
+
+test("stock-up: ordinary variation gets no allowance, and the cap bounds how long a final big order can hide a stop", () => {
+  // 1.4× the usual order is below stockUpMinRatio: the plain 21-day line applies.
+  const small = (asOf) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 17 }], asOf });
+  assert.equal(computeSignals(small("2026-09-30")).length, 1);
+  // A 9× order is capped at 3×: 14 × 1.5 × 3 = 63 days, card on day 64.
+  const huge = (asOf, policy) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 108 }], asOf, policy });
+  assert.deepEqual(computeSignals(huge("2026-11-10")), []);
+  const out = computeSignals(huge("2026-11-11"));
+  assert.match(out[0].reason, /已 64 天未出库.*约为常规一单的 9 倍，到期线按 3 倍放宽/);
+  const cap4 = { keyAccountWan: 100, signals: { declinePct: 100, stockUpCap: 4 } };
+  assert.deepEqual(computeSignals(huge("2026-11-11", cap4)), [], "the cap is a policy value");
+  // A big order next to a usual one in the same month counts the same: 12 + 36 in September.
+  const mixed = (asOf) => stockWorld(14, 12, { until: "2026-09-01", extra: [{ date: "2026-09-08", amount: 36 }], asOf });
+  assert.deepEqual(computeSignals(mixed("2026-10-13")), []);
+  // The cliff radar's late test uses the same allowance for a key terminal.
+  const key = (asOf) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", [...docs(every("2024-01-02", 14, "2026-01-20"), 45), { date: "2026-02-01", amount: 150 }]),
+    asOf, policy: NO_DECLINE,
+  });
+  assert.deepEqual(computeSignals(key("2026-03-22")), []);
+  assert.match(computeSignals(key("2026-04-06"))[0].reason, /已 64 天未出库；上一出库月进货约为常规一单的 3\.3 倍，到期线按 3 倍放宽/);
+});
+
+test("calendar hook: days inside policy.calendar do not count; empty by default", () => {
+  assert.deepEqual(resolvePolicy({}).calendar, []);
+  assert.deepEqual(resolvePolicy({ calendar: [{ from: "x", to: "2026-10-08" }, { from: "2026-10-09", to: "2026-10-01" }, null] }).calendar, []);
+  // Weekly key terminal, closed 30 Sep – 9 Oct: 20 days without a shipment against a 10.5-day line.
+  const closed = (d) => d >= "2026-09-30" && d <= "2026-10-09";
+  const mk = (asOf, calendar) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", docs(every("2024-01-02", 7, asOf).filter((d) => !closed(d)), 25)),
+    asOf, policy: { keyAccountWan: 100, signals: { declinePct: 100 }, ...(calendar && { calendar }) },
+  });
+  assert.equal(computeSignals(mk("2026-10-10")).length, 1, "without a calendar the holiday reads as a stop");
+  const holiday = [{ from: "2026-10-01", to: "2026-10-08", label: "国庆" }];
+  quietThrough((asOf) => mk(asOf, holiday), "2026-09-26", "2026-10-14");
+  // A customer that stays away after the holiday is still reported, with the deduction shown.
+  const gone = (asOf) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", docs(every("2024-01-02", 7, "2026-09-29"), 25)),
+    asOf, policy: { keyAccountWan: 100, signals: { declinePct: 100 }, calendar: holiday },
+  });
+  assert.match(computeSignals(gone("2026-10-19"))[0].reason, /已 12 天未出库（已扣除停发期 8 天：国庆）/);
 });
 
 test("replenish: long-tail dealers (< dealerMinAnnualWan) and terminals get no card", () => {
@@ -246,10 +357,70 @@ test("one card per customer: a cliff supersedes replenishment due", () => {
   const w = world({ customers: [{ code: "D", name: "经销商D", channel: 1 }], shipments: rows, asOf: "2026-11-30" });
   const ctx = signalContext(w);
   assert.equal(replenish(ctx).length, 0, "29 days since, ~30 cadence -> not due");
-  const due = signalContext({ ...w, asOf: "2026-12-05" });
+  const later = { ...w, asOf: "2026-12-20", dataThrough: "2026-12-20" };
+  const due = signalContext(later);
   assert.equal(replenish(due).length, 1);
   assert.equal(cliff(due).length, 1);
-  assert.deepEqual(kinds(computeSignals({ ...w, asOf: "2026-12-05" })), ["cliff:0"]);
+  assert.deepEqual(kinds(computeSignals(later)), ["cliff:0"]);
+});
+
+test("one definition of due: pages (caseRules) and the signal rules share overdueDays", async () => {
+  const rules = await import("../src/caseRules.js");
+  assert.equal(rules.overdueDays(21, 14, 1.5), 0, "exactly on the line is not due");
+  assert.equal(rules.overdueDays(22, 14, 1.5), 1);
+  assert.equal(rules.overdueDays(11, 7, 1.5), 1, "10.5-day line: day 11 is one day over");
+  assert.equal(rules.overdueDays(43, 14, 1.5, 2), 1, "a stock-up factor stretches the line");
+  for (const bad of [undefined, null, NaN, 0, -1]) {
+    assert.equal(rules.overdueDays(30, bad, 1.5), 0, "no interval -> no judgement");
+    assert.equal(rules.overdueDays(30, 14, bad), 0, "no ratio -> no judgement");
+  }
+  // Pages: nothing is "late" until master data supplies the ratio, then the same line applies.
+  const stock = { type: 0, stock: 20, transit: 0, sold: 28, norm: 28, elapsed: 20, interval: 14, gap: 6 };
+  rules.useLateRatio(undefined);
+  assert.equal(rules.lateBy(40, 14), 0);
+  rules.useLateRatio(1.5);
+  assert.equal(rules.lateBy(22, 14), 1);
+  assert.equal(rules.actionable(stock), false, "6 days past the usual interval but before the due line: not a to-do");
+  assert.equal(rules.actionable({ ...stock, elapsed: 22 }), true);
+  assert.equal(rules.advice({ ...stock, elapsed: 22 }), "补货已到期，先核实订货节奏");
+  // The signal fires on exactly the same day.
+  const last = "2026-10-01";
+  for (const [days, n] of [[45, 0], [46, 1]])
+    assert.equal(computeSignals(dealerWorld(20, last, addDays(last, days))).length, n);
+});
+
+test("data date: a sync that is days behind does not make every customer late; the card shows the data date", () => {
+  // Fortnightly dealer D, last shipment 2026-11-24. The sync stopped on 2026-12-11; today is the 26th.
+  const mk = (asOf, dataThrough) => {
+    const big = dealer("Z", 3000, "2026-12-11");
+    const d = { customer: { code: "D", name: "经销商D", channel: 1 }, rows: monthly("D", docs(every("2026-01-06", 14, "2026-12-01"), 20)) };
+    const w = world({ customers: [big.customer, d.customer], shipments: [...big.rows, ...d.rows], asOf, policy: NO_DECLINE });
+    if (dataThrough === undefined) delete w.dataset.dataThrough; else w.dataset.dataThrough = dataThrough;
+    return w;
+  };
+  // Reported by the source: 17 days against a 21-day line, although 32 calendar days have passed.
+  assert.deepEqual(computeSignals(mk("2026-12-26", "2026-12-11")), []);
+  // Not reported: the latest shipment in the load (Z, 2026-12-11) is the data date.
+  assert.deepEqual(computeSignals(mk("2026-12-26")), []);
+  // The old behaviour, for contrast: the same data measured against today is "late".
+  const today = computeSignals(mk("2026-12-26", "2026-12-26"));
+  assert.match(today[0].reason, /已 32 天未出库/);
+  // Once the data catches up and D really has not ordered, the card comes with the data date.
+  const w = mk("2026-12-26", "2026-12-24");
+  const out = computeSignals(w);
+  assert.match(out[0].reason, /已 30 天未出库，超过到期线（1\.5 倍）9 天/);
+  assert.equal(out[0].source, "金蝶出库 · 数据截至 2026-12-24（比今天早 2 天）");
+  // A reported date after asOf is not believed: the latest shipment in the load is used instead.
+  assert.deepEqual(computeSignals(mk("2026-12-26", "2027-01-05")), []);
+  // The monthly comparison is prorated to the data date, not to today.
+  const k = world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: [...months("K", { ...prior2025, "2026-10": 100, "2026-11": 75 }), ...months("K", { "2026-12": 30 }, 10)],
+    asOf: "2026-12-20",
+  });
+  assert.match(computeSignals(k)[0].reason, /−25%、−38%（本月按 20\/31 天折算）/, "measured against today: 30 × 31/20 = 46.5 vs 75");
+  k.dataset.dataThrough = "2026-12-12";
+  assert.deepEqual(computeSignals(k), [], "30 by the 12th reads +3%: no decline");
 });
 
 // ---------------------------------------------------------------- case rules
@@ -270,6 +441,17 @@ test("sampleStall: stage date older than sampleStallDays -> owning rep; boundary
   assert.deepEqual(out.map((s) => [s.id, s.severity, s.salesId]), [["sampleStall:505", 3, 1], ["sampleStall:500", 2, 1]]);
   assert.match(out[1].reason, /第 3 阶段已停留 15 天（阈值 14 天）/);
   assert.equal(out[1].caseId, 500);
+});
+
+test("sampleStall: an agreed next date that has not passed means waiting, not stalled", () => {
+  const mk = (due) => computeSignals(caseWorld([eng("E1", { stageSince: "2026-11-15", ...(due && { due }) })])); // 30 days in stage
+  assert.equal(mk().length, 1, "no agreed date: 30 days > 14");
+  assert.deepEqual(mk("2026-12-25"), [], "agreed for the 25th: wait");
+  assert.deepEqual(mk("2026-12-15"), [], "agreed for today: still the customer's day");
+  const late = mk("2026-12-12");
+  assert.deepEqual(late.map((s) => [s.id, s.severity]), [["sampleStall:500", 3]]);
+  assert.equal(late[0].reason, "第 3 阶段已停留 30 天（阈值 14 天），约定的下一步日期 2026-12-12 已过 3 天。");
+  assert.equal(mk("不是日期").length, 1, "an unreadable date is ignored, the rule falls back to the stage clock");
 });
 
 test("rdReply: case waiting on R&D > rdReplyDays -> R&D, not sampleStall", () => {
@@ -432,9 +614,101 @@ test("works on the real normalized dataset + buildViewModel output (demo fixture
   const vm = buildViewModel(ds);
   const first = [...ds.customers].sort((a, b) => (a.code < b.code ? -1 : 1))[0];
   ds.shipments = monthly(first.code, docs(every("2025-01-03", 15, addDays(ds.asOf, -60)), 5000));
-  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, policy: masterdata.policy });
+  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, dataThrough: ds.asOf, policy: masterdata.policy });
   assert.deepEqual(kinds(out), ["cliff:0"]);
   assert.equal(vm.sales[out[0].salesId].client, first.name);
+});
+
+// ---------------------------------------------------------------- policy options that are off by default
+test("terminalMinAnnualWan: off by default; when set, a mid-size terminal past its due line gets a late card", () => {
+  const mk = (floor) => {
+    const big = dealer("Z", 3000, "2026-12-15");
+    const rows = monthly("T", docs(every("2026-01-06", 14, "2026-11-03"), 20)); // ≈ 44 万 a year, stopped 42 days ago
+    return world({ customers: [big.customer, { code: "T", name: "终端T", channel: 2 }], shipments: [...big.rows, ...rows], asOf: "2026-12-15",
+      policy: { keyAccountWan: 100, signals: { declinePct: 100, ...(floor !== undefined && { terminalMinAnnualWan: floor }) } } });
+  };
+  assert.deepEqual(computeSignals(mk()), [], "no rule covers a 20–100 万 terminal by default");
+  const out = computeSignals(mk(20));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 3]]);
+  assert.match(out[0].action, /^联系客户确认用量变化和下一单日期/);
+  assert.deepEqual(computeSignals(mk(60)), [], "below the floor");
+});
+
+test("declineOrderSlack: off by default; when set, a month is down only if one more usual order would not close the gap", () => {
+  // Key terminal, 45 千元 an order: 3 orders, then 2, then 1 by the 20th. Calendar noise, not a decline.
+  const rows = [...months("K", prior2025), ...monthly("K", docs(["2026-09-02", "2026-09-14", "2026-09-28", "2026-10-12", "2026-10-26", "2026-11-09"], 45))];
+  const mk = (slack) => world({ customers: [{ code: "K", name: "大客户" }], shipments: rows, asOf: "2026-11-20",
+    policy: { keyAccountWan: 100, signals: { lateRatio: 9, ...(slack !== undefined && { declineOrderSlack: slack }) } } });
+  assert.match(computeSignals(mk())[0].reason, /近 2 个月出库环比 −33%、−25%/);
+  assert.deepEqual(computeSignals(mk(1)), []);
+  const d = decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 30);
+  assert.equal(d.fired, true, "40 + 30 is still 30% down");
+  assert.equal(decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 45).fired, false);
+  // Same tolerance on the quarter windows: 300 → 150 → 150 fires; with 100 of slack it still does, with 120 it does not.
+  const q = new Map([[1, { amount: 300 }], [4, { amount: 150 }], [7, { amount: 150 }]]);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20).fired, true);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20, 80).fired, true);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20, 120).fired, false);
+});
+
+// ---------------------------------------------------------------- a filed visit closes the card for a while
+test("visit: a filed 拜访记录 quietens the customer's cards for visitQuietDays, then the card returns and says so", () => {
+  const last = "2026-10-01"; // key account K, 30-day rhythm: late from day 46
+  const mk = (asOf, visits, policy) => {
+    const w = keyWorld(last, asOf, { policy });
+    w.dataset.visits = visits;
+    w.dataset.engagements = [{ code: "E1", type: 3, customerCode: "K", stage: 2, assignee: "S1", done: false, stageSince: "2026-10-20" }];
+    w.dataset.samples = [{ code: "Y1", customerCode: "K", done: false, won: false, rdSince: "2026-10-20" }];
+    w.viewmodel.portfolio = [{ id: 500 }];
+    w.viewmodel.samples = [{ id: 100 }];
+    return w;
+  };
+  const visit = [{ code: "V1", customerCode: "K", date: "2026-11-20" }];
+  assert.deepEqual(kinds(computeSignals(mk("2026-11-20", []))), ["cliff:0", "sampleStall:0", "rdReply:0"]);
+  // Filed today: the rep's two cards go, R&D's card stays (a visit does not answer for R&D).
+  assert.deepEqual(kinds(computeSignals(mk("2026-11-20", visit))), ["rdReply:0"]);
+  assert.deepEqual(kinds(computeSignals(mk("2026-12-03", visit))), ["rdReply:0"], "day 13 of 14: still quiet");
+  // Day 14: back, with the follow-up on the card.
+  const back = computeSignals(mk("2026-12-04", visit));
+  assert.deepEqual(kinds(back), ["cliff:0", "sampleStall:0", "rdReply:0"]);
+  assert.match(back[0].reason, /已 64 天未出库。11 月 20 日已登记拜访，14 天静默期已过，情况未恢复。$/);
+  assert.match(back[1].reason, /阈值 14 天）。11 月 20 日已登记拜访，14 天静默期已过，情况未恢复。$/);
+  assert.doesNotMatch(back[2].reason, /拜访/);
+  // The latest visit counts; a visit dated after asOf or for another customer does not.
+  const two = [...visit, { code: "V2", customerCode: "K", date: "2026-12-01" }, { code: "V3", customerCode: "K", date: "2026-12-30" }, { code: "V4", customerCode: "X", date: "2026-12-04" }];
+  assert.deepEqual(kinds(computeSignals(mk("2026-12-04", two))), ["rdReply:0"]);
+  // A visit from before the condition started is not mentioned when the card first appears.
+  const old = computeSignals(mk("2026-11-20", [{ code: "V0", customerCode: "K", date: "2026-09-15" }]));
+  assert.doesNotMatch(old[0].reason, /拜访/);
+  // The period is a policy value; 0 switches the rule off.
+  const p = (days) => ({ keyAccountWan: 100, signals: { declinePct: 100, visitQuietDays: days } });
+  assert.equal(computeSignals(mk("2026-11-26", visit, p(7))).length, 1);
+  assert.equal(computeSignals(mk("2026-11-27", visit, p(7))).length, 3);
+  assert.deepEqual(computeSignals(mk("2026-11-21", visit, p(0))), computeSignals(mk("2026-11-21", [], p(0))));
+});
+
+test("visit: the visits table is validated and never reaches the browser", async () => {
+  const { validateDataset } = await import("../server/data/schema.mjs");
+  const { buildViewModel } = await import("../server/data/viewmodel.mjs");
+  const tables = {
+    settings: [{ asOf: "2026-12-15", keyAccountWan: 100 }],
+    regions: [{ code: "R1", name: "示例区" }],
+    staff: [{ code: "S1", name: "业务甲", role: 0, regionCode: "R1" }],
+    products: [{ code: "P1", name: "示例品" }],
+    customers: [{ code: "C1", name: "示例户", channel: 1, ownerCode: "S1" }],
+    shipments: [],
+    visits: [
+      { code: "V1", customerCode: "C1", date: "2026-12-01" },
+      { code: "V2", customerCode: "NOPE", date: "2026-12-01" },
+      { code: "V3", customerCode: "C1", date: "十二月一日" },
+    ],
+  };
+  const report = validateDataset({ tables });
+  assert.deepEqual(report.dataset.visits, [{ code: "V1", customerCode: "C1", date: "2026-12-01" }]);
+  assert.deepEqual(report.errors.map((e) => [e.table, e.key, e.field]), [["visits", "V3", "date"], ["visits", "V2", "customerCode"]]);
+  const { deriveFromShipments } = await import("../server/data/shipments.mjs").catch(() => ({}));
+  const vm = buildViewModel(deriveFromShipments ? deriveFromShipments(report.dataset) : report.dataset);
+  assert.doesNotMatch(JSON.stringify(vm), /visits|V1/);
 });
 
 // ---------------------------------------------------------------- regressions on the 3-year synthetic dataset

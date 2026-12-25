@@ -25,7 +25,7 @@
 
 | 表 | 稳定键 | 字段 → 来源 | 视图模型 |
 | --- | --- | --- | --- |
-| settings（一行） | — | asOf：计算（同步完成日）；keyAccountWan、features（五个策略开关）、signals（提示阈值）、priorYear：多维表格（管理层维护） | meta.asOf / periods / policy / features / dataQuality |
+| settings（一行） | — | asOf：计算（同步完成日）；dataThrough（可选）：出库数据截至日，由同步任务上报，未上报时信号规则取本次加载中最晚的出库日；keyAccountWan、features（五个策略开关）、signals（提示阈值）、priorYear：多维表格（管理层维护） | meta.asOf / periods / policy / features / dataQuality |
 | regions | 区域编码 | name：多维表格 | meta.regions；r.area |
 | staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师，加上名下有客户的其他人员）、engineers、monthlyTargets；r.p |
 | products | 产品编码 | name、need、reported：多维表格，按金蝶物料组归并，不是 SKU | meta.products（reported）、矩阵 solutions（全部）；r.product |
@@ -61,6 +61,7 @@
 | caseTasks | 任务编号 | primary、due、bucket、title、assignee、flow、next：任务 / 审批 | portfolio.tasks[]；主任务 id 为跟进 id，其余为任务编号 |
 | samples | 试样编号 | 客户、工程师、产品、date、group、won、due、done、reason、next、sampleNumber、focusCategory：寄样审批与任务；days、hours：计算；first/repeatOrderDate、first/repeatShipment：金蝶出库 | samples，rd 恒为 true |
 | catalogLinks | 关联编号 | subject、finishedProduct、productCode、status、basis、question、next、source、branch：拜访 / 技术记录 | 矩阵 rows[].links[]；同一「主体+成品」合并为一行 |
+| visits（可选） | 记录编号 | customerCode、date：拜访记录表单落表的行（多维表格映射时 `code` 用 `{"recordId": true}`） | 不下发。只供信号规则在登记拜访后静默该客户的卡片（见 [signals.md](signals.md)）；未映射则卡片不会因拜访关闭 |
 | trendSeries / trendPoints | 序列编号；序列+期间+天 | customerCodes；每期间的 offset、now、old：计算（金蝶出库） | snapshot.trends；只返回成员全部可见的序列 |
 
 校验：每个错误报告 `{table, key, field, reason}`，原因不含单元格内容。类型或必填不符、编码重复（全部排除）、引用不存在或已排除的记录、渠道不符（经销商表挂到终端）、产品族不齐全、同一跟进多个主任务，都会排除该行并计数，不猜测、不回填。两种情况不算坏数据，单独计为「待处理」（`/healthz` 的 `validation.pending`）：客户的负责人为空或不在员工表中（例如离职人员的员工行被删除），客户连同订单、跟进、试样保留，负责人显示「未分配」，业务员都看不到；客户表没有区域时区域也显示「未分配」，只有全范围岗位可见，客户行自带区域时仍计入该区域，该区域经理也可见（这一点待业务负责人确认）。项目负责人看到未分配客户总数，大区经理只看到自己能看到的那几个的数量，其他岗位不下发；多维表格客户表中没有金蝶客户编码的行视为尚未开户的新客，连同挂在它上面的记录按跳过处理，不进入客户列表。跟进和拜访记录上的人员不在员工表时，改由客户负责人跟进。settings 无效则整次加载失败；待处理的客户超过 `CRM_DATA_MAX_PENDING_RATIO`（默认 0.5）视为失败；客户、期间指标两张核心表任一排除率超过 `CRM_DATA_MAX_REJECT_RATIO`（默认 0.2）也视为失败，继续用上一版数据。跟进（商机）、试样、拜访等手工维护的表不在护栏内：坏行只丢该行，条数记入日志（`data.validation`）。商机或试样有行被丢弃时，`/healthz` 多一个 `partial: true`（不含条数），项目负责人看到各表丢弃条数，其余用到该表的岗位（商机：业务员和大区经理；试样：研发）看到一句不带数字的提示「部分数据未能读取」，避免把空列表当成没有待办。
