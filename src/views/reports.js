@@ -549,8 +549,6 @@ function readOnlyContext(r) {
   );
 }
 
-S.track = 1;
-S.queue = 0;
 const routes = ["经营总览", "经销商经营", "终端客户经营"];
 const channels = ["经销渠道", "终端客户"],
   units = ["经销商", "终端"];

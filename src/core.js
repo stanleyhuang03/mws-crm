@@ -30,23 +30,7 @@ function useMeta(meta) {
   );
   samplePeriod = Number(sampleMonths[0].slice(-2)) + " 至 " + month + " 月寄样";
 }
-const S = {
-  role: 0,
-  channel: 1,
-  search: "",
-  form: false,
-  q: 0,
-  person: 0,
-  region: 0,
-  kind: 0,
-  tab: 0,
-  mode: 0,
-  limit: 5,
-  detail: null,
-  list: null,
-  info: false,
-  notice: "",
-};
+const S = {};
 function feature(name) {
   return access.meta?.features?.[name] === true;
 }
@@ -140,17 +124,6 @@ function seg(key, labels) {
       ),
     )
     .join("")}</div>`;
-}
-function back() {
-  Object.assign(S, {
-    list: null,
-    detail: null,
-    info: false,
-    limit: 5,
-    tab: 0,
-    notice: "",
-  });
-  draw();
 }
 function go(title, rs, desc = "", mode = "sales") {
   S.list = { title, rs, desc, mode };

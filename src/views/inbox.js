@@ -142,22 +142,16 @@ function navTracks() {
     .join("")}</nav>`;
 }
 function changeRole(i) {
-  if (!access.preview) i = access.role;
   Object.assign(S, freshPage(), {
     role: i,
     track: i === 0 ? 1 : 0,
     channel: i === 0 ? 1 : 0,
-    queue: 0,
-    kind: 0,
-    mode: 0,
-    form: false,
-    search: "",
-    confirm: false,
     region: access.region,
     person: access.person,
-    q: 0,
+    tab: 0,
+    limit: 5,
   });
-  back();
+  draw();
 }
 const mine = () =>
   portfolio.filter(
