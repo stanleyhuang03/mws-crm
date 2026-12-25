@@ -291,7 +291,9 @@ test("audit log: the customer parameter is logged only when it is a customer id"
     assert.equal(entries.length, typed.length + 1, route);
     assert.deepEqual(entries.map((e) => e.customer), [...typed.map(() => undefined), "7"], route);
   }
-  assert.doesNotMatch(JSON.stringify(ctx.logs), /虚构客户|138000|0x0|1e0|1234567890/);
+  // The short values ("0x0", "1e0") are covered by the per-entry check above; searching the whole log for
+  // them matched random request ids about one run in ten.
+  assert.doesNotMatch(JSON.stringify(ctx.logs), /虚构客户|13800000000|1234567890/);
 });
 
 // Events ---------------------------------------------------------------------
