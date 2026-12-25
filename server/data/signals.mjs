@@ -18,6 +18,7 @@ export const DEFAULT_SIGNAL_POLICY = Object.freeze({
   severeRatio: 2,
   declinePct: 20,
   declineWindows: 2,
+  monthToDateFromDay: 11,
   sampleStallDays: 14,
   rdReplyDays: 7,
   dealerMinAnnualWan: 5,
@@ -152,23 +153,28 @@ export function weightedMedian(parts) {
 }
 
 /**
- * Month-over-month changes of the last `windows` months, current partial month
+ * Month-over-month changes of the last `windows` months. Before day
+ * `monthToDateFromDay` of the month the current month is too thin to scale up
+ * (on the 1st, with T−1 data, it is empty and reads −100%), so only complete
+ * months are compared. From that day on the current partial month is included,
  * prorated to a full month (amount × daysInMonth / asOf day).
  * @returns {{changes:number[], fired:boolean, prorated:boolean}|null} null = not enough history
  */
-export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, declinePct) {
+export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, declinePct, monthToDateFromDay = 1) {
   const w = Math.max(1, Math.round(windows));
+  const partial = asOfDayOfMonth >= monthToDateFromDay;
+  const end = partial ? asOfMonth : asOfMonth - 1;
   const amt = (mi) => {
     const a = months.get(mi)?.amount ?? 0;
     return mi === asOfMonth ? (a * dim) / asOfDayOfMonth : a;
   };
   const changes = [];
   for (let k = w - 1; k >= 0; k--) {
-    const prev = amt(asOfMonth - k - 1);
+    const prev = amt(end - k - 1);
     if (!(prev > 0)) return null;
-    changes.push(amt(asOfMonth - k) / prev - 1);
+    changes.push(amt(end - k) / prev - 1);
   }
-  return { changes, fired: changes.every((c) => c < -declinePct / 100), prorated: asOfDayOfMonth < dim };
+  return { changes, fired: changes.every((c) => c < -declinePct / 100), prorated: partial && asOfDayOfMonth < dim };
 }
 
 /**
@@ -320,9 +326,9 @@ export function cliff(ctx, measures = measure(ctx)) {
       late = true;
       parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库`);
     }
-    const dec = decline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declineWindows, p.declinePct);
+    const dec = decline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declineWindows, p.declinePct, p.monthToDateFromDay);
     if (dec?.fired)
-      parts.push(`近 ${dec.changes.length} 个月出库环比 ${dec.changes.map(pct).join("、")}` +
+      parts.push(`近 ${dec.changes.length} 个${ctx.dom < p.monthToDateFromDay ? "完整" : ""}月出库环比 ${dec.changes.map(pct).join("、")}` +
         (dec.prorated ? `（本月按 ${ctx.dom}/${ctx.dim} 天折算）` : ""));
     const qd = quarterDecline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declinePct);
     if (qd?.fired)

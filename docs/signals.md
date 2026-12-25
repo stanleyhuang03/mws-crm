@@ -39,6 +39,7 @@
 | `severeRatio` | 2 | 补货提醒超过节奏 × 此值为严重度 3“已严重超期” |
 | `declinePct` | 20 | 月出库环比下降超过此百分比算一次下降 |
 | `declineWindows` | 2 | 连续下降的月数 |
+| `monthToDateFromDay` | 11 | 每月此日之前环比只比完整月；从此日起才把当月按天数折算后计入 |
 | `sampleStallDays` | 14 | 案例在同一阶段停留天数上限 |
 | `rdReplyDays` | 7 | 等待研发答复天数上限 |
 | `dealerMinAnnualWan` | 5 | 经销商近 12 个月出库低于此值（万元）不发补货卡 |

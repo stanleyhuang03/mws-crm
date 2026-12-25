@@ -156,6 +156,25 @@ test("cliff (b): current partial month is prorated by asOf day / days in month",
   assert.match(out[0].reason, /−25%、−31%（本月按 15\/31 天折算）/);
 });
 
+test("cliff (b): before monthToDateFromDay only complete months are compared (no month-start doubling)", () => {
+  // Steady 100 a month, order on the 14th: with T−1 data nothing has shipped yet on the 1st..10th.
+  const steady = (asOf, policy) =>
+    world({ customers: [{ code: "K", name: "大客户" }], shipments: months("K", { ...prior2025, "2026-09": 100, "2026-10": 100, "2026-11": 100 }, 14), asOf, policy });
+  for (const day of ["2026-12-01", "2026-12-05", "2026-12-10"]) assert.deepEqual(computeSignals(steady(day)), [], day);
+  const old = steady("2026-12-01", { keyAccountWan: 100, signals: { monthToDateFromDay: 1, declineWindows: 1 } });
+  assert.match(computeSignals(old)[0].reason, /环比 −100%（本月按 1\/31 天折算）/, "the behaviour this replaces");
+  // A real two-month fall is still reported in the first days, on the two complete months.
+  const falling = (asOf) =>
+    world({ customers: [{ code: "K", name: "大客户" }], shipments: months("K", { ...prior2025, "2026-09": 100, "2026-10": 66, "2026-11": 48 }, 14), asOf });
+  const out = computeSignals(falling("2026-12-05"));
+  assert.match(out[0].reason, /近 2 个完整月出库环比 −34%、−27%。/);
+  assert.doesNotMatch(out[0].reason, /折算/);
+  // From the 11th the current month counts again, prorated: nothing shipped by the 11th reads −100%.
+  assert.match(computeSignals(falling("2026-12-11"))[0].reason, /近 2 个月出库环比 −27%、−100%（本月按 11\/31 天折算）/);
+  const d = decline(new Map([[10, { amount: 100 }], [11, { amount: 50 }], [12, { amount: 0 }]]), 12, 10, 30, 1, 20, 11);
+  assert.deepEqual(d, { changes: [-0.5], fired: true, prorated: false });
+});
+
 test("cliff (b): leap-year February prorates over 29 days", () => {
   const ctx = signalContext(world({ customers: [{ code: "K", name: "K" }], asOf: "2028-02-15" }));
   assert.equal(ctx.dim, 29);
