@@ -7,6 +7,7 @@
 // added upstream cannot leak. Policy gates (dataset.features) are applied by
 // removing field names from the shapes, so a gated field cannot be emitted.
 import { ROLES, CHANNELS, FEATURES } from "./schema.mjs";
+import { familyBasis } from "./shipments.mjs";
 
 const shape = (fields, nested = {}) => Object.freeze({ fields: Object.freeze([...fields]), nested: Object.freeze(nested) });
 
@@ -335,6 +336,8 @@ export function buildViewModel(ds) {
     staff: sellers.map((s) => s.name),
     regions: regions.map((r) => r.name),
     products: products.filter((p) => p.reported).map((p) => p.name),
+    // Column names of every per-family array, in the same order (by code).
+    families: families.map((f) => f.name),
     channels: [...CHANNELS],
     engineers: rd.map((s) => s.name),
     monthlyTargets: sellers.map((s) => s.monthlyTarget),
@@ -344,7 +347,7 @@ export function buildViewModel(ds) {
     flows: Object.fromEntries(flows.map((f) => [f.name, { kind: f.kind, via: "server" }])),
     flowHosts: [],
     features: { ...ds.features },
-    dataQuality: { ...ds.dataQuality },
+    dataQuality: { ...ds.dataQuality, ...familyBasis(ds) },
   };
   return {
     meta,

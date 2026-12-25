@@ -187,3 +187,33 @@ export function buildShipments(orders, lines, { unit = "元", excludeStatuses = 
     );
   return { rows, errors, stats };
 }
+
+/**
+ * Are the supplied per-family prior-year amounts on the same basis as the
+ * customer totals derived from shipments? Family amounts arrive pre-computed
+ * (customerFamilies), so their basis cannot be checked row by row; but a part
+ * can never exceed the whole. When the families' prior total is clearly above
+ * the customers' prorated prior total (whole prior month against the elapsed
+ * share is the usual cause), family comparisons are withheld: the screen shows
+ * 暂无 instead of rows that contradict the headline.
+ *
+ * @param {object} dataset after deriveFromShipments
+ * @returns {{familyPrior?: boolean}} merged into dataQuality; empty when there is nothing to judge
+ */
+export function familyBasis(dataset) {
+  if (dataset.dataQuality?.baseline !== "prorated" || !dataset.customerFamilies?.length) return {};
+  const scoped = new Set(dataset.customerFamilies.map((r) => r.customerCode));
+  let month = 0, quarter = 0, familyMonth = 0, familyQuarter = 0;
+  for (const m of dataset.customerMetrics)
+    if (scoped.has(m.customerCode)) {
+      month += Math.max(0, m.monthPrior);
+      quarter += Math.max(0, m.quarterPrior);
+    }
+  for (const r of dataset.customerFamilies) {
+    familyMonth += r.monthPrior;
+    familyQuarter += r.quarterPrior;
+  }
+  // 5 % and one thousand yuan of slack for rounding of the family rows.
+  const above = (part, whole) => part > whole * 1.05 + 1;
+  return { familyPrior: !(above(familyMonth, month) || above(familyQuarter, quarter)) };
+}

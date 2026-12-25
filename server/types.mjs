@@ -40,6 +40,7 @@
  * @property {string[]} engineers
  * @property {number[]} monthlyTargets  千元/月, indexed like staff
  * @property {{label:string, elapsed:number, days:number}[]} periods  [month, quarter]
+ * @property {string[]} families  product family names, in the order of every per-family array (by family code)
  * @property {{keyAccountWan:number}} policy
  * @property {Record<string,{kind:"form"|"approval"|"task", url?:string, via?:"server"}>} flows
  *   via:"server" (staff): the browser links to GET /crm/flow?name=…&customer=…; the server authorises,

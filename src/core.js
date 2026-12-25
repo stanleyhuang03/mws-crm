@@ -3,6 +3,9 @@ const root = document.getElementById("mws");
 let roles, owners, areas, prods, chs, day, goal, periods;
 let year, month, dateNumber, shortDate, weekday, quarterLabel, monthRange,
   sampleMonths, samplePeriod;
+// Product families of the purchase matrix, in the order of every per-family
+// array (sales.familyPeriods…). Names come from master data, never from here.
+let familyNames = [];
 
 function useMeta(meta) {
   const required = [
@@ -20,6 +23,7 @@ function useMeta(meta) {
 
   ({ roles, staff: owners, regions: areas, products: prods, channels: chs,
     asOf: day, monthlyTargets: goal, periods } = meta);
+  familyNames = Array.isArray(meta.families) ? meta.families.map(String) : [];
   [year, month, dateNumber] = day.split("-").map(Number);
   shortDate = `${month} 月 ${dateNumber} 日`;
   weekday = "星期" + "日一二三四五六"[new Date(day).getUTCDay()];
@@ -52,8 +56,11 @@ function feature(name) {
 }
 const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
   baseline = (text) => hasPriorYear() ? text : "无基期",
+  // A rate needs a positive base. Against a net-negative base (returns
+  // exceeded sales) a percentage has the wrong sign, so none is shown.
+  negativeBase = () => amountLabel("同期为负，不计同比", "同期净出库额为负，不计同比"),
   yearRate = (a, b, empty = amountLabel("同期无订单","同期无净出库")) =>
-    baseline(b ? sign((a / b - 1) * 100) + "%" : empty);
+    baseline(b > 0 ? sign((a / b - 1) * 100) + "%" : b < 0 ? negativeBase() : empty);
 // Rounded to 1e-6 so decimal inputs (e.g. 2.3 hours) never print as 11058.099999999995.
 const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
   range = (n) => Array.from({ length: n }, (_, i) => i),
@@ -67,7 +74,9 @@ const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
   sign = (x) => (x > 0 ? "+" : "") + num(x),
   pct = (a, b = 1) => (b ? num((a / b) * 100) + "%" : "暂无"),
   changeRate = (a, b) =>
-    !b
+    b < 0
+      ? negativeBase()
+      : !b
       ? amountLabel("同期无订单","同期无净出库")
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
   delta = (a, b) => baseline(changeRate(a, b)),

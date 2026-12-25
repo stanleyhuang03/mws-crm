@@ -213,7 +213,7 @@ function crossGrid(rs) {
             "link",
           )
         : cmd(() => detail(r), amountLabel("客户订单", "客户净出库额"), "link");
-    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>${amountLabel("本期订单", "本期净出库额")} · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${baseline(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
+    return `<section class="xgInfo" aria-live="polite"><header><strong>${esc(r.client)} · ${esc(family)}</strong>${pill(esc(o.state), false, marked)}${adopted ? pill("首次跨购", false, true) : ""}${action}</header><div class="xgText"><div><small>${amountLabel("本期订单", "本期净出库额")} · 户内占比</small><b>${money(v)} 万元 · ${pct(v, total)}</b><br>${familyBase(`去年同期 ${money(prior)} 万元`)}</div><div><small>${esc(o.app)} · ${esc(o.kind)}</small>${esc(evidence)}</div><div><small>下一步 · ${esc(o.owner)}</small>${esc(o.action)}</div></div></section>`;
   }
   return panel(
     "客户 × 产品族",
@@ -260,9 +260,9 @@ function growthPage(rs) {
         .filter((x) => x.a || x.old);
     });
   const amt = (l) => sum(l, (x) => x.a),
-    prior = (l) => hasPriorYear() ? sum(l, (x) => x.old) : null,
+    prior = (l) => familyPrior() ? sum(l, (x) => x.old) : null,
     ct = (l) => new Set(l.filter((x) => x.a > 0).map((x) => x.r.id)).size;
-  const net = (n, o) => !hasPriorYear() ? "无基期" :
+  const net = (n, o) => !hasPriorYear() ? "无基期" : o === null ? "暂无" :
     '<span class="' +
     (n < o ? "neg" : n > o ? "pos" : "mut") +
     '">' +
@@ -343,7 +343,7 @@ function growthPage(rs) {
           "</span></span>" +
           meter(a / (gross || 1), null, i % 2 ? "var(--green)" : "var(--ac)") +
           '<span class="spread wrap"><small>同期 ' +
-          baseline(wan(p)) +
+          familyBase(wan(p)) +
           "</small><span>净增 " +
           net(a, p) +
           "</span></span>",
@@ -399,7 +399,7 @@ function growthPage(rs) {
   const heading =
     (chosen == null ? amountLabel("全部订单", "全部净出库额") : names[chosen]) +
     (owner != null ? " · " + owners[owner] : "") +
-    (family != null ? " · " + familyNames[family] : "");
+    (family != null ? " · " + esc(familyNames[family]) : "");
   const key = (x) => [x.r.id, x.j, x.r.p][view],
     focus = view === 3 ? rows.filter((x) => x.cross && x.r.referringTeam[x.j]) : rows;
   const more = S.gLimit || 10;
@@ -420,7 +420,7 @@ function growthPage(rs) {
       .slice(0, more)
       .map((x) => [
         cmd(() => detail(x.r), esc(x.r.client), "link"),
-        familyNames[x.j],
+        esc(familyNames[x.j]),
         owners[x.r.p],
         esc(x.r.referringTeam[x.j]),
         esc(x.r.engineer),
@@ -456,7 +456,7 @@ function growthPage(rs) {
           : view === 1
             ? cmd(
                 () => change({ gFamily: x.j, gView: 0 }),
-                familyNames[x.j],
+                esc(familyNames[x.j]),
                 "link",
               )
             : cmd(() => change({ gOwner: r.p, gView: 0 }), owners[r.p], "link");
@@ -464,9 +464,9 @@ function growthPage(rs) {
         title,
         view === 0 ? areas[r.area] + " · " + owners[r.p] : ct(l) + " 户",
         wan(a),
-        baseline(wan(p)),
+        familyBase(wan(p)),
         net(a, p),
-        delta(a, p),
+        familyBase(changeRate(a, p)),
         wan(amt(l.filter((z) => z.cross))),
       ];
     });

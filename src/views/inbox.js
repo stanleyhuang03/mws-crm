@@ -184,12 +184,25 @@ function frontline(rows) {
     amount = total(orders),
     last = prev(orders);
   const linked = new Map(orders.map((x) => [x.id, x]));
-  const base = rows.filter((x) => x.type % 2 === 0),
-    withOrder = base.filter((x) => linked.has(x.baseId));
+  const base = rows.filter((x) => x.type % 2 === 0);
+  // The two order cards count CUSTOMERS, so their lists hold one row per
+  // customer: its supply case when it has one, otherwise the customer itself.
+  const supply = new Map();
+  for (const x of base)
+    if (linked.has(x.baseId) && (!supply.has(x.baseId) || (x.p === linked.get(x.baseId).p && supply.get(x.baseId).p !== x.p)))
+      supply.set(x.baseId, x);
+  const withOrder = orders.map((sale) => supply.get(sale.id) ?? {
+    id: "sale-" + sale.id, baseId: sale.id, saleOnly: true, client: sale.client, product: sale.product,
+    ch: sale.ch, p: sale.p, due: sale.due, done: true,
+  });
   const order = (x) => linked.get(x.baseId),
     diff = (x) => cur(order(x)) - pre(order(x));
   const risk = base.filter((x) =>
     d ? x.gap > 0 && stockClass(x) === 0 : x.usage < x.base * 0.8,
+  );
+  // Records that carry the inputs of that card; with none the count is unknown.
+  const measured = base.filter((x) =>
+    d ? Number.isFinite(x.gap) && stockClass(x) !== 2 : Number.isFinite(x.usage) && Number.isFinite(x.base),
   );
   const pool = rows.filter((x) => x.type % 2 && x.stage >= (d ? 3 : 1));
   const converted = pool.filter((x) => x.stage >= (d ? 6 : 5));
@@ -225,9 +238,11 @@ function frontline(rows) {
     ],
     [
       d ? "应补未补" : "用量下降",
-      risk.length,
+      measured.length ? risk.length : "暂无",
       "户",
-      d ? "补货超期且库存不足 10 天" : "近 28 天降幅超过 20%",
+      measured.length
+        ? d ? "补货超期且库存不足 10 天" : "近 28 天降幅超过 20%"
+        : d ? "暂无库存记录" : "暂无用量记录",
       sortCases(risk),
     ],
     [
@@ -264,7 +279,7 @@ function performance(rows) {
           `<span>${name}</span><strong>${value}<em>${value === "暂无" ? "" : unit}</em></strong><small>${note}</small>`,
           "kpi" +
             (selected ? " chosen" : "") +
-            (i === 2 && value ? " attention" : ""),
+            (i === 2 && value > 0 ? " attention" : ""),
           `aria-pressed="${selected}"`,
         );
       })
@@ -294,7 +309,7 @@ function quickRows(all) {
     cut = S.search.trim().toLowerCase();
   const tasks = new Map(inboxItems().map((x) => [x.id, x]));
   const list = arr.filter((r) =>
-    [r.client, r.app, prods[r.product], r.note || "", block(r), chs[r.ch]]
+    [r.client, r.app, prods[r.product], r.note || "", r.saleOnly ? "" : block(r), chs[r.ch]]
       .join(" ")
       .toLowerCase()
       .includes(cut),
@@ -317,6 +332,15 @@ function quickRows(all) {
     list.length
       ? list
           .map((r) => {
+            if (r.saleOnly) {
+              // A customer with orders but no stock or usage record: still one row.
+              const sale = report.order(r);
+              return cmd(
+                () => openPage("plans", sale.ch === 1 ? 1 : 2, sale.id),
+                `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${esc(prods[r.product])} · ${d ? "在售" : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:var(--ink)">${money(cur(sale))} 万元 · ${yearRate(cur(sale), pre(sale))}</strong><small>${esc((d ? "暂无库存记录" : "暂无用量记录") + " · " + baseline("去年同期 " + money(pre(sale)) + " 万"))}</small></span><span class="nextStep">${esc(sale.next || "常规跟进")}</span><span class="when"><span class="mut">常规跟进</span></span><span class="openCase">查看客户</span>`,
+                "deskRow rec existing",
+              );
+            }
             let urgent =
               !tasks.get(r.id)?.bucket &&
               !r.done &&
