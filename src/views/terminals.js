@@ -24,7 +24,6 @@ function dealLink(x, label) {
 function funnelPage() {
   const all = opportunities(),
     x = all.find((r) => r.id === S.deal);
-  const value = dealValue;
   if (x) {
     const account = sales.find((r) => r.id === x.baseId),
       status = typeof x.proactive!=="boolean"?"暂无":x.proactive
@@ -33,7 +32,7 @@ function funnelPage() {
           : "待客户确认立项"
         : "外部需求";
     const summary = facts([
-      ["预计年采购额", value([x]), "未计入订单"],
+      ["预计年采购额", dealValue([x]), "未计入订单"],
       ["增长类型", esc(x.growth), esc(x.source)],
       ["项目阶段", esc(x.stageName), "停留 " + dealAge(x)],
       ["约定跟进", esc(x.due), esc(x.owner)],
@@ -142,7 +141,7 @@ function funnelPage() {
     ]) +
     "</div>";
   const summary = facts([
-    ["在途金额", value(pending), "首单前预计年采购额"],
+    ["在途金额", dealValue(pending), "首单前预计年采购额"],
     [
       "首单前",
       pending.length + " 项",
@@ -179,7 +178,7 @@ function funnelPage() {
         ),
         count + " 项" + meter(count / (current.length || 1)),
         group.length + " 项",
-        value(group),
+        dealValue(group),
       ];
     }),
   );
@@ -194,7 +193,7 @@ function funnelPage() {
         "</small>",
       esc(r.stageName) + "<br><small>" + dealAge(r) + "</small>",
       esc(r.next) + (r.failure ? '<br><small class="neg">有未通过记录</small>' : ""),
-      esc(r.due), value([r]),
+      esc(r.due), dealValue([r]),
     ]),
   );
   return planShell(
@@ -236,7 +235,6 @@ function keyPlans() {
     wallet = feature("walletShare"),
     elapsed = periods[1].elapsed / periods[1].days;
   const r = scope().find(row=>row.id===S.plan && row.ch!==1 && hasAccountPlan(row));
-  if(!r)return customerList();
   const orders=r.now[1]/10, target=r.targets[1]/10,
     base=(related.get(r.id)||[]).find(x=>x.p===r.p && x.type===2),
     projects=opportunities(r),active=projects.filter(x=>!x.done&&x.stage<5),
