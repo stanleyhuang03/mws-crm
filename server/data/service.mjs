@@ -23,7 +23,11 @@ const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(B
 const pendingOf = (counts) => Object.fromEntries(Object.entries(counts).map(([t, c]) => [t, c.pending]).filter(([, n]) => n));
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
 
-const GUARDED = ["customers", "customerMetrics", "engagements", "samples"];
+// Only the tables the whole book hangs on. A broken sync of these would show
+// everyone a half-empty company. Hand-kept secondary tables (opportunities,
+// samples, visits) are not guarded: a bad row there costs that row, which is
+// counted and shown to management, never the login of the whole company.
+export const GUARDED = Object.freeze(["customers", "customerMetrics"]);
 /**
  * Why a load must be refused, or null. Two separate limits, because they mean
  * different things: `excluded` rows are corrupt (wrong type, broken reference);
@@ -128,6 +132,9 @@ export async function createDataService({
     const refused = refusal(report.counts, { maxReject, maxPending });
     if (refused) throw Error(`数据表 ${refused.table} ${refused.kind === "pending" ? "待处理" : "被排除"}的行过多`);
     let signals = null;
+    // Rows of unguarded tables that were dropped: told to management, not hidden.
+    const dropped = Object.fromEntries(["engagements", "samples"].map((t) => [t, report.counts[t].excluded]).filter(([, n]) => n));
+    if (Object.keys(dropped).length) vm.meta.dataQuality = { ...vm.meta.dataQuality, dropped };
     if (computeSignals) {
       try {
         signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];

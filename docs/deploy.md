@@ -49,7 +49,7 @@
 | `CRM_DATA_GRACE_SECONDS` | `900` | 刷新失败后，TTL 之外继续返回旧数据（标 stale）的时长 |
 | `CRM_DATA_RETRY_SECONDS` | `15` | 刷新失败后多久再试 |
 | `CRM_DATA_DEBOUNCE_SECONDS` | `5` | 事件触发重读的去抖间隔 |
-| `CRM_DATA_MAX_REJECT_RATIO` | `0.2` | 客户、指标、跟进、试样表中被校验排除的行占比超过此值即视为刷新失败 |
+| `CRM_DATA_MAX_REJECT_RATIO` | `0.2` | 核心表（客户、期间指标）中被校验排除的行占比超过此值即视为刷新失败。商机、试样、拜访表的坏行只丢该行，不触发 |
 | `CRM_DATA_MAX_PENDING_RATIO` | `0.5` | 客户表中待处理的行（负责人缺失按未分配保留的客户、尚无金蝶客户编码的新客）占比超过此值即视为刷新失败。人员离职请在销售人员表标「离职」并改派客户，不要直接删除员工行 |
 | `CRM_FLOWS_CONFIG` | 空 | 流程注册表路径。空则所有流程显示「流程尚未接入」 |
 | `CRM_FLOW_HOSTS` | `feishu.cn` | 流程网址允许的域名（含子域），逗号分隔 |

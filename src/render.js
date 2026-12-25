@@ -120,7 +120,13 @@ function draw(scroll = false) {
   const unassigned = waiting > 0
     ? `<small role="status">有 ${waiting} 个客户没有有效的业务员（未填写，或已不在员工表中），暂列为「未分配」，不计入任何区域和个人。请数据负责人在客户表中重新指定业务员。</small>`
     : "";
-  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${unassigned}${S.catalogId == null && S.info ? guideBox() : ""}${
+  const lost = access.meta.dataQuality?.dropped ?? {};
+  const droppedRows = [["engagements", "商机"], ["samples", "样品"]]
+    .filter(([table]) => lost[table] > 0).map(([table, name]) => `${name} ${lost[table]} 条`).join("、");
+  const dropped = droppedRows
+    ? `<small role="status">源表中有记录因填写不完整或无法对应客户而未显示：${droppedRows}。请数据负责人核对。</small>`
+    : "";
+  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${unassigned}${dropped}${S.catalogId == null && S.info ? guideBox() : ""}${
     S.catalogId == null && (S.detail || S.list)
       ? `<div class="wrap">${cmd(
           () => {

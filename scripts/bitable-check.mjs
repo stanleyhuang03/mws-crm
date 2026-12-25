@@ -20,13 +20,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { readMapping, createBitableSource } from "../server/data/sources/bitable.mjs";
-import { assemble } from "../server/data/service.mjs";
+import { assemble, GUARDED as REJECT_CHECKED } from "../server/data/service.mjs";
 import { principalFor, scopeSnapshot } from "../server/data/scope.mjs";
 import { CHANNELS, ROLES } from "../server/data/schema.mjs";
 
 const REQUIRED = ["staff", "customers", "products", "shipments"];
 // Same tables and default ratio as the service's refusal rule (service.mjs).
-const REJECT_CHECKED = ["customers", "customerMetrics", "engagements", "samples"];
 
 /** A FeishuClient whose bitableRecords reads <dir>/<tableId>.json. */
 export function dumpClient(dir) {
@@ -181,6 +180,11 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2, maxPe
       ok = false;
       say(`失败：${table} 待处理比例 ${((100 * c.pending) / c.loaded).toFixed(1)}% 超过 ${maxPending * 100}%，服务会拒绝加载`);
     }
+  }
+  for (const table of ["engagements", "samples"]) {
+    const c = report.counts[table];
+    if (c.loaded && c.excluded / c.loaded > maxReject)
+      say(`提示：${table} 排除比例 ${((100 * c.excluded) / c.loaded).toFixed(1)}%。服务照常加载，这些行不会显示，管理岗会看到条数提示；请核对源表。`);
   }
   if (report.fatal) say("失败：缺少有效设置记录");
   say(ok ? "结论：可以接入" : "结论：不能接入");

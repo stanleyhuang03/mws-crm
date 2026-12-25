@@ -117,6 +117,30 @@ test("护栏仍然有效：坏数据超过 20%、或待处理客户超过一半�
   await assert.rejects(service(base(), { CRM_DATA_MAX_PENDING_RATIO: "0,5" }), /MAX_PENDING_RATIO/);
 });
 
+test("商机表里 30% 的行填写不完整：只丢这些行，不影响任何人登录", async () => {
+  const t = base({ customers: 20 });
+  const opp = t[m.engagements.tableId];
+  for (const i of [0, 1, 2, 3]) opp[i].fields.阶段 = "底座里新加的选项"; // 未映射的阶段
+  for (const i of [4, 5]) delete opp[i].fields.关联客户; // 没有关联客户
+  const { svc, login, health, logs } = await service(t);
+  assert.equal(health.ok, true, "20 条商机坏 6 条（30%）不应让全公司无法登录");
+  assert.equal(health.rows.sales, 20);
+  assert.equal(health.rows.portfolio, 14);
+  assert.equal(health.validation.excluded.engagements, 6);
+  assert.ok(logs.some((l) => l.event === "data.validation" && l.excluded.engagements === 6));
+  // 管理岗被告知丢了几条；一线不下发。
+  const lead = await svc.snapshot(await login("ou_d"));
+  assert.deepEqual(lead.meta.dataQuality.dropped, { engagements: 6 });
+  assert.deepEqual((await svc.snapshot(await login("ou_m"))).meta.dataQuality.dropped, { engagements: 6 });
+  assert.equal((await svc.snapshot(await login("ou_a"))).meta.dataQuality.dropped, undefined);
+  // 样品表整张读坏也一样：只是没有样品。
+  for (const s of t[m.samples.tableId]) delete s.fields.样品编号;
+  const again = await service(t);
+  assert.equal(again.health.ok, true);
+  assert.equal(again.health.rows.samples, 0);
+  assert.equal(again.health.validation.excluded.samples, 20);
+});
+
 test("负责人一格为空的客户同样按未分配保留", async () => {
   const { svc, login, health } = await service(base({ blankOwners: 1 }));
   assert.equal(health.ok, true);

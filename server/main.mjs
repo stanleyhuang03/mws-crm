@@ -42,7 +42,9 @@ try {
 if (typeof createDataService !== "function") fatal("数据层无效：server/data/service.mjs 未导出 createDataService。");
 let data;
 try {
-  data = await createDataService({ config, feishu, env: process.env });
+  // Without this a refused load is silent: the process says "listening" while every login fails.
+  const dataLog = (event, detail) => log({ time: new Date().toISOString(), level: event.endsWith("failed") ? "error" : "info", msg: event, ...detail });
+  data = await createDataService({ config, feishu, env: process.env, log: dataLog });
 } catch (err) {
   // Configuration problems from the data layer are reported like ours.
   if (Array.isArray(err?.problems)) fatal(err.message);
