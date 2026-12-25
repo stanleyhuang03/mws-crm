@@ -74,7 +74,8 @@ async function demoSignals(raw, meta) {
   if (report.fatal || report.errors.length) throw Error("演示数据校验失败：" + JSON.stringify(report.errors[0]));
   const viewmodel = buildViewModel(report.dataset);
   const dataset = { ...report.dataset, shipments: demoShipments(raw, meta) };
-  return computeSignals({ dataset, viewmodel, asOf: meta.asOf, policy: meta.policy });
+  // The demo history is complete up to asOf by construction.
+  return computeSignals({ dataset, viewmodel, asOf: meta.asOf, dataThrough: meta.asOf, policy: meta.policy });
 }
 export function snapshot(data, role, meta = masterdata) {
   if (![0, 1, 2, 3].includes(role)) throw RangeError("岗位不存在");

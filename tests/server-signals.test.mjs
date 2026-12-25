@@ -42,7 +42,8 @@ const STAFF = [
 function world({ customers, shipments = [], engagements = [], samples = [], asOf, policy }) {
   const byCode = (a, b) => (a.code < b.code ? -1 : 1);
   const cs = customers.map((c) => ({ channel: 2, ownerCode: "S1", ...c }));
-  const dataset = { asOf, staff: STAFF, customers: cs, shipments, engagements, samples };
+  // dataThrough = asOf: these worlds are tiny, the data is current unless a test says otherwise.
+  const dataset = { asOf, dataThrough: asOf, staff: STAFF, customers: cs, shipments, engagements, samples };
   const viewmodel = {
     meta: { asOf },
     sales: [...cs].sort(byCode).map((c, id) => ({ id, client: c.name, ch: c.channel })),
@@ -97,7 +98,7 @@ test("cliff (a): fires only when days since last shipment > lateRatio × median"
   assert.equal(out[0].severity, 3, "key account + late = act today");
   assert.match(out[0].reason, /惯常 30 天补货，已 46 天未出库/);
   assert.match(out[0].reason, /去年出库 \d+(\.\d)? 万元/);
-  assert.match(out[0].source, /^金蝶出库 · 截至 2026-12-05$/);
+  assert.match(out[0].source, /^金蝶出库 · 数据截至 2026-12-05$/);
   assert.equal(out[0].id, "cliff:0");
   assert.equal(out[0].flow, "拜访记录");
 });
@@ -177,7 +178,7 @@ test("cliff (b): before monthToDateFromDay only complete months are compared (no
 
 test("cliff (b): leap-year February prorates over 29 days", () => {
   const ctx = signalContext(world({ customers: [{ code: "K", name: "K" }], asOf: "2028-02-15" }));
-  assert.equal(ctx.dim, 29);
+  assert.equal(ctx.data.dim, 29);
   const m = new Map([[monthIndex("2027-12"), { amount: 100 }], [monthIndex("2028-01"), { amount: 70 }], [monthIndex("2028-02"), { amount: 29 }]]);
   const d = decline(m, monthIndex("2028-02"), 15, 29, 2, 20);
   assert.deepEqual(d.changes.map((x) => Math.round(x * 100)), [-30, -20]); // 29 × 29/15 = 56.07 vs 70
@@ -353,10 +354,11 @@ test("one card per customer: a cliff supersedes replenishment due", () => {
   const w = world({ customers: [{ code: "D", name: "经销商D", channel: 1 }], shipments: rows, asOf: "2026-11-30" });
   const ctx = signalContext(w);
   assert.equal(replenish(ctx).length, 0, "29 days since, ~30 cadence -> not due");
-  const due = signalContext({ ...w, asOf: "2026-12-20" });
+  const later = { ...w, asOf: "2026-12-20", dataThrough: "2026-12-20" };
+  const due = signalContext(later);
   assert.equal(replenish(due).length, 1);
   assert.equal(cliff(due).length, 1);
-  assert.deepEqual(kinds(computeSignals({ ...w, asOf: "2026-12-20" })), ["cliff:0"]);
+  assert.deepEqual(kinds(computeSignals(later)), ["cliff:0"]);
 });
 
 test("one definition of due: pages (caseRules) and the signal rules share overdueDays", async () => {
@@ -382,6 +384,40 @@ test("one definition of due: pages (caseRules) and the signal rules share overdu
   const last = "2026-10-01";
   for (const [days, n] of [[45, 0], [46, 1]])
     assert.equal(computeSignals(dealerWorld(20, last, addDays(last, days))).length, n);
+});
+
+test("data date: a sync that is days behind does not make every customer late; the card shows the data date", () => {
+  // Fortnightly dealer D, last shipment 2026-11-24. The sync stopped on 2026-12-11; today is the 26th.
+  const mk = (asOf, dataThrough) => {
+    const big = dealer("Z", 3000, "2026-12-11");
+    const d = { customer: { code: "D", name: "经销商D", channel: 1 }, rows: monthly("D", docs(every("2026-01-06", 14, "2026-12-01"), 20)) };
+    const w = world({ customers: [big.customer, d.customer], shipments: [...big.rows, ...d.rows], asOf, policy: NO_DECLINE });
+    if (dataThrough === undefined) delete w.dataset.dataThrough; else w.dataset.dataThrough = dataThrough;
+    return w;
+  };
+  // Reported by the source: 17 days against a 21-day line, although 32 calendar days have passed.
+  assert.deepEqual(computeSignals(mk("2026-12-26", "2026-12-11")), []);
+  // Not reported: the latest shipment in the load (Z, 2026-12-11) is the data date.
+  assert.deepEqual(computeSignals(mk("2026-12-26")), []);
+  // The old behaviour, for contrast: the same data measured against today is "late".
+  const today = computeSignals(mk("2026-12-26", "2026-12-26"));
+  assert.match(today[0].reason, /已 32 天未出库/);
+  // Once the data catches up and D really has not ordered, the card comes with the data date.
+  const w = mk("2026-12-26", "2026-12-24");
+  const out = computeSignals(w);
+  assert.match(out[0].reason, /已 30 天未出库，超过到期线（1\.5 倍）9 天/);
+  assert.equal(out[0].source, "金蝶出库 · 数据截至 2026-12-24（比今天早 2 天）");
+  // A reported date after asOf is not believed: the latest shipment in the load is used instead.
+  assert.deepEqual(computeSignals(mk("2026-12-26", "2027-01-05")), []);
+  // The monthly comparison is prorated to the data date, not to today.
+  const k = world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: [...months("K", { ...prior2025, "2026-10": 100, "2026-11": 75 }), ...months("K", { "2026-12": 30 }, 10)],
+    asOf: "2026-12-20",
+  });
+  assert.match(computeSignals(k)[0].reason, /−25%、−38%（本月按 20\/31 天折算）/, "measured against today: 30 × 31/20 = 46.5 vs 75");
+  k.dataset.dataThrough = "2026-12-12";
+  assert.deepEqual(computeSignals(k), [], "30 by the 12th reads +3%: no decline");
 });
 
 // ---------------------------------------------------------------- case rules
@@ -564,7 +600,7 @@ test("works on the real normalized dataset + buildViewModel output (demo fixture
   const vm = buildViewModel(ds);
   const first = [...ds.customers].sort((a, b) => (a.code < b.code ? -1 : 1))[0];
   ds.shipments = monthly(first.code, docs(every("2025-01-03", 15, addDays(ds.asOf, -60)), 5000));
-  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, policy: masterdata.policy });
+  const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, dataThrough: ds.asOf, policy: masterdata.policy });
   assert.deepEqual(kinds(out), ["cliff:0"]);
   assert.equal(vm.sales[out[0].salesId].client, first.name);
 });

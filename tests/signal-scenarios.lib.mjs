@@ -81,7 +81,8 @@ export function run({
 }) {
   const cut = dataThrough ?? asOf;
   const tables = {
-    settings: [{ asOf, keyAccountWan, ...(signals && { signals }) }],
+    // The sync job reports how far the data runs; the bench's tiny book cannot show it by itself.
+    settings: [{ asOf, keyAccountWan, ...(TABLES.settings.fields.dataThrough && { dataThrough: cut }), ...(signals && { signals }) }],
     regions: [{ code: "R1", name: "示例区" }],
     staff: [
       ...reps.map((c) => ({ code: c, name: "业务" + c, role: 0, regionCode: "R1" })),

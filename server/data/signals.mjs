@@ -123,9 +123,11 @@ export function quietDays(calendar, lastDay, asOfDay) {
  * rows with the same documents. The month's order count is therefore the MAX of
  * `orders` across its product rows (a lower bound on distinct deliveries), never the sum.
  * @returns {Map<string, {months: Map<number,{amount:number, orders:number, last:number|null, products:Set<string>}>}>}
+ *   plus a `maxDay` property: the latest shipment date in the load (any customer), or null
  */
 export function indexShipments(shipments, asOfDay, asOfMonth, known) {
   const byCustomer = new Map();
+  let maxDay = null; // latest shipment date in the whole load (any customer), ≤ asOf
   // Dates and months repeat across rows: parse each distinct string once.
   const dayCache = new Map();
   const monthCache = new Map();
@@ -136,9 +138,13 @@ export function indexShipments(shipments, asOfDay, asOfMonth, known) {
   };
   for (const s of shipments ?? []) {
     if (!s || typeof s.customerCode !== "string") continue;
-    if (known && !known.has(s.customerCode)) continue;
     const mi = memo(monthCache, monthIndex, s.month);
     if (mi === null || mi > asOfMonth) continue;
+    if (Number.isInteger(s.orders) && s.orders > 0) {
+      const day = memo(dayCache, dayNumber, s.lastOrderDate);
+      if (day !== null && day <= asOfDay && (maxDay === null || day > maxDay)) maxDay = day;
+    }
+    if (known && !known.has(s.customerCode)) continue;
     let c = byCustomer.get(s.customerCode);
     if (!c) byCustomer.set(s.customerCode, (c = { months: new Map() }));
     let m = c.months.get(mi);
@@ -152,6 +158,7 @@ export function indexShipments(shipments, asOfDay, asOfMonth, known) {
     }
     if (num(s.amount) > 0 && typeof s.productCode === "string") m.products.add(s.productCode);
   }
+  byCustomer.maxDay = maxDay;
   return byCustomer;
 }
 
@@ -299,7 +306,8 @@ const sumMonths = (months, from, to) => {
  * name check. Anything that cannot be matched is left out: no signal ever
  * points at a row the view-model does not have.
  */
-function buildContext({ dataset, viewmodel, asOf, policy }) {
+function buildContext(input) {
+  const { dataset, viewmodel, asOf, policy } = input;
   const ds = dataset ?? {};
   const vm = viewmodel ?? {};
   const asOfStr = asOf ?? ds.asOf ?? vm.meta?.asOf;
@@ -334,24 +342,44 @@ function buildContext({ dataset, viewmodel, asOf, policy }) {
     return { rows, ids: out };
   };
 
+  // The date the shipment data runs to, when the source reports one (settings.dataThrough).
+  const reported = dayNumber(input.dataThrough ?? ds.dataThrough);
   return {
     ds, p, asOfStr, asOfDay,
     asOfMonth: y * 12 + (m - 1),
-    dom: d,
-    dim: daysInMonth(y, m),
     year: y,
+    data: dataClock(reported !== null && reported <= asOfDay ? reported : asOfDay, asOfDay),
+    dataReported: reported !== null && reported <= asOfDay,
     customer, salesIdOf, clientName,
     engagements: caseIds(ds.engagements, vm.portfolio),
     samples: caseIds(ds.samples, vm.samples),
     engineers: new Set((ds.staff ?? []).filter((s) => s?.engineer).map((s) => s.code)),
-    shipmentSource: "金蝶出库 · 截至 " + asOfStr,
+  };
+}
+
+const isoDay = (day) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+/**
+ * The clock of the shipment rules. Shipment data is measured against the date
+ * the data runs to, not against today: when a sync is days behind, "days since
+ * the last shipment" must not keep growing for every customer at once.
+ */
+function dataClock(day, asOfDay) {
+  const str = isoDay(day);
+  const [y, m, d] = str.split("-").map(Number);
+  const lag = asOfDay - day;
+  return {
+    day, str, month: y * 12 + (m - 1), dom: d, dim: daysInMonth(y, m), lag,
+    source: "金蝶出库 · 数据截至 " + str + (lag > 1 ? `（比今天早 ${lag} 天）` : ""),
   };
 }
 
 /** Per-customer measures shared by cliff and replenish (computed once per call). */
 function measure(ctx) {
   const index = indexShipments(ctx.ds.shipments, ctx.asOfDay, ctx.asOfMonth, ctx.customer);
-  const { p, asOfMonth } = ctx;
+  // Data date: what the source reports, else the latest shipment in this load, else asOf.
+  if (!ctx.dataReported && index.maxDay !== null) ctx.data = dataClock(index.maxDay, ctx.asOfDay);
+  const { p } = ctx;
+  const asOfMonth = ctx.data.month;
   const out = new Map();
   let total = 0;
   for (const [code, c] of index) {
@@ -370,7 +398,7 @@ function measure(ctx) {
   }
   for (const x of out.values()) {
     x.key = wan(x.priorYear) >= p.keyAccountWan;
-    x.cadence = cadence(x.months, ctx.asOfDay, p.minOrdersForInterval, p.calendar);
+    x.cadence = cadence(x.months, ctx.data.day, p.minOrdersForInterval, p.calendar);
   }
   return out;
 }
@@ -397,14 +425,15 @@ export function cliff(ctx, measures = measure(ctx)) {
       late = true;
       parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库` + stockUpNote(x.cadence, factor));
     }
-    const dec = decline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declineWindows, p.declinePct, p.monthToDateFromDay);
+    const { month, dom, dim } = ctx.data;
+    const dec = decline(x.months, month, dom, dim, p.declineWindows, p.declinePct, p.monthToDateFromDay);
     if (dec?.fired)
-      parts.push(`近 ${dec.changes.length} 个${ctx.dom < p.monthToDateFromDay ? "完整" : ""}月出库环比 ${dec.changes.map(pct).join("、")}` +
-        (dec.prorated ? `（本月按 ${ctx.dom}/${ctx.dim} 天折算）` : ""));
-    const qd = quarterDecline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declinePct);
+      parts.push(`近 ${dec.changes.length} 个${dom < p.monthToDateFromDay ? "完整" : ""}月出库环比 ${dec.changes.map(pct).join("、")}` +
+        (dec.prorated ? `（本月按 ${dom}/${dim} 天折算）` : ""));
+    const qd = quarterDecline(x.months, month, dom, dim, p.declinePct);
     if (qd?.fired)
       parts.push(`近两个季度出库 ${fmtWan(qd.q[1])}、${fmtWan(qd.q[2])} 万元，较再前一季度 ${fmtWan(qd.q[0])} 万元 ${qd.changes.map(pct).join("、")}`);
-    const br = productBreadth(x.months, ctx.asOfMonth);
+    const br = productBreadth(x.months, month);
     if (br.fired) parts.push(`${br.lost} 个常购品种近 3 个月停止出库（品种 ${br.prior}→${br.recent} 个）`);
     if (!parts.length) continue;
     const who = x.key ? `重点客户（去年出库 ${fmtWan(x.priorYear)} 万元）` : `前 80% 营收客户（近 12 个月 ${fmtWan(x.t12)} 万元）`;
@@ -413,7 +442,7 @@ export function cliff(ctx, measures = measure(ctx)) {
       salesId: ctx.salesIdOf.get(x.code),
       severity: parts.length >= 2 || (x.key && late) ? 3 : 2,
       reason: `${who}：${parts.join("；")}。`,
-      source: ctx.shipmentSource,
+      source: ctx.data.source,
       action: "今天联系客户决策人，确认停单或减量原因（换供应商、停产、资金、质量），约定下一单日期；必要时请大区经理同行。",
       flow: "拜访记录",
     }));
@@ -445,7 +474,7 @@ export function replenish(ctx, measures = measure(ctx)) {
       salesId: ctx.salesIdOf.get(x.code),
       severity: severe ? 3 : 2,
       reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
-      source: ctx.shipmentSource,
+      source: ctx.data.source,
       action: factor > 1
         ? "上一次是备货量：先核实经销商的动销和剩余库存，再谈下一单，不要直接催补货。"
         : `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,

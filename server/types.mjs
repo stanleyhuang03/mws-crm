@@ -89,7 +89,7 @@
  * @property {number} [caseId]   the portfolio/sample row, when it concerns one
  * @property {1|2|3} severity    3 = act today
  * @property {string} reason     one sentence, with the numbers that triggered it
- * @property {string} source     e.g. "金蝶出库 · 截至 2026-12-15"
+ * @property {string} source     e.g. "金蝶出库 · 数据截至 2026-12-14" (the date the data runs to, not today)
  * @property {string} action     the suggested next step
  * @property {string} [flow]     flow name to open (key of meta.flows)
  */

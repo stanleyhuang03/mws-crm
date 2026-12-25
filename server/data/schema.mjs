@@ -54,6 +54,9 @@ export const TABLES = {
     key: null,
     fields: {
       asOf: f("date"),
+      // The date the shipment data runs to, when the sync job reports it. Absent:
+      // the signal rules use the latest shipment date in the load.
+      dataThrough: maybe("date"),
       keyAccountWan: nonNeg,
       // Set by management: true only when a prior-year baseline exists in the
       // supplied metrics. Overridden by shipments when that table is present.
@@ -725,6 +728,7 @@ export function validateDataset(raw) {
     counts,
     dataset: {
       asOf: settings?.asOf ?? null,
+      ...(settings?.dataThrough && { dataThrough: settings.dataThrough }),
       policy: {
         keyAccountWan: settings?.keyAccountWan ?? 0,
         ...(settings?.signals && { signals: settings.signals }),
