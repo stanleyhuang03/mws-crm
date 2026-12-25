@@ -155,6 +155,10 @@ function prepareAssets(assets) {
   return files;
 }
 
+// A customer id as the data layer accepts it (scope.mjs). Anything else in the
+// `customer` parameter is browser text and stays out of the log.
+const CUSTOMER_ID = /^\d{1,9}$/;
+
 /** Strict validation of GET /crm/state/matches. Returns null when invalid. */
 export function parseMatchesQuery(params) {
   const keys = ["customer", "status", "product", "page"];
@@ -457,7 +461,9 @@ export function createApp({
         latencyMs: now() - start,
       };
       if (ctx.staffCode) entry.staffCode = ctx.staffCode;
-      if (ctx.customer) entry.customer = ctx.customer;
+      // Set from the query before it is authorised: logged only when it has the
+      // shape of a customer id (scope.mjs), so typed text never reaches the log.
+      if (CUSTOMER_ID.test(ctx.customer ?? "")) entry.customer = ctx.customer;
       if (ctx.note) entry.note = ctx.note;
       log(entry);
     });
