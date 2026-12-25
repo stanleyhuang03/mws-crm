@@ -13,7 +13,9 @@
 //                                       purpose (counted, not an error); any other unlisted
 //                                       option takes `else`, or without `else` excludes the row
 //   {column, unit: "元"|"千元"|"万元"}  a number converted to 千元
-//   {quarterColumns: [Q1..Q4], unit}    the asOf quarter's target / 3 (monthly, 千元)
+//   {quarterColumns: [Q1..Q4], unit,    the asOf quarter's target / 3 (monthly, 千元). The columns carry no
+//    year: 2026 | yearColumn: "列名"}    year, so the mapping must say which year they hold. Without it, or
+//                                       when it is not the asOf year, the target is left out (暂无).
 //   {const: 值}                          a constant
 //   {recordId: true}                    the Bitable record id (tables without a code column)
 // Per table: tableId, viewId?, appToken?, fields, join?, latestBy?, excludeStatuses? (orders).
@@ -238,9 +240,16 @@ function fieldMapping(where, spec, m, problems, { allowFrom = true } = {}) {
       problems.push(`${where}.quarterColumns 应为 4 个列名（第 1 至 4 季度）`);
     else if (!has("unit")) problems.push(`${where}.quarterColumns 需要 unit`);
     else if (spec.type !== "number") problems.push(`${where}.quarterColumns 只能用于数字字段`);
+    else if (has("year") && !(Number.isInteger(m.year) && m.year >= 2000 && m.year <= 2100))
+      problems.push(`${where}.year 应为四位年份`);
+    else if (has("yearColumn") && (typeof m.yearColumn !== "string" || !m.yearColumn.trim()))
+      problems.push(`${where}.yearColumn 缺少列名`);
+    else if (has("year") && has("yearColumn")) problems.push(`${where} 的 year 和 yearColumn 只能填一个`);
     else {
       out.quarterColumns = [...q];
-      out.columns = [...q];
+      out.columns = [...q, ...(has("yearColumn") ? [m.yearColumn] : [])];
+      out.year = m.year;
+      out.yearColumn = m.yearColumn;
     }
     return out;
   }
@@ -465,7 +474,16 @@ function coerceField(spec, fm, record, ctx) {
   if (fm.recordId) return record.record_id;
   if (fm.quarterColumns) {
     const v = cell.number(fields[fm.quarterColumns[ctx.quarter]]);
-    return v === undefined ? undefined : (v / 3) * fm.factor;
+    if (v === undefined) return undefined;
+    // Q1..Q4 columns are reused every year. A target is used only when the
+    // mapping (or a column of the row) says it belongs to the asOf year;
+    // last year's figure is never carried into this year.
+    const year = fm.yearColumn ? Number(cell.text(fields[fm.yearColumn])) : fm.year;
+    if (year !== ctx.year) {
+      ctx.staleTarget?.();
+      return undefined;
+    }
+    return (v / 3) * fm.factor;
   }
   const raw = fields[fm.column];
   if (fm.from) return cell[fm.from](raw);
@@ -519,7 +537,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
 
   async function load() {
     const asOf = fixedAsOf ?? mapping.settings?.asOf ?? dateIn(clock(), mapping.timeZone);
-    const ctx = { timeZone: mapping.timeZone, quarter: Math.floor((Number(asOf.slice(5, 7)) - 1) / 3) };
+    const ctx = { timeZone: mapping.timeZone, quarter: Math.floor((Number(asOf.slice(5, 7)) - 1) / 3), year: Number(asOf.slice(0, 4)) };
     const names = Object.keys(mapping.tables);
     const jobs = names.flatMap((name) => {
       const t = mapping.tables[name];
@@ -552,6 +570,8 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       skipped[name] ??= {};
       skipped[name][reason] = (skipped[name][reason] ?? 0) + 1;
     };
+
+    ctx.staleTarget = () => skip("staff", "季度目标未标明年度或不是数据日期所在年度，目标按暂无处理（行保留）");
 
     // Coerces every mapped field; returns {out, problems, skippedBy}.
     const coerceRow = (name, fieldsMap, record) => {

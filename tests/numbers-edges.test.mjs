@@ -143,9 +143,33 @@ test("源表没有补货间隔时，补货偏晚显示暂无而不是 0 户", as
     }
   });
   let who = none.first(1);
-  let app = await mount(await none.snapshot(who));
+  const withSignals = await none.snapshot(who);
+
+  // The server still raises 补货偏晚 from the shipment rhythm. The manager's tile
+  // counts exactly those customers: what the reps' cards show, not a zero.
+  const region = regionOf(none.tables, who);
+  const reps = none.tables.staff.filter((s) => s.role === 0 && s.regionCode === region && !s.engineer);
+  let onCards = 0;
+  for (const rep of reps) {
+    const mine = await none.snapshot(rep.code);
+    onCards += new Set(mine.signals.filter((s) => s.kind === "replenish" && mine.sales.find((r) => r.id === s.salesId)?.ch === 1).map((s) => s.salesId)).size;
+  }
+  assert.ok(onCards > 0, "the case needs replenish cards");
+  let app = await mount(withSignals);
   board(app, 1, 0);
   let t = tile(app, "补货偏晚客户");
+  assert.equal(t.cells[1], onCards + "户", "tile " + t.label + " vs cards " + onCards);
+  assert.match(t.cells[2], /与业务员首页提示同源$/);
+  app.actions[t.index]();
+  assert.equal(listRows(app), onCards);
+  assert.doesNotMatch(app.text(), /undefined|NaN/);
+  assert.match(app.text(), /惯常 \d+ 天补货/, "each row carries the reason shown on the card");
+
+  // No interval field and no signals: nothing can be said.
+  const { signals: _none, ...bare } = withSignals;
+  app = await mount(bare);
+  board(app, 1, 0);
+  t = tile(app, "补货偏晚客户");
   assert.equal(t.cells[1], "暂无", t.label);
   assert.match(t.cells[2], /^\d+ 户经销客户均无补货间隔数据$/);
   assert.doesNotMatch(t.label, /0户|0\.0%/);

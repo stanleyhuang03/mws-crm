@@ -91,7 +91,13 @@ function salesView(rs) {
     // Only dealers whose source carries a replenishment interval can be late or
     // on time; without the field the count is unknown, not zero.
     timed = dist.filter((r) => Number.isFinite(r.late)),
-    late = timed.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
+    // No interval field at all (the pilot source): count what the reps' 补货偏晚
+    // cards show, the server's replenish signals, so tile and cards cannot disagree.
+    flagged = new Map((access.signals ?? []).filter((s) => s.kind === "replenish").map((s) => [s.salesId, s])),
+    bySignal = !timed.length && Array.isArray(access.signals),
+    late = bySignal
+      ? dist.filter((r) => flagged.has(r.id)).map((r) => ({ ...r, reason: flagged.get(r.id).reason }))
+      : timed.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
     open = boardTasks(rs).filter((r) => !r.done),
     bad = open.filter(overdue),
     sold = rs.filter((r) => cur(r) > 0),
@@ -166,19 +172,23 @@ function salesView(rs) {
       : dist.length
         ? tile(
             "补货偏晚客户",
-            timed.length ? late.length : "暂无",
-            timed.length ? "户" : "",
-            !timed.length
+            timed.length || bySignal ? late.length : "暂无",
+            timed.length || bySignal ? "户" : "",
+            bySignal
+              ? `占经销客户 ${pct(late.length, dist.length)} · 共 ${dist.length} 户 · 与业务员首页提示同源`
+              : !timed.length
               ? `${dist.length} 户经销客户均无补货间隔数据`
               : timed.length === dist.length
                 ? `占经销客户 ${pct(late.length, dist.length)} · 共 ${dist.length} 户`
                 : `占有补货间隔的 ${timed.length} 户的 ${pct(late.length, timed.length)} · 另 ${dist.length - timed.length} 户暂无间隔`,
-            timed.length ? ring(late.length / timed.length, "var(--gold)") : "",
+            timed.length || bySignal ? ring(late.length / (bySignal ? dist.length : timed.length), "var(--gold)") : "",
             () =>
               go(
                 "补货偏晚客户",
                 late,
-                timed.length ? "上次签收至今的天数超过该客户同品历史补货间隔。" : "源数据暂无补货间隔，无法判断是否偏晚。",
+                bySignal
+                  ? "源数据没有补货间隔字段，这里列出系统按出库节奏给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批。"
+                  : timed.length ? "上次签收至今的天数超过该客户同品历史补货间隔。" : "源数据暂无补货间隔，无法判断是否偏晚。",
                 "stock",
               ),
           )
@@ -423,7 +433,7 @@ function table(rs, mode = "action", home = false) {
               r.hours + " 时",
             ]
           : mode === "stock"
-            ? [r.reason, owners[r.p], r.age + " 天", r.late + " 天"]
+            ? [esc(r.reason), owners[r.p], Number.isFinite(r.age) ? r.age + " 天" : "暂无", Number.isFinite(r.late) ? r.late + " 天" : "见原因"]
             : mode === "price"
               ? [
                   areas[r.area] + " · " + owners[r.p],

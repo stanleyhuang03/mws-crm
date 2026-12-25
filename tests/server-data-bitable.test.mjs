@@ -360,6 +360,55 @@ function pilotBase() {
   };
 }
 
+// The Q1..Q4 target columns carry no year. On 1 January the sheet still holds
+// last year's numbers; they must not be shown as this year's target.
+test("bitable source: a quarter target counts only for the year the mapping states", async () => {
+  const targets = async (edit, clock, base = pilotBase()) => {
+    const m = structuredClone(example);
+    edit(m.tables.staff.join.fields.monthlyTarget, base[example.tables.staff.join.tableId]);
+    const loaded = await createBitableSource({ feishu: fakeFeishu(base), mapping: validateMapping(m), clock }).load();
+    const { vm } = assemble(loaded);
+    return { s001: loaded.tables.staff.find((s) => s.code === "S001").monthlyTarget, meta: vm.meta.monthlyTargets, skipped: loaded.skipped.staff };
+  };
+  const december = () => Date.UTC(2026, 11, 14, 17);
+  const january = () => Date.UTC(2027, 0, 1, 2); // 2027-01-01 in Asia/Shanghai
+  const note = "季度目标未标明年度或不是数据日期所在年度，目标按暂无处理（行保留）";
+
+  assert.equal((await targets(() => {}, december)).s001, 200, "year 2026 in the mapping, data date in 2026");
+  // New year, sheet not yet refilled: last year's Q1 (300000 元) is not this year's target.
+  const stale = await targets(() => {}, january);
+  assert.equal(stale.s001, undefined);
+  assert.deepEqual(stale.meta, [0, 0, 0], "no target reaches the browser: 目标达成 reads 暂无");
+  assert.equal(stale.skipped[note], 4, "one per row of 销售人员管理 that holds a target");
+  // Mapping updated for the new year.
+  assert.equal((await targets((f) => (f.year = 2027), january)).s001, 100, "Q1 300000 元 / 3");
+  // A mapping that does not say the year: unknown, never assumed current.
+  const silent = await targets((f) => delete f.year, december);
+  assert.equal(silent.s001, undefined);
+  assert.equal(silent.skipped[note], 4);
+  // Year kept per row in the sheet.
+  const perRow = (f, rows) => {
+    delete f.year;
+    f.yearColumn = "目标年度";
+    rows.forEach((r, i) => (r.fields.目标年度 = i === 0 ? 2026 : txt("2025")));
+  };
+  const rows = await targets(perRow, december);
+  assert.equal(rows.s001, 200);
+  assert.equal(rows.skipped[note], 3, "the other rows hold 2025 targets");
+
+  for (const [bad, reason] of [
+    [{ year: "2026" }, "staff.join.fields.monthlyTarget.year 应为四位年份"],
+    [{ year: 2026, yearColumn: "目标年度" }, "staff.join.fields.monthlyTarget 的 year 和 yearColumn 只能填一个"],
+    [{ yearColumn: "毛利年度" }, null],
+  ]) {
+    const m = structuredClone(example);
+    const f = m.tables.staff.join.fields.monthlyTarget;
+    delete f.year;
+    Object.assign(f, bad);
+    assert.throws(() => validateMapping(m), (e) => reason === null || e.message.includes(reason), JSON.stringify(bad));
+  }
+});
+
 test("bitable source: the pilot base connects through the example mapping alone", async () => {
   const mapping = validateMapping(example);
   const feishu = fakeFeishu(pilotBase());
