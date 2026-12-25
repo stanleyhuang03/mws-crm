@@ -79,6 +79,10 @@ function trendData(rs) {
   };
   return { values: conv(a), prior: b && conv(b), plan, labels, start: dateAt(1), daily: a };
 }
+// Read by 指标口径 when present, so the note follows the tile's rule.
+function lateTileNote() {
+  return "源数据没有补货间隔字段时，该卡片改为统计系统已给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批；两者都没有时显示「暂无」。";
+}
 function salesView(rs) {
   if (!rs.length) return panel(amountLabel("订单趋势", "净出库额趋势"), amountLabel("当前范围暂无订单记录。", "当前范围暂无出库记录。"));
   const compare = hasPriorYear();
