@@ -283,6 +283,9 @@ export function createApp({
     if (!session) return expired(req, res);
     const live = await data.snapshot(session.principal);
     const { canTest: _ignored, ...body } = live;
+    // The flow registry is the single source of which flows exist: a flow
+    // registered there gets its entry without a second master-data table.
+    body.meta = { ...body.meta, flows: flows.catalog() };
     if (canTest(session.principal)) body.canTest = true;
     await json(res, 200, body);
   }
@@ -366,9 +369,10 @@ export function createApp({
     const name = p.get("name") ?? "";
     const customer = p.get("customer") ?? "";
     const task = p.has("task") ? p.get("task") : undefined;
-    if (!name || name.length > 32 || !customer || customer.length > 64 || CONTROL.test(customer))
+    // The customer is optional here: flows.open decides whether the flow needs one.
+    if (!name || name.length > 32 || customer.length > 64 || CONTROL.test(customer))
       throw new HttpError(400, "参数无效");
-    ctx.customer = customer;
+    if (customer) ctx.customer = customer;
     ctx.note = name;
     try {
       const { url: target } = await flows.open(session, { name, customer, task });

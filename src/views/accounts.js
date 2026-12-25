@@ -13,7 +13,7 @@ function accountNavigation(r) {
     else S.plan = null;
     draw(true);
   };
-  return '<div class="wrap">' + catalogButton(r) +
+  return '<div class="wrap">' + flowLinks(["寄样申请", "报价申请"], { customer: r.id }) + catalogButton(r) +
     cmd(leave, origin ? "返回工作重点" : "返回客户列表", "act") + "</div>";
 }
 // Surface a real assignment or an existing system signal. Never create a

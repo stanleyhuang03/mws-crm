@@ -238,7 +238,7 @@ function openFlow(name, { customer, task } = {}) {
   const { flows, flowHosts } = access.meta;
   if (flows?.[name]?.via === "server") {
     const href = "/crm/flow?name=" + encodeURIComponent(name) +
-      "&customer=" + encodeURIComponent(customer ?? "") +
+      (customer == null ? "" : "&customer=" + encodeURIComponent(customer)) +
       (task == null ? "" : "&task=" + encodeURIComponent(task));
     return `<a class="link flowLink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(name)} ↗</a>`;
   }
@@ -258,6 +258,10 @@ function openFlow(name, { customer, task } = {}) {
     esc(name) + " ↗",
     "link flowLink",
   );
+}
+// Entries shown only where the flow is registered: no button that leads nowhere.
+function flowLinks(names, target) {
+  return names.filter((name) => access.meta.flows?.[name]).map((name) => openFlow(name, target)).join("");
 }
 function flowInfo() {
   return S.flow

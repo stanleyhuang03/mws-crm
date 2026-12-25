@@ -55,6 +55,11 @@ const TASK_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PLACEHOLDER = /\{([A-Za-z]+)\}/g;
 
+const CUSTOMER_SOURCES = ["customerCode", "customerName", "channel"];
+/** True when the flow's URL or prefill carries anything about a customer. */
+const needsCustomer = (flow) =>
+  [...flow.urlTemplate.matchAll(PLACEHOLDER)].map((m) => m[1]).concat(Object.values(flow.prefill)).some((s) => CUSTOMER_SOURCES.includes(s));
+
 export class FlowError extends Error {
   constructor(status, message) {
     super(message);
@@ -263,12 +268,16 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     const flow = registry.get(name);
     if (!flow) throw new FlowError(404, "流程尚未接入");
     if (task !== undefined && !TASK_RE.test(task)) throw new FlowError(400, "参数无效");
-    const c = await authoriseCustomer(session.principal, customer);
+    // A flow that carries nothing about a customer (registering a new one) may
+    // be opened without one. A customer that is given is always authorised.
+    const given = customer !== undefined && customer !== "";
+    if (!given && needsCustomer(flow)) throw new FlowError(400, "该流程需要从客户页面打开");
+    const c = given ? await authoriseCustomer(session.principal, customer) : { code: "", name: "", channel: "" };
     const entry = ledger.open({
       flow: flow.name,
       staffCode: session.principal.staffCode,
       openId: session.identity.openId,
-      customer,
+      customer: given ? customer : null,
       task,
     });
     const url = expandUrl(
@@ -287,6 +296,9 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     );
     return { url, entry };
   }
+
+  /** What the browser may know about the registered flows: names and kinds, never URLs. */
+  const catalog = () => Object.fromEntries([...registry.values()].map((f) => [f.name, { kind: f.kind, via: "server" }]));
 
   function list(session, days = 7) {
     return ledger
@@ -404,5 +416,5 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     return running;
   }
 
-  return { open, list, onEvent, reconcile, registry };
+  return { open, list, catalog, onEvent, reconcile, registry };
 }
