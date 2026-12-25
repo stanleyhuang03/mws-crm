@@ -7,19 +7,11 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: main script, script: visual.base.mjs }
-          - { name: units jobs=2, script: visual.exp.mjs, jobs: 2 }
-          - { name: units jobs=4, script: visual.exp.mjs, jobs: 4 }
-          - { name: units jobs=4 in-page reset, script: visual.exp.mjs, jobs: 4, fast: 1 }
-          - { name: units jobs=6 in-page reset, script: visual.exp.mjs, jobs: 6, fast: 1 }
-          - { name: units jobs=4 in-page reset 4 browsers, script: visual.exp.mjs, jobs: 4, fast: 1, nb: 4 }
-          - { name: units jobs=4 in-page reset headless shell, script: visual.exp.mjs, jobs: 4, fast: 1, shell: 1 }
-    name: ${{ matrix.name }}
+        order: [0, 1, 3, 4]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -30,22 +22,15 @@ jobs:
       - run: |
           npm install --no-save --ignore-scripts --no-package-lock playwright@1.56.1
           sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk > /dev/null
-          [ -z "${{ matrix.shell }}" ] || node node_modules/playwright/cli.js install --only-shell chromium
-      - run: |
-          if [ -n "${{ matrix.shell }}" ]; then BROWSER_PATH=$(find ~/.cache/ms-playwright -name headless_shell -o -name chrome-headless-shell -type f | head -1); fi
-          export BROWSER_PATH; echo "$BROWSER_PATH"; "$BROWSER_PATH" --version || true
-          python3 scripts/ci-diag.py "${{ matrix.name }}" node scripts/${{ matrix.script }}
-        env:
-          BROWSER_PATH: /usr/bin/google-chrome
-          VISUAL_JOBS: ${{ matrix.jobs }}
-          FAST: ${{ matrix.fast }}
-          NB: ${{ matrix.nb }}
-      - if: always()
+      - name: Install headless shell
         run: |
-          python3 - <<'P'
-          import json, hashlib
-          r = json.load(open('test-results/visual/report.json'))
-          h = lambda x: hashlib.sha256(json.dumps(sorted(x, key=str), ensure_ascii=False).encode()).hexdigest()[:12]
-          for k in ('events', 'shots', 'checks', 'warnings', 'errors'):
-              if k in r: print('DIAG   coverage', k, len(r[k]), h(r[k]))
-          P
+          s=$(date +%s.%N); node node_modules/playwright/cli.js install --only-shell chromium
+          echo "DIAG shell install $(echo "$(date +%s.%N)-$s" | bc)s"
+          find ~/.cache/ms-playwright \( -name headless_shell -o -name chrome-headless-shell \) -type f -exec {} --version \;
+      - run: bash scripts/ci-ab.sh ${{ matrix.order }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.order == 0
+        with:
+          name: shots
+          path: shots
+          retention-days: 1
