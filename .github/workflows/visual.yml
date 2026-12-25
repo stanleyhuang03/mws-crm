@@ -2,7 +2,17 @@ name: Visual review
 on:
   pull_request:
     branches: [main]
-    paths: ['src/**','demo/**','server/**','scripts/**','.github/workflows/visual.yml']
+    # Only what the static demo is built from. server/data holds the schema,
+    # signal rules and view-model that scripts/build.mjs imports; the rest of
+    # server/ (Feishu, Kingdee, HTTP) never reaches these screens.
+    paths:
+      - 'src/**'
+      - 'demo/**'
+      - 'server/data/**'
+      - 'scripts/build.mjs'
+      - 'scripts/serve.mjs'
+      - 'scripts/visual.mjs'
+      - '.github/workflows/visual.yml'
   workflow_dispatch:
   schedule:
     - cron: '30 20 * * 1'
