@@ -210,10 +210,7 @@ async function showCatalog() {
 function customerPage() {
   const r = scope().find((x) => x.id === S.plan);
   if (!r) return customerList();
-  if (hasAccountPlan(r)) {
-    if (S.track === 1 && r.dealerPlan) return dealerPlans();
-    if (S.track === 2 && r.terminalPlan) return keyPlans();
-  }
+  if (hasAccountPlan(r)) return r.ch === 1 ? dealerPlans() : keyPlans();
   const x = (related.get(r.id) || []).find((t) => t.p === r.p && t.type % 2 === 0),
     projects =
       r.ch === 1 ? [] : opportunities(r);
