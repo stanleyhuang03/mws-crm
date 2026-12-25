@@ -240,6 +240,10 @@ function growthPage(rs) {
     familyNames.every((_, j) => typeof r.newFamily?.[j] === "boolean" &&
       r.referringTeam?.[j] !== undefined)))
     return planShell("增长分析", periods[S.q].label, panel("增长来源", "暂无"));
+  // The four quadrants split customers into new and existing; without the
+  // whole prior calendar year nobody can be called new or existing.
+  if (!hasPriorCalendarYear())
+    return planShell("增长分析", periods[S.q].label, panel("增长来源", "暂无<p class=\"mut\">" + historyNote() + "，不能区分新客户和老客户。</p>"));
   const targetValue = sum(rs, (r) => r.targets[S.q]),
     lines = rs.flatMap((r) => {
       const actual = mixOf(r),

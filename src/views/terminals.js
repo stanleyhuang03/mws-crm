@@ -254,7 +254,7 @@ function keyPlans() {
     [
       amountLabel("季度订单额", "季度净出库额"),
       fmtWan(orders),
-      baseline(r.old?.[1] ? "同比 " + yearRate(r.now[1], r.old[1]) : amountLabel("同期无订单", "同期净出库额为零")),
+      baselineAt(1, r.old?.[1] ? "同比 " + yearRate(r.now[1], r.old[1]) : amountLabel("同期无订单", "同期净出库额为零")),
     ],
     [
       "季度达成率",

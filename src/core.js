@@ -50,7 +50,23 @@ const S = {
 function feature(name) {
   return access.meta?.features?.[name] === true;
 }
-const hasPriorYear = () => access.meta.dataQuality?.priorYear !== false,
+// A comparison counts only when history covers the whole period it is compared
+// with (server/data/shipments.mjs); each period has its own flag.
+// Last calendar year as a whole: 上年净额, 大客户 and 本年新增 depend on it.
+const hasPriorCalendarYear = () => {
+    const d = access.meta.dataQuality;
+    return d?.priorYear !== false && d?.priorCalendarYear !== false;
+  },
+  historyNote = () => {
+    const from = access.meta.dataQuality?.historyFrom;
+    return (/^\d{4}-\d{2}$/.test(from) ? "出库历史自 " + Number(from.slice(0, 4)) + " 年 " + Number(from.slice(5)) + " 月起，" : "出库历史") +
+      "未覆盖上一完整自然年";
+  },
+  // For a figure whose period is fixed (not the period on screen).
+  baselineAt = (q, text) => hasPriorYear(q) ? text : "无基期";
+// q: 0 month, 1 quarter; default: the period on screen. A missing quarter flag
+// (demo, settings-only sources) follows priorYear.
+const hasPriorYear = (q = S.q) => access.meta.dataQuality?.priorYear !== false && !(q && access.meta.dataQuality?.priorYearQuarter === false),
   baseline = (text) => hasPriorYear() ? text : "无基期",
   yearRate = (a, b, empty = amountLabel("同期无订单","同期无净出库")) =>
     baseline(b ? sign((a / b - 1) * 100) + "%" : empty);

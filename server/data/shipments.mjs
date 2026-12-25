@@ -10,6 +10,16 @@
 // month. On the last day of a month the share is 1 (29 Feb vs 28 Feb counts as
 // a full month). The result carries dataQuality.baseline = "prorated".
 //
+// History coverage (基期覆盖): a comparison only counts when the shipment
+// history reaches back to the FIRST month of the period it is compared with.
+// The earliest shipment month in the data stands for where history begins:
+//   - month baseline:  history begins on or before the same month last year;
+//   - quarter baseline: on or before the first month of last year's quarter;
+//   - prior calendar year (上年净额, 新客): on or before last January.
+// Each figure has its own flag in dataQuality; a figure without coverage is
+// left out (无基期 / 暂无 on screen), never computed from the months that
+// happen to exist.
+//
 // Non-reported products still count: they are real revenue for the customer
 // even though they are not a product family in the business analysis.
 
@@ -30,11 +40,26 @@ export function elapsedShare(asOf) {
   return Math.min(day, priorDays) / priorDays;
 }
 
+const monthKey = (index) => Math.floor(index / 12) + "-" + String((index % 12) + 1).padStart(2, "0");
+
+/**
+ * Which comparisons the history can support at asOf.
+ * @param {number} first month index of the earliest shipment (Infinity: none)
+ * @param {string} asOf "YYYY-MM-DD"
+ * @returns {{month: boolean, quarter: boolean, year: boolean}}
+ */
+export function historyCoverage(first, asOf) {
+  const current = monthIndex(asOf.slice(0, 7));
+  const quarterStart = current - (current % 3);
+  const yearStart = Number(asOf.slice(0, 4)) * 12;
+  return { month: first <= current - 12, quarter: first <= quarterStart - 12, year: first <= yearStart - 12 };
+}
+
 /**
  * @param {object} dataset validated dataset whose `shipments` is an array
  * @returns {object} a new dataset: customerMetrics (one per customer), customers
- *   priorYearNetWan/isNew/productCode and dataQuality.priorYear/baseline derived
- *   from shipments
+ *   priorYearNetWan/isNew/productCode and dataQuality.priorYear/priorYearQuarter/
+ *   priorCalendarYear/historyFrom/baseline derived from shipments
  */
 export function deriveFromShipments(dataset) {
   const { asOf, shipments } = dataset;
@@ -48,13 +73,13 @@ export function deriveFromShipments(dataset) {
   const reported = new Set((dataset.products ?? []).filter((p) => p.reported !== false).map((p) => p.code));
 
   const acc = new Map();
-  let priorYear = false;
+  let first = Infinity;
   for (const s of shipments) {
     const m = monthIndex(s.month);
-    if (m <= baseline) priorYear = true;
+    if (m < first) first = m;
     let a = acc.get(s.customerCode);
     if (!a) {
-      a = { month: 0, quarter: 0, monthPrior: 0, quarterPrior: 0, priorYear: 0, before: false, last: null, top: new Map() };
+      a = { month: 0, quarter: 0, monthPrior: 0, quarterPrior: 0, priorYear: 0, before: false, thisYear: false, last: null, top: new Map() };
       acc.set(s.customerCode, a);
     }
     if (m === current) a.month += s.amount;
@@ -65,6 +90,7 @@ export function deriveFromShipments(dataset) {
     } else if (m >= quarterStart - 12 && m < baseline) a.quarterPrior += s.amount;
     if (m >= yearStart - 12 && m < yearStart) a.priorYear += s.amount;
     if (m < yearStart) a.before = true;
+    else a.thisYear = true;
     if (s.lastOrderDate && s.lastOrderDate <= asOf && (!a.last || s.lastOrderDate > a.last)) a.last = s.lastOrderDate;
     if (m > current - 12 && reported.has(s.productCode)) a.top.set(s.productCode, (a.top.get(s.productCode) ?? 0) + s.amount);
   }
@@ -76,13 +102,29 @@ export function deriveFromShipments(dataset) {
     return best?.[0];
   };
   const supplied = new Map(dataset.customerMetrics.map((x) => [x.customerCode, x]));
+  const covered = historyCoverage(first, asOf);
 
   return {
     ...dataset,
-    dataQuality: { ...dataset.dataQuality, priorYear, baseline: "prorated" },
+    dataQuality: {
+      ...dataset.dataQuality,
+      priorYear: covered.month,
+      priorYearQuarter: covered.quarter,
+      priorCalendarYear: covered.year,
+      ...(Number.isFinite(first) && { historyFrom: monthKey(first) }),
+      baseline: "prorated",
+    },
     customers: dataset.customers.map((c) => {
       const a = acc.get(c.code);
-      const out = { ...c, priorYearNetWan: round((a?.priorYear ?? 0) / 10), isNew: !a?.before };
+      // Without the whole prior calendar year, last year's net amount and
+      // "new this year" are unknown: the amount is left out and nobody is new.
+      const { priorYearNetWan: _supplied, ...rest } = c;
+      const out = {
+        ...rest,
+        ...(covered.year && { priorYearNetWan: round((a?.priorYear ?? 0) / 10) }),
+        // New = the first shipment on record falls in this calendar year.
+        isNew: covered.year && Boolean(a?.thisYear) && !a.before,
+      };
       if (out.productCode === undefined) {
         const top = topProduct(a);
         if (top !== undefined) out.productCode = top;
@@ -99,8 +141,8 @@ export function deriveFromShipments(dataset) {
         monthNow: round(a?.month ?? 0),
         quarterNow: round(a?.quarter ?? 0),
         // Without a baseline the UI shows 无基期; zeros are never a comparison.
-        monthPrior: priorYear ? round(a?.monthPrior ?? 0) : 0,
-        quarterPrior: priorYear ? round(a?.quarterPrior ?? 0) : 0,
+        monthPrior: covered.month ? round(a?.monthPrior ?? 0) : 0,
+        quarterPrior: covered.quarter ? round(a?.quarterPrior ?? 0) : 0,
       };
       if (out.ageDays === undefined && a?.last) out.ageDays = Math.max(0, dayNumber(asOf) - dayNumber(a.last));
       return out;
