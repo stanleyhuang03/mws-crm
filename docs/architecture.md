@@ -43,6 +43,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 5. 审批类流程通过 `approval_instance` 事件按 `uuid = crm_ref` 更新为 `approved`/`rejected`/`canceled`/`reverted`。状态只升不降，乱序到达不会回退。
 6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。
 7. 漏收事件时，对账任务每 `CRM_FLOW_RECONCILE_MINUTES` 分钟重读被监听的表，补上仍为 `opened` 的提交。超过 24 小时未提交记为 `expired`。
+   期限按飞书记录的创建时间算：24 小时内提交、之后才收到事件或才对账到的，仍记为已提交。对账会多看过期不满 1 小时的编号，所以对账间隔超过 1 小时时这类提交只能靠事件补上。
 
 `GET /crm/flows` 返回本人最近 7 天的流程记录。
 

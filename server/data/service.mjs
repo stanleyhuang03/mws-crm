@@ -38,6 +38,8 @@ const describe = (e) => ({
  */
 export function assemble(raw, { tenantKeys } = {}) {
   const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
+  // Without one valid settings record there is no data date to derive from.
+  if (report.fatal) return { report, dataset: report.dataset, vm: null };
   const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
   return { report, dataset, vm: buildViewModel(dataset) };
 }

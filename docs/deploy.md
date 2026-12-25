@@ -94,6 +94,8 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 node -e "import('./server/data/sources/bitable.mjs').then(m=>m.readMapping(process.argv[1])).then(()=>console.log('映射有效'),e=>{console.error(e.message);process.exit(1)})" /安全目录/bitable-mapping.json
 ```
 
+   出库由金蝶提供时（[金蝶接入](kingdee.md)，`CRM_KINGDEE_MAPPING` 中 `shipments.enabled` 为 true），映射里不需要订单表，服务也不读它们。此时上面的命令把 `m.readMapping(process.argv[1])` 改成 `m.readMapping(process.argv[1],{externalShipments:true})`，并跳过第 6 步，改用 `npm run kingdee-check -- --live` 核对：离线脚本没有金蝶的出库，无法算出客户的期间数字。
+
 6. 用真实接口响应离线跑一遍完整管线（读取 → 校验 → 订单汇总为出库 → view-model → 信号 → 各岗位快照），只打印计数，不打印单元格值、人名或客户名；映射无效、必需表无有效行或被排除行超过 `CRM_DATA_MAX_REJECT_RATIO` 时退出码 1。导出格式见[数据契约「多维表格映射」](data-contract.md#多维表格映射试点底座)：
 
 ```sh
