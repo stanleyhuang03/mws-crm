@@ -29,7 +29,7 @@
 | regions | 区域编码 | name：多维表格 | meta.regions；r.area |
 | staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师，加上名下有客户的其他人员）、engineers、monthlyTargets；r.p |
 | products | 产品编码 | name、need、reported：多维表格，按金蝶物料组归并，不是 SKU | meta.products（reported）、矩阵 solutions（全部）；r.product |
-| families | 产品族编码 | name：多维表格 | 采购矩阵列序 j（按编码排序，须与界面产品族顺序一致） |
+| families | 产品族编码 | name：多维表格 | meta.families（名称，按编码排序）；采购矩阵列序 j 与之一致，界面列名一律取自这里 |
 | flows | 流程名 | url、kind：多维表格；url 域名须在映射文件 flowHosts 内 | meta.flows 只给 `{kind, via:"server"}`，网址留在服务端 |
 
 ### 客户
@@ -38,7 +38,7 @@
 | --- | --- | --- | --- |
 | customers | 金蝶客户编码 | name、channel、ownerCode：金蝶；regionCode：金蝶，缺省取负责人区域；productCode：缺省取近 12 个月出库最多的产品；priorYearNetWan、isNew：计算；engineerCode、sponsor、mainFamilyCode、month/quarter/annualTarget：多维表格 | sales.id/client/ch/p/area/product/priorYearWan/isNew/engineer/sponsor/targets/annualTarget/mainFamily；portfolio.baseId |
 | customerMetrics（无 shipments 时每客户一行，缺失则客户排除；有 shipments 时由出库生成） | 金蝶客户编码 | monthNow/quarterNow/monthPrior/quarterPrior（千元）、ageDays、intervalDays、lateDays：计算（金蝶出库）；guidePrice：金蝶价目表；price：计算 | now、old、age、interval、late、guide、price |
-| customerFamilies（客户×产品族，须齐全） | 客户编码+产品族编码 | isNewFamily：多维表格；firstPurchase：计算；referringTeam：拜访记录；月/季 now、prior：金蝶出库；m*/q* 状态、类型、依据、行动、应用、对接人：拜访记录 + 任务 | newFamily[j]、firstPurchase[j]、referringTeam[j]、familyPeriods[q] |
+| customerFamilies（客户×产品族，须齐全） | 客户编码+产品族编码 | isNewFamily：多维表格；firstPurchase：计算；referringTeam：拜访记录；月/季 now、prior：金蝶出库，prior 须与客户合计同口径（见「出库推导」的折算口径）；m*/q* 状态、类型、依据、行动、应用、对接人：拜访记录 + 任务 | newFamily[j]、firstPurchase[j]、referringTeam[j]、familyPeriods[q] |
 | customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf）。未完成且有 next、due 的一行进入负责业务员的「今天要办」和待办事项；该客户已有项目待办（caseTasks）时以项目待办为准，不重复 |
 | shipments（可选） | 客户编码+产品编码+月份 | amount（千元，净额不含税）、orders、lastOrderDate：金蝶出库，按客户×产品×月汇总 | 见下节 |
 
@@ -89,6 +89,8 @@
 
 **折算口径。** 本期数字是月初/季初至 asOf 的累计，而月度汇总无法切到日，所以上年基期按相同的已过比例折算：已过天数占比 = asOf 日 ÷ 上年同月天数（上限 1）；asOf 是月末最后一天时占比为 1（如 2 月 29 日对上年 2 月 28 日按整月）。例：asOf 为 12 月 15 日，上年 12 月 62 千元计 62 × 15/31 = 30；上年 10、11 月整月计入季度。折算假设上年同月内出库均匀分布，大单集中的月份会有偏差；需要精确同日对比时须提供日度汇总。演示数据（fixture）不走此路径，不带 baseline 标记。
 
+**产品族基期须同口径。** customerFamilies 的 monthPrior / quarterPrior 由同步任务预先计算，必须和客户合计一样按折算口径（上年同月 × 已过天数占比）。服务端无法逐行核对，只做整体校验：产品族基期合计明显高于客户基期合计（超过 5%）时，置 `meta.dataQuality.familyPrior = false`，界面的产品族同比和同期金额显示「暂无」，不显示与合计矛盾的数字。
+
 未纳入经营分析（reported=false）的产品仍计入客户金额。约 1,400 客户×36 月×数个产品族 ≈ 15 万行，按客户一次分桶，线性时间。未提供 shipments 时 priorYear 取 settings（默认 false）。
 
 ### 订单 + 明细 → shipments
@@ -131,7 +133,7 @@
 | `{"column", "from": "link"}` | 关联列，经被关联表的主键列解析；指向被 skip 的行 → 该行一并跳过 |
 | `{"column", "map": {选项: 值}, "skip": [选项], "else": 值}` | 选项映射。skip 中的选项按约定跳过（计数，不算错误）；其他未列出的选项取 else，没有 else 则该行排除并计「选项未映射」 |
 | `{"column", "unit": "元"}` | 数字换算为千元 |
-| `{"quarterColumns": [Q1…Q4], "unit": "元"}` | asOf 所在季度的目标 ÷ 3，作为月目标（千元） |
+| `{"quarterColumns": [Q1…Q4], "unit": "元", "year": 2026}` | asOf 所在季度的目标 ÷ 3，作为月目标（千元）。Q1…Q4 列不带年份，必须用 `year`（整张表同一年）或 `yearColumn`（每行一列年度）说明这些列是哪一年的目标；未说明或不是 asOf 所在年度时，目标不下发，界面的目标和达成率显示「暂无」，不沿用上一年的数字。每年 1 月填好新目标后把 `year` 改为新年度 |
 | `{"const": 值}` / `{"recordId": true}` | 常量 / 记录 ID（表中没有编码列时作主键） |
 
 表级选项：`join`（按 openId 或 code 合并另一张表的字段，同一人多条记录则忽略并报错）、`latestBy`（同一主键只保留该列最新的一条）、`excludeStatuses`（仅 orders）。

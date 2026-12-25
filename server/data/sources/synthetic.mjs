@@ -12,6 +12,7 @@
 // scripts/bench.mjs. Server: CRM_DATA_SOURCE=synthetic + CRM_ALLOW_FIXTURE=1.
 import { DEFAULT_SIGNAL_POLICY } from "../signals.mjs";
 import { TABLES } from "../schema.mjs";
+import { elapsedShare } from "../shipments.mjs";
 
 export const SYNTHETIC_TENANT = "synthetic-tenant";
 export const DEFAULTS = Object.freeze({ seed: 7, customers: 1400, months: 36, asOf: "2026-12-15", scale: 1 });
@@ -678,7 +679,10 @@ function enrichForSchema(tables, ctx) {
   const famCode = (f) => "F" + pad(f + 1, 2);
   tables.families = SHAPE.families.map((f, i) => ({ code: famCode(i), name: f.name }));
   for (const c of tables.customers) c.mainFamilyCode = famCode(ctx.familyOfIndex(byCode.get(c.code).mainJ));
-  // Same comparison basis as server/data/shipments.mjs: whole months.
+  // Same comparison basis as server/data/shipments.mjs (折算口径): the
+  // prior-year month that matches the running month counts by its elapsed
+  // share, so family rows compare like the customer totals above them.
+  const share = elapsedShare(asOf);
   const [y, m] = asOf.split("-").map(Number);
   const cur = y * 12 + m - 1;
   const qs = cur - (cur % 3);
@@ -690,9 +694,9 @@ function enrichForSchema(tables, ctx) {
     const f = ctx.familyOfProduct.get(s.productCode);
     const mi = Number(s.month.slice(0, 4)) * 12 + Number(s.month.slice(5, 7)) - 1;
     if (mi === cur) a.v[f * 4] += s.amount;
-    if (mi === cur - 12) a.v[f * 4 + 1] += s.amount;
+    if (mi === cur - 12) a.v[f * 4 + 1] += s.amount * share;
     if (mi >= qs) a.v[f * 4 + 2] += s.amount;
-    if (mi >= qs - 12 && mi <= cur - 12) a.v[f * 4 + 3] += s.amount;
+    if (mi >= qs - 12 && mi <= cur - 12) a.v[f * 4 + 3] += s.amount * (mi === cur - 12 ? share : 1);
     if (mi < a.first[f]) a.first[f] = mi;
     if (mi < a.firstAny) a.firstAny = mi;
   }

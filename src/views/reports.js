@@ -85,6 +85,13 @@ function trendData(rs) {
   };
   return { values: conv(a), prior: b && conv(b), plan, labels, start: dateAt(1), daily: a };
 }
+// Read by 指标口径 when present, so the note follows the tile's rule.
+function lateTileNote() {
+  const dealers = sales.filter((r) => r.ch === 1);
+  return dealers.length && !dealers.some((r) => Number.isFinite(r.late))
+    ? "当前源数据没有补货间隔字段，该卡片改为统计系统已给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批；没有提示数据时显示「暂无」。"
+    : "";
+}
 function salesView(rs) {
   if (!rs.length) return panel(amountLabel("订单趋势", "净出库额趋势"), amountLabel("当前范围暂无订单记录。", "当前范围暂无出库记录。"));
   const compare = hasPriorYear();
@@ -94,11 +101,23 @@ function salesView(rs) {
     diff = a - g * pace(),
     d = trendData(rs),
     dist = rs.filter((r) => r.ch === 1),
-    late = dist.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
+    // Only dealers whose source carries a replenishment interval can be late or
+    // on time; without the field the count is unknown, not zero.
+    timed = dist.filter((r) => Number.isFinite(r.late)),
+    // No interval field at all (the pilot source): count what the reps' 补货偏晚
+    // cards show, the server's replenish signals, so tile and cards cannot disagree.
+    flagged = new Map((access.signals ?? []).filter((s) => s.kind === "replenish").map((s) => [s.salesId, s])),
+    bySignal = !timed.length && Array.isArray(access.signals),
+    late = bySignal
+      ? dist.filter((r) => flagged.has(r.id)).map((r) => ({ ...r, reason: flagged.get(r.id).reason }))
+      : timed.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
     open = boardTasks(rs).filter((r) => !r.done),
     bad = open.filter(overdue),
-    under = rs.filter((r) => cur(r) > 0 && r.price < r.guide * 0.96),
-    real = a / sum(rs, (r) => (cur(r) * r.guide) / r.price),
+    sold = rs.filter((r) => cur(r) > 0),
+    under = sold.filter((r) => r.price < r.guide * 0.96),
+    // One selling customer without a price makes the whole ratio unknown.
+    priced = sold.length > 0 && sold.every((r) => r.price > 0 && r.guide > 0),
+    real = priced ? total(sold) / sum(sold, (r) => (cur(r) * r.guide) / r.price) : null,
     fall = rs
       .filter((r) => compare && cur(r) < pre(r))
       .sort((x, y) => cur(x) - pre(x) - cur(y) + pre(y)),
@@ -106,7 +125,9 @@ function salesView(rs) {
   const period = S.q ? "季" : "月",
     peopleRank = groups(rs, "p")
       .map((o) => ({ ...o, v: total(o.rs), g: target(o.rs) }))
-      .sort((x, y) => y.v / (y.g || 1) - x.v / (x.g || 1)),
+      // People without a target here (for example another region's rep) come
+      // last and are shown as an amount: a rate list must not rank 万元 among %.
+      .sort((x, y) => !x.g - !y.g || y.v / (y.g || 1) - x.v / (x.g || 1)),
     behind = peopleRank.filter((x) => x.g && x.v / x.g < pace());
   const cards =
     tile(
@@ -147,9 +168,9 @@ function salesView(rs) {
     (S.role === 2
       ? tile(
           "价格实现率",
-          pct(real),
+          priced ? pct(real) : "暂无",
           "",
-          `低于指导价 4% 以上 · ${under.length} 户`,
+          priced ? `低于指导价 4% 以上 · ${under.length} 户` : "成交价或指导价不全",
           ring(real, "var(--green)"),
           () =>
             go(
@@ -164,15 +185,23 @@ function salesView(rs) {
       : dist.length
         ? tile(
             "补货偏晚客户",
-            late.length,
-            "户",
-            `占经销客户 ${pct(late.length, dist.length)} · 共 ${dist.length} 户`,
-            ring(late.length / dist.length, "var(--gold)"),
+            timed.length || bySignal ? late.length : "暂无",
+            timed.length || bySignal ? "户" : "",
+            bySignal
+              ? `占经销客户 ${pct(late.length, dist.length)} · 共 ${dist.length} 户 · 与业务员首页提示同源`
+              : !timed.length
+              ? `${dist.length} 户经销客户均无补货间隔数据`
+              : timed.length === dist.length
+                ? `占经销客户 ${pct(late.length, dist.length)} · 共 ${dist.length} 户`
+                : `占有补货间隔的 ${timed.length} 户的 ${pct(late.length, timed.length)} · 另 ${dist.length - timed.length} 户暂无间隔`,
+            timed.length || bySignal ? ring(late.length / (bySignal ? dist.length : timed.length), "var(--gold)") : "",
             () =>
               go(
                 "补货偏晚客户",
                 late,
-                "上次签收至今的天数超过该客户同品历史补货间隔。",
+                bySignal
+                  ? "源数据没有补货间隔字段，这里列出系统按出库节奏给出「补货偏晚」提示的经销客户，与业务员首页的提示是同一批。"
+                  : timed.length ? "上次签收至今的天数超过该客户同品历史补货间隔。" : "源数据暂无补货间隔，无法判断是否偏晚。",
                 "stock",
               ),
           )
@@ -200,8 +229,8 @@ function salesView(rs) {
       : "单位为万元";
     items = peopleRank.map((x) => [
       owners[x.key],
-      x.g ? x.v / x.g : x.v / peopleRank[0].v,
-      x.g ? pct(x.v, x.g) : money(x.v),
+      x.g ? x.v / x.g : g ? 0 : x.v / peopleRank[0].v,
+      x.g ? pct(x.v, x.g) : g ? money(x.v) + " 万 · 无目标" : money(x.v),
       () =>
         go(
           owners[x.key] + "的客户",
@@ -234,7 +263,11 @@ function salesView(rs) {
       ]);
     ins = late.length
       ? `${esc(late[0].client)} 比平时晚 ${late[0].late} 天，先核实库存。`
-      : "所有经销客户均在常规补货周期内。";
+      : !timed.length
+        ? "暂无补货间隔数据。"
+        : timed.length === dist.length
+          ? "所有经销客户均在常规补货周期内。"
+          : `有补货间隔的 ${timed.length} 户均在常规补货周期内。`;
   } else if (!compare) {
     title = "产品同比增减额";
     items = [];
@@ -331,7 +364,7 @@ function rdView(rs) {
   let gg = groups(full, "group").map((x) => ({
       ...x,
       h: x.rs.filter((r) => r.won).length,
-    })),
+    })).sort((x, y) => x.key - y.key),
     lowest = gg
       .slice()
       .sort((x, y) => x.h / x.rs.length - y.h / y.rs.length)[0];
@@ -413,7 +446,7 @@ function table(rs, mode = "action", home = false) {
               r.hours + " 时",
             ]
           : mode === "stock"
-            ? [r.reason, owners[r.p], r.age + " 天", r.late + " 天"]
+            ? [esc(r.reason), owners[r.p], Number.isFinite(r.age) ? r.age + " 天" : "暂无", Number.isFinite(r.late) ? r.late + " 天" : "见原因"]
             : mode === "price"
               ? [
                   areas[r.area] + " · " + owners[r.p],
@@ -663,6 +696,9 @@ function channelView(rs) {
     pending = newer.filter((r) => r.stage >= (i ? 5 : 3) && r.stage < 6),
     review = active.filter((r) => r.days > 14),
     down = base.filter(actionable),
+    // Terminals whose usage was recorded for both 28-day windows; the others
+    // cannot be called declining or stable.
+    measured = i ? base.filter((r) => Number.isFinite(r.usage) && Number.isFinite(r.base)) : base,
     risk = base.filter((r) => (i ? false : stockClass(r) === 0)),
     high = base.filter((r) => (i ? false : stockClass(r) === 1)),
     missing = base.filter((r) => (i ? false : stockClass(r) === 2)),
@@ -686,15 +722,19 @@ function channelView(rs) {
     );
   }
   cards += i
-    ? mk(
-        "用量下降",
-        down,
-        "户",
-        `降幅超过 20% · 占 ${pct(down.length, n)}`,
-        n,
-        "red",
-        "最近 28 天实际用量与前 28 天对比。",
-      ) +
+    ? (measured.length || !n
+        ? mk(
+            "用量下降",
+            down,
+            "户",
+            `降幅超过 20% · 占 ${pct(down.length, measured.length)}` +
+              (measured.length < n ? ` · 另 ${n - measured.length} 户暂无用量` : ""),
+            measured.length,
+            "red",
+            "最近 28 天实际用量与前 28 天对比。",
+          )
+        : tile("用量下降", "暂无", "", `${n} 户均无用量记录`, "", () =>
+            jump("用量下降", [], "源数据暂无用量记录，无法判断是否下降。"))) +
       mk(
         "首单前项目",
         open,
@@ -713,15 +753,18 @@ function channelView(rs) {
         "green",
         "首单已落地，跟进同一应用的第二次采购。",
       )
-    : mk(
-        "需优先补货",
-        risk,
-        "户",
-        `覆盖不足 10 天 · 共 ${n} 户`,
-        n,
-        "gold",
-        "核实在途量和交期后再安排补货。",
-      ) +
+    : (missing.length < n || !n
+        ? mk(
+            "需优先补货",
+            risk,
+            "户",
+            `覆盖不足 10 天 · 共 ${n} 户`,
+            n,
+            "gold",
+            "核实在途量和交期后再安排补货。",
+          )
+        : tile("需优先补货", "暂无", "", `${n} 户库存均未报`, "", () =>
+            jump("需优先补货", [], "库存或出货未报，无法计算覆盖天数。"))) +
       mk(
         "库存积压",
         high,

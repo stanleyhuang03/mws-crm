@@ -1,13 +1,3 @@
-const familyNames = [
-  "鲜香",
-  "鸡类",
-  "肉香",
-  "高弹肉弹",
-  "卤类",
-  "食味研",
-  "甜味香精",
-  "其他",
-];
 const growthTypes = [
   "新客户开发",
   "交叉销售",
@@ -15,14 +5,18 @@ const growthTypes = [
   "新用途",
   "流失恢复",
 ];
+// Family rows are compared only when their prior-year amounts are on the same
+// basis as the customer totals (meta.dataQuality.familyPrior, set by the server).
+const familyPrior = () => hasPriorYear() && access.meta.dataQuality?.familyPrior !== false,
+  familyBase = (text) => familyPrior() ? text : hasPriorYear() ? "暂无" : "无基期";
 const mixOf = (r, old = false) =>
-  old && !hasPriorYear() ? [] : r.familyPeriods[S.q][old ? "old" : "now"];
+  old && !familyPrior() ? [] : r.familyPeriods[S.q][old ? "old" : "now"];
 const opportunityFor = (r, j) => r.familyPeriods[S.q].opportunities[j];
 const isCross = (r, j) => r.firstPurchase[j] && mixOf(r)[j] > 0;
 function hasFamilyData(r) {
   const period = r.familyPeriods?.[S.q];
-  return familyNames.every((_, j) =>
-    Number.isFinite(period?.now?.[j]) && (!hasPriorYear() || Number.isFinite(period?.old?.[j])) &&
+  return familyNames.length > 0 && period?.now?.length === familyNames.length && familyNames.every((_, j) =>
+    Number.isFinite(period?.now?.[j]) && (!familyPrior() || Number.isFinite(period?.old?.[j])) &&
     typeof r.firstPurchase?.[j] === "boolean" && period.opportunities?.[j],
   );
 }
@@ -56,7 +50,7 @@ function accountCross(r) {
     gridTable(
       ["产品族", "增长方向", "判断依据", "下一步", "对接人"],
       rows.map((o) => [
-        cmd(() => goMatrix(r.id, o.j), familyNames[o.j], "link"),
+        cmd(() => goMatrix(r.id, o.j), esc(familyNames[o.j]), "link"),
         esc(o.kind),
         esc(o.evidence),
         esc(o.action),
@@ -113,13 +107,13 @@ function channelAnalytics() {
                 first = a.filter((r) => isCross(r, j)),
                 value = sum(a, (r) => mixOf(r)[j]);
               return [
-                f,
+                esc(f),
                 a.length + " 户",
                 fmtWan(value / 10),
-                delta(
+                familyBase(changeRate(
                   value,
-                  hasPriorYear() ? sum(rs, (r) => mixOf(r, true)[j]) : null,
-                ),
+                  familyPrior() ? sum(rs, (r) => mixOf(r, true)[j]) : null,
+                )),
                 first.length + " 户",
                 fmtWan(sum(first, (r) => mixOf(r)[j]) / 10),
               ];

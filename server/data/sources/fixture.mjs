@@ -16,8 +16,6 @@ export const productCode = (i) => "M" + pad(i + 1, 2);
 export const familyCode = (j) => "F" + pad(j + 1, 2);
 export const customerCode = (id) => "K" + pad(id, 4);
 export const engagementCode = (i) => "G" + pad(i, 4);
-// Purchase-matrix families, in the order src/views/analytics.js lists them.
-export const DEMO_FAMILIES = ["鲜香", "鸡类", "肉香", "高弹肉弹", "卤类", "食味研", "甜味香精", "其他"];
 
 const pick = (row, names) => Object.fromEntries(names.filter((k) => k in row).map((k) => [k, row[k]]));
 const OPPORTUNITY = ["state", "kind", "evidence", "action", "app", "owner"];
@@ -93,7 +91,8 @@ export function fixtureTables({ fixtures, masterdata, directory }) {
         need: s.need,
         reported: i < masterdata.products.length,
       })),
-      families: DEMO_FAMILIES.map((name, j) => ({ code: familyCode(j), name })),
+      // Purchase-matrix families: names and order from demo master data.
+      families: masterdata.families.map((name, j) => ({ code: familyCode(j), name })),
       flows: Object.entries(masterdata.flows).map(([name, f]) => ({ name, url: f.url, kind: f.kind })),
       customers: sales.map((r) => ({
         code: customerCode(r.id),
@@ -124,7 +123,7 @@ export function fixtureTables({ fixtures, masterdata, directory }) {
         price: r.price,
       })),
       customerFamilies: sales.flatMap((r) =>
-        DEMO_FAMILIES.map((_, j) => ({
+        masterdata.families.map((_, j) => ({
           customerCode: customerCode(r.id),
           familyCode: familyCode(j),
           isNewFamily: r.newFamily[j],
