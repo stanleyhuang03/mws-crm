@@ -23,10 +23,27 @@ jobs:
         with:
           node-version: '24'
       - name: Prepare Playwright and Chinese fonts
+        # Same package apt would install, pinned by checksum. apt waited ten
+        # minutes on one stuck mirror; curl gives up after 10 s below 1 MB/s
+        # and moves to the next one.
         run: |
           npm install --no-save --ignore-scripts --no-package-lock playwright@1.56.1
-          fc-list :lang=zh | grep -q . || (sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk)
-          fc-match 'sans:lang=zh-cn'
+          if ! fc-list :lang=zh | grep -q .; then
+            deb="$RUNNER_TEMP/fonts-noto-cjk.deb"
+            for mirror in azure.archive.ubuntu.com archive.ubuntu.com azure.archive.ubuntu.com archive.ubuntu.com; do
+              curl -fsSL --connect-timeout 5 --speed-limit 1000000 --speed-time 10 --max-time 60 -o "$deb" \
+                "http://$mirror/ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817+repack1-3_all.deb" &&
+                echo "$FONT_SHA256  $deb" | sha256sum -c - && break
+              echo "::warning::$mirror 未能提供字体包，换下一个源"
+              rm -f "$deb"
+            done
+            sudo dpkg -i "$deb"
+          fi
+          font=$(fc-match 'sans:lang=zh-cn')
+          echo "$font"
+          [[ "$font" == *'Noto Sans CJK SC'* ]]
+        env:
+          FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
       - name: Exercise demo only
         run: node scripts/visual.mjs
         env:
