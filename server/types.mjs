@@ -40,7 +40,8 @@
  * @property {string[]} engineers
  * @property {number[]} monthlyTargets  千元/月, indexed like staff
  * @property {{label:string, elapsed:number, days:number}[]} periods  [month, quarter]
- * @property {{keyAccountWan:number}} policy
+ * @property {{keyAccountWan:number, signals:Record<string,number>}} policy  signals: resolved thresholds
+ *   (docs/signals.md); pages read signals.lateRatio for the one due line (src/caseRules.js overdueDays)
  * @property {Record<string,{kind:"form"|"approval"|"task", url?:string, via?:"server"}>} flows
  *   via:"server" (staff): the browser links to GET /crm/flow?name=…&customer=…; the server authorises,
  *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.

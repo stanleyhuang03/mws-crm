@@ -9,10 +9,13 @@
 // Complexity: one pass over shipments to index them by customer, then O(months)
 // per customer. See docs/signals.md for the business description of each rule.
 
+import { overdueDays } from "../../src/caseRules.js";
+
 /** Defaults mirror demo/masterdata.json policy.signals; master data overrides them. */
 export const DEFAULT_SIGNAL_POLICY = Object.freeze({
   minOrdersForInterval: 3,
   lateRatio: 1.5,
+  severeRatio: 2,
   declinePct: 20,
   declineWindows: 2,
   sampleStallDays: 14,
@@ -313,7 +316,7 @@ export function cliff(ctx, measures = measure(ctx)) {
     if (!x.key && !x.top) continue;
     const parts = [];
     let late = false;
-    if (x.cadence && x.cadence.daysSince > p.lateRatio * x.cadence.median) {
+    if (x.cadence && overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio) > 0) {
       late = true;
       parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库`);
     }
@@ -342,9 +345,11 @@ export function cliff(ctx, measures = measure(ctx)) {
 }
 
 /**
- * Rule 2: dealer replenishment due / late. Ratio (1, lateRatio] -> severity 2;
- * beyond lateRatio -> severity 3 "已严重超期" (covers dealers outside the cliff
- * monitored set; computeSignals drops it when the same customer has a cliff).
+ * Rule 2: dealer replenishment due. Nothing before the due line (lateRatio ×
+ * the usual interval: a healthy dealer is past its own median on half of its
+ * cycles). Past the due line -> severity 2; past severeRatio -> severity 3
+ * "已严重超期" (covers dealers outside the cliff monitored set; computeSignals
+ * drops it when the same customer has a cliff).
  */
 export function replenish(ctx, measures = measure(ctx)) {
   const { p } = ctx;
@@ -352,16 +357,16 @@ export function replenish(ctx, measures = measure(ctx)) {
   for (const x of measures.values()) {
     const c = ctx.customer.get(x.code);
     if (c?.channel !== DEALER || wan(x.t12) < p.dealerMinAnnualWan || !x.cadence) continue;
-    const ratio = x.cadence.daysSince / x.cadence.median;
-    if (!(ratio > 1)) continue;
-    const severe = ratio > p.lateRatio;
+    const over = overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio);
+    if (!(over > 0)) continue;
+    const severe = overdueDays(x.cadence.daysSince, x.cadence.median, Math.max(p.lateRatio, p.severeRatio)) > 0;
     const orderMonths = [...x.months.entries()].filter(([, m]) => m.orders > 0).sort((a, b) => b[0] - a[0]).slice(0, 3);
     const suggest = orderMonths.reduce((s, [, m]) => s + m.amount, 0) / orderMonths.length;
     out.push(signal({
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
       severity: severe ? 3 : 2,
-      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
+      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
       source: ctx.shipmentSource,
       action: `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
       flow: "拜访记录",

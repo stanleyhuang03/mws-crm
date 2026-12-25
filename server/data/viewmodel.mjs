@@ -6,6 +6,7 @@
 // Anything not listed never leaves the server, so a cost or profit column
 // added upstream cannot leak. Policy gates (dataset.features) are applied by
 // removing field names from the shapes, so a gated field cannot be emitted.
+import { resolvePolicy } from "./signals.mjs";
 import { ROLES, CHANNELS, FEATURES } from "./schema.mjs";
 
 const shape = (fields, nested = {}) => Object.freeze({ fields: Object.freeze([...fields]), nested: Object.freeze(nested) });
@@ -171,6 +172,12 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
  * @param {object} ds validated dataset (schema.validateDataset().dataset,
  *   after deriveFromShipments when shipments are supplied)
  */
+/** policy.signals with every default filled in (keyAccountWan stays at the policy top level). */
+function signalThresholds(policy) {
+  const { keyAccountWan, ...signals } = resolvePolicy(policy);
+  return signals;
+}
+
 export function buildViewModel(ds) {
   const shapes = shapesFor(ds.features);
   const regions = sortedRegions(ds);
@@ -339,7 +346,8 @@ export function buildViewModel(ds) {
     engineers: rd.map((s) => s.name),
     monthlyTargets: sellers.map((s) => s.monthlyTarget),
     periods: periodsFor(ds.asOf),
-    policy: structuredClone(ds.policy),
+    // Resolved thresholds, so every page applies the same due line as the signal rules.
+    policy: { ...structuredClone(ds.policy), signals: signalThresholds(ds.policy) },
     // URLs stay server-side: the browser asks the server to open a flow.
     flows: Object.fromEntries(flows.map((f) => [f.name, { kind: f.kind, via: "server" }])),
     flowHosts: [],

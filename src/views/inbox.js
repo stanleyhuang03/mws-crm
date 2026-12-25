@@ -189,7 +189,7 @@ function frontline(rows) {
   const order = (x) => linked.get(x.baseId),
     diff = (x) => cur(order(x)) - pre(order(x));
   const risk = base.filter((x) =>
-    d ? x.gap > 0 && stockClass(x) === 0 : x.usage < x.base * 0.8,
+    d ? lateBy(x.elapsed, x.interval) > 0 && stockClass(x) === 0 : x.usage < x.base * 0.8,
   );
   const pool = rows.filter((x) => x.type % 2 && x.stage >= (d ? 3 : 1));
   const converted = pool.filter((x) => x.stage >= (d ? 6 : 5));
@@ -227,7 +227,7 @@ function frontline(rows) {
       d ? "应补未补" : "用量下降",
       risk.length,
       "户",
-      d ? "补货超期且库存不足 10 天" : "近 28 天降幅超过 20%",
+      d ? "补货已到期且库存不足 10 天" : "近 28 天降幅超过 20%",
       sortCases(risk),
     ],
     [

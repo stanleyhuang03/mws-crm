@@ -11,7 +11,7 @@ function guideBox() {
     },
     "收起",
     "link",
-  )}</div>${(isRD() ? ["试样按记录月份分组。同一项目有多条试样记录时分别计数。", "前四个月的试样中，截至数据日标为已下单的记录占比即为转化率。本月试样单列。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货偏晚按经销商同品最近三次补货间隔的中位数判断。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。")]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
+  )}</div>${(isRD() ? ["试样按记录月份分组。同一项目有多条试样记录时分别计数。", "前四个月的试样中，截至数据日标为已下单的记录占比即为转化率。本月试样单列。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货到期按经销商历史补货间隔的中位数判断：距上次签收超过中位间隔的 " + (access.meta.policy?.signals?.lateRatio ?? "规定") + " 倍才算到期，与首页提醒同一口径。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。")]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
 }
 // A disclosure stays open across a filter change, independent of its neighbours.
 function boardFold(id, title, body, expanded = false) {
@@ -88,7 +88,7 @@ function salesView(rs) {
     diff = a - g * pace(),
     d = trendData(rs),
     dist = rs.filter((r) => r.ch === 1),
-    late = dist.filter((r) => r.late > 0).sort((x, y) => y.late - x.late),
+    late = dist.filter((r) => lateBy(r.age, r.interval) > 0).sort((x, y) => lateBy(y.age, y.interval) - lateBy(x.age, x.interval)),
     open = boardTasks(rs).filter((r) => !r.done),
     bad = open.filter(overdue),
     under = rs.filter((r) => cur(r) > 0 && r.price < r.guide * 0.96),
@@ -216,7 +216,7 @@ function salesView(rs) {
     legend = "距签收 / 惯例（天）";
     items = dist
       .slice()
-      .sort((a, b) => b.late - a.late)
+      .sort((a, b) => lateBy(b.age, b.interval) - lateBy(a.age, a.interval) || (b.late ?? 0) - (a.late ?? 0))
       .map((r) => [
         esc(r.client),
         r.age / 50,
@@ -224,11 +224,11 @@ function salesView(rs) {
         () => detail(r),
         r.interval / 50,
         false,
-        r.late > 0 ? "var(--gold)" : "var(--line)",
+        lateBy(r.age, r.interval) > 0 ? "var(--gold)" : "var(--line)",
       ]);
     ins = late.length
-      ? `${esc(late[0].client)} 比平时晚 ${late[0].late} 天，先核实库存。`
-      : "所有经销客户均在常规补货周期内。";
+      ? `${esc(late[0].client)} 补货已超期 ${lateBy(late[0].age, late[0].interval)} 天，先核实库存。`
+      : "所有经销客户均未到补货到期线。";
   } else if (!compare) {
     title = "产品同比增减额";
     items = [];
@@ -371,7 +371,7 @@ function table(rs, mode = "action", home = false) {
     ],
     sales: ["客户及产品", "渠道及区域", "业务员", amountLabel("本期 / 万", "本期净出库额 / 万"), "同比增减 / 万"],
     price: ["客户及产品", "区域及业务员", "成交价", "指导价", "价差率"],
-    stock: ["客户及产品", "跟进事项", "业务员", "距签收", "晚于惯例"],
+    stock: ["客户及产品", "跟进事项", "业务员", "距签收", "超期"],
     rd: ["客户及产品", "项目状态", "研发", "试样日期", "工时"],
   }[mode];
   const top = home
@@ -407,7 +407,7 @@ function table(rs, mode = "action", home = false) {
               r.hours + " 时",
             ]
           : mode === "stock"
-            ? [r.reason, owners[r.p], r.age + " 天", r.late + " 天"]
+            ? [r.reason, owners[r.p], r.age + " 天", lateBy(r.age, r.interval) + " 天"]
             : mode === "price"
               ? [
                   areas[r.area] + " · " + owners[r.p],
@@ -744,11 +744,11 @@ function channelView(rs) {
     chartA = `<div class="spread wrap"><h2>存量 · 库存与动销</h2><small>${n} 家经销商</small></div><div class="stack" role="img" aria-label="各类库存状态占比">${cats.map((a, k) => (a.length ? `<span style="width:${(a.length * 100) / n}%;background:var(--${colors[k]})"></span>` : "")).join("")}</div><div class="diag">${cats.map((a, k) => cmd(() => jump(stockTypes[k], a, stockSteps[k]), `<span class="row"><i style="background:var(--${colors[k]})"></i>${stockTypes[k]}</span><small>${["不足 10 天", "超过 42 天", "未报", "动销下降超 20%", "覆盖充足"][k]}</small><strong>${a.length} 户</strong>`, "cat")).join("")}</div>${cmd(
       () =>
         jump(
-          "补货晚于惯例",
-          base.filter((r) => r.gap > 0),
+          "补货已到期",
+          base.filter((r) => lateBy(r.elapsed, r.interval) > 0),
           "签收间隔较长可能源于库存积压，先核实下游出货。",
         ),
-      `补货晚于惯例 ${base.filter((r) => r.gap > 0).length} 户，其中 ${base.filter((r) => r.gap > 0 && stockClass(r) === 1).length} 户库存积压。`,
+      `补货已到期 ${base.filter((r) => lateBy(r.elapsed, r.interval) > 0).length} 户，其中 ${base.filter((r) => lateBy(r.elapsed, r.interval) > 0 && stockClass(r) === 1).length} 户库存积压。`,
       "ins",
     )}`;
   } else {
@@ -934,7 +934,7 @@ const inTray = (r) =>
   actionable(r) &&
   (S.role === 0 ||
     (S.role === 1 &&
-      (overdue(r) || r.gap > 0 || r.days > 14 || r.owner === "区域经理")) ||
+      (overdue(r) || lateBy(r.elapsed, r.interval) > 0 || r.days > 14 || r.owner === "区域经理")) ||
     (S.role === 2 &&
       ((r.type === 0 && stockClass(r) === 1) ||
         (r.type === 1 && r.stage === 1) ||
@@ -987,8 +987,8 @@ function why(r) {
   if (S.role === 1)
     return r.days > 14
       ? "停留 " + r.days + " 天"
-      : r.gap > 0
-        ? "补货晚 " + r.gap + " 天"
+      : lateBy(r.elapsed, r.interval) > 0
+        ? "补货超期 " + lateBy(r.elapsed, r.interval) + " 天"
         : overdue(r)
           ? "跟进已逾期"
           : "需协调";

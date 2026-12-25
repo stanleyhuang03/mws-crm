@@ -208,25 +208,28 @@ function dealerWorld(amount, last, asOf, extra = []) {
   return world({ customers: [big.customer, d.customer, ...extra.map((x) => x.customer)], shipments: [...big.rows, ...d.rows, ...extra.flatMap((x) => x.rows)], asOf, policy: NO_DECLINE });
 }
 
-test("replenish: dealer due/slightly late, ratio in (1, lateRatio]", () => {
-  const last = "2026-11-01";
-  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 30))), [], "ratio 1.0: on time");
-  const out = computeSignals(dealerWorld(20, last, addDays(last, 31)));
-  assert.deepEqual(kinds(out), ["replenish:0"]);
-  assert.equal(out[0].id, "replenish:0");
-  assert.match(out[0].reason, /惯常 30 天补货，已 31 天未出库/);
+test("replenish: nothing before the due line (lateRatio × median); severity 3 beyond severeRatio", () => {
+  const last = "2026-10-01";
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 31))), [], "ratio just over 1.0: a normal swing, no card");
+  assert.deepEqual(computeSignals(dealerWorld(20, last, addDays(last, 45))), [], "exactly 1.5 × 30 days: not yet due");
+  const out = computeSignals(dealerWorld(20, last, addDays(last, 46)));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 2]]);
+  assert.match(out[0].reason, /惯常 30 天补货，已 46 天未出库，超过到期线（1\.5 倍）1 天/);
   assert.match(out[0].reason, /推算/);
   assert.equal(out[0].flow, "拜访记录");
-  assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 45)))[0].kind, "replenish", "ratio 1.5 still replenish");
-  const severe = computeSignals(dealerWorld(20, last, addDays(last, 46)));
-  assert.deepEqual(severe.map((s) => [s.id, s.severity]), [["replenish:0", 3]], "beyond lateRatio and not monitored for cliff: still a card");
-  assert.match(severe[0].reason, /已 46 天未出库，已严重超期/);
+  assert.equal(computeSignals(dealerWorld(20, last, addDays(last, 60)))[0].severity, 2, "exactly 2 × 30 days: not yet severe");
+  const severe = computeSignals(dealerWorld(20, last, addDays(last, 61)));
+  assert.deepEqual(severe.map((s) => [s.id, s.severity]), [["replenish:0", 3]], "not monitored for cliff: still a card");
+  assert.match(severe[0].reason, /已 61 天未出库，超过到期线（1\.5 倍）16 天，已严重超期/);
+  const early = dealerWorld(20, last, addDays(last, 31));
+  early.policy = { keyAccountWan: 100, signals: { declinePct: 100, lateRatio: 1 } };
+  assert.deepEqual(kinds(computeSignals(early)), ["replenish:0"], "the start is a policy value");
 });
 
 test("replenish: suggested amount = mean of the last 3 order-months", () => {
   const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 30, "2026-10": 70 }, 1); // mean(20,30,70)=40 千元 = 4 万
-  const big = dealer("Z", 3000, "2026-11-05");
-  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-05", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
+  const big = dealer("Z", 3000, "2026-11-20");
+  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-20", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
   const out = computeSignals(w);
   assert.deepEqual(kinds(out), ["replenish:0"]);
   assert.match(out[0].action, /建议补货约 4 万元（推算）/);
@@ -246,10 +249,35 @@ test("one card per customer: a cliff supersedes replenishment due", () => {
   const w = world({ customers: [{ code: "D", name: "经销商D", channel: 1 }], shipments: rows, asOf: "2026-11-30" });
   const ctx = signalContext(w);
   assert.equal(replenish(ctx).length, 0, "29 days since, ~30 cadence -> not due");
-  const due = signalContext({ ...w, asOf: "2026-12-05" });
+  const due = signalContext({ ...w, asOf: "2026-12-20" });
   assert.equal(replenish(due).length, 1);
   assert.equal(cliff(due).length, 1);
-  assert.deepEqual(kinds(computeSignals({ ...w, asOf: "2026-12-05" })), ["cliff:0"]);
+  assert.deepEqual(kinds(computeSignals({ ...w, asOf: "2026-12-20" })), ["cliff:0"]);
+});
+
+test("one definition of due: pages (caseRules) and the signal rules share overdueDays", async () => {
+  const rules = await import("../src/caseRules.js");
+  assert.equal(rules.overdueDays(21, 14, 1.5), 0, "exactly on the line is not due");
+  assert.equal(rules.overdueDays(22, 14, 1.5), 1);
+  assert.equal(rules.overdueDays(11, 7, 1.5), 1, "10.5-day line: day 11 is one day over");
+  assert.equal(rules.overdueDays(43, 14, 1.5, 2), 1, "a stock-up factor stretches the line");
+  for (const bad of [undefined, null, NaN, 0, -1]) {
+    assert.equal(rules.overdueDays(30, bad, 1.5), 0, "no interval -> no judgement");
+    assert.equal(rules.overdueDays(30, 14, bad), 0, "no ratio -> no judgement");
+  }
+  // Pages: nothing is "late" until master data supplies the ratio, then the same line applies.
+  const stock = { type: 0, stock: 20, transit: 0, sold: 28, norm: 28, elapsed: 20, interval: 14, gap: 6 };
+  rules.useLateRatio(undefined);
+  assert.equal(rules.lateBy(40, 14), 0);
+  rules.useLateRatio(1.5);
+  assert.equal(rules.lateBy(22, 14), 1);
+  assert.equal(rules.actionable(stock), false, "6 days past the usual interval but before the due line: not a to-do");
+  assert.equal(rules.actionable({ ...stock, elapsed: 22 }), true);
+  assert.equal(rules.advice({ ...stock, elapsed: 22 }), "补货已到期，先核实订货节奏");
+  // The signal fires on exactly the same day.
+  const last = "2026-10-01";
+  for (const [days, n] of [[45, 0], [46, 1]])
+    assert.equal(computeSignals(dealerWorld(20, last, addDays(last, days))).length, n);
 });
 
 // ---------------------------------------------------------------- case rules
@@ -498,7 +526,7 @@ test("synthetic seed 7: a dealer far beyond its rhythm but outside the key set s
   assert.equal(card.length, 1);
   assert.equal(card[0].kind, "replenish");
   assert.equal(card[0].severity, 3);
-  assert.match(card[0].reason, /已 90 天未出库，已严重超期/);
+  assert.match(card[0].reason, /已 90 天未出库，超过到期线（1\.5 倍）\d+ 天，已严重超期/);
 });
 
 test("synthetic seed 7: a steady ~40% decline over two quarters is caught", () => {

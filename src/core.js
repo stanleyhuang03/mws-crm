@@ -20,6 +20,7 @@ function useMeta(meta) {
 
   ({ roles, staff: owners, regions: areas, products: prods, channels: chs,
     asOf: day, monthlyTargets: goal, periods } = meta);
+  useLateRatio(meta.policy.signals?.lateRatio);
   [year, month, dateNumber] = day.split("-").map(Number);
   shortDate = `${month} 月 ${dateNumber} 日`;
   weekday = "星期" + "日一二三四五六"[new Date(day).getUTCDay()];

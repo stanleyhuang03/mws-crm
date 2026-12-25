@@ -76,6 +76,20 @@ export function stockClass(r) {
           : 4;
 }
 const kind = (r) => (r.ch === 1 ? 0 : 1);
+// 「到期」的唯一口径，信号规则（server/data/signals.mjs）和所有页面共用这一个函数：
+// 距上次出库（签收）的天数超过 惯常间隔 × 倍数 × 备货系数 才算到期，返回超出的整天数。
+// 倍数来自主数据 policy.signals.lateRatio；没有倍数或没有间隔时不判断（返回 0）。
+export function overdueDays(elapsed, interval, ratio, factor = 1) {
+  if (![elapsed, interval, ratio, factor].every(Number.isFinite) || !(interval > 0) || !(ratio > 0)) return 0;
+  return Math.max(0, elapsed - Math.floor(interval * ratio * factor + 1e-9));
+}
+let lateRatio = null;
+/** 前端在读入主数据时调用一次；服务端规则不用这个状态，直接把倍数传给 overdueDays。 */
+export function useLateRatio(ratio) {
+  lateRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : null;
+}
+/** 页面用：按当前主数据的倍数判断一行是否到期，返回超期天数。 */
+export const lateBy = (elapsed, interval) => overdueDays(elapsed, interval, lateRatio);
 export function phase(r) {
   return r.type === 3 && r.stage === 4 ? tech(r) : phases[kind(r)][r.stage];
 }
@@ -90,15 +104,15 @@ export function block(r) {
 }
 export function actionable(r) {
   return r.type === 0
-    ? [0, 1, 3].includes(stockClass(r)) || r.gap > 0
+    ? [0, 1, 3].includes(stockClass(r)) || lateBy(r.elapsed, r.interval) > 0
     : r.type === 2
       ? r.usage < r.base * 0.8
       : r.stage < 6;
 }
 export function advice(r) {
   if (r.type === 0)
-    return [2, 4].includes(stockClass(r)) && r.gap > 0
-      ? "补货晚于惯例，先核实订货节奏"
+    return [2, 4].includes(stockClass(r)) && lateBy(r.elapsed, r.interval) > 0
+      ? "补货已到期，先核实订货节奏"
       : stockSteps[stockClass(r)];
   if (r.type === 2)
     return r.usage < r.base * 0.8

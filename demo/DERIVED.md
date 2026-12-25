@@ -126,8 +126,9 @@ fixture values.
 Shapes, per sales row: a shipment every `interval` days, the last one `age`
 days before `asOf`; last calendar year sums to `priorYearWan`; the current
 quarter sums to `now[1]` and the current month holds `now[0]` only if a
-shipment falls in it. Dealers with `age` in (1, 1.5] × `interval` get a
-`replenish` prompt (the fixture rows whose reason is 补货晚于惯例). Rows listed in
+shipment falls in it. Dealers with `age` beyond `policy.signals.lateRatio` ×
+`interval` (the one due line, see docs/signals.md) get a `replenish` prompt;
+fixture rows that are past their usual interval but before that line get none. Rows listed in
 `DECLINING` ship less in the quarter's second month than its first, which the
 cliff radar reads as two falling months. Change scenarios there, never the rule
 thresholds in `masterdata.json`.

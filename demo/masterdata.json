@@ -70,6 +70,7 @@
     "signals": {
       "minOrdersForInterval": 3,
       "lateRatio": 1.5,
+      "severeRatio": 2,
       "declinePct": 20,
       "declineWindows": 2,
       "sampleStallDays": 14,
