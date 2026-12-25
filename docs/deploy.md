@@ -43,6 +43,7 @@
 | `FEISHU_ACCOUNTS_BASE` | `https://accounts.feishu.cn` | 一般不改 |
 | `CRM_TRUST_PROXY` | `0` | 设为 `1` 时按 `X-Forwarded-For` 最后一跳识别客户端 IP（限流用）。只在可信反向代理后开启 |
 | `CRM_DATA_SOURCE` | `bitable` | `bitable`、`fixture`、`synthetic` |
+| `CRM_FULL_SCOPE_STAFF_CODES` | 空 | 允许以项目负责人（全公司范围）登录的工号，逗号分隔。数据源为多维表格时必填，否则项目负责人一律被拒绝；未经批准的人不要加入 |
 | `CRM_ALLOW_FIXTURE` | `0` | `fixture`/`synthetic` 必须设为 `1`。**生产禁止** |
 | `CRM_AS_OF` | 空 | 仅 `bitable`：固定数据日期 `YYYY-MM-DD`，用于复现。空则取设置表、映射 `settings.asOf` 或当天 |
 | `CRM_DATA_TTL_SECONDS` | `300` | 数据缓存有效期 |
@@ -81,6 +82,17 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 要在演练中真正登录：换成试点应用的真实凭据和租户，`CRM_BASE_URL` 换成已登记回调的地址，`CRM_DATA_SOURCE=fixture`，并用 `CRM_STAFF_DIRECTORY` 指向仓库外的目录文件，把测试账号的 open_id 写进去（格式同 `demo/staff-directory.json`，`tenantKey` 与 `FEISHU_TENANT_KEYS` 一致）。
 
 ## 4. 接入真实多维表格和表单（不改代码）
+
+### 登录被拒时查什么
+
+被拒的人会在页面上看到原因；访问日志的 `note` 记录原因代码。
+
+| 日志 `note` | 含义 | 处理 |
+| --- | --- | --- |
+| `principal:not_listed` | 员工表没有这个飞书账号，或该行被校验排除 | 在员工表的人员列登记本人；一线业务和大区经理须在销售人员表填所属区域 |
+| `principal:no_role` | 职务没有映射到岗位 | 在映射 `staff.fields.role.map` 中加入该职务，或修正员工表的职务 |
+| `principal:inactive` | 销售人员表没有此人，或状态不是在职 | 销售人员表每个要登录的人都要有一行并标为在职，**包括项目负责人和研发总监**（没有记录即视为不在职） |
+| `principal:full_scope` | 岗位是项目负责人，但工号不在白名单 | 经批准后把工号加入 `CRM_FULL_SCOPE_STAFF_CODES` 并重启 |
 
 ### 4.1 多维表格映射
 
