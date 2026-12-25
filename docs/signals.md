@@ -87,6 +87,7 @@
 - 日期：依次取 `stageSince, stageEnteredAt, stageDate, updatedAt, lastUpdate` 中第一个有效日期
   （`STAGE_DATE_FIELDS`）。**都没有则不出信号**（不使用业务员维护的 `age`）。
 - 触发：asOf − 阶段日期 > `sampleStallDays`。原因：`第 3 阶段已停留 15 天（阈值 14 天）。`
+- 结束状态由数据决定：`stage = 6` 或 `done = true`。源表的最后一个选项若只是「成交」（映射到阶段 5），映射里必须同时把它映射为 `done`（见映射示例），否则成交的商机会一直提醒。`bitable-check` 会对缺少这一项的映射给出提示。
 
 ## 规则 4 `rdReply` 等待研发答复 → 研发（研发总监视角，严重度 2；超过 2 倍阈值为 3）
 
