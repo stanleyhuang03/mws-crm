@@ -167,11 +167,12 @@ function masterName(input) {
   return name;
 }
 
+// Code -> Kingdee name for the authorised codes of one table.
 async function names(client, mapping, src, base, stats) {
   const known = new Set(base.map((r) => businessCode(r.code)));
   if (!known.size) {
     Object.assign(stats, { matched: 0, unmatched: 0 });
-    return [];
+    return new Map();
   }
   const f = src.fields,
     updates = new Map();
@@ -187,11 +188,7 @@ async function names(client, mapping, src, base, stats) {
     bad("金蝶主数据未命中任何授权编码，请核对组织及编码");
   stats.matched = updates.size;
   stats.unmatched = known.size - updates.size;
-  return base.map((r) =>
-    updates.has(businessCode(r.code))
-      ? { ...r, name: updates.get(businessCode(r.code)) }
-      : r,
-  );
+  return updates;
 }
 
 function businessDate(value) {
@@ -371,32 +368,52 @@ export async function sampleKingdee(env = process.env, { fetchImpl } = {}) {
   });
 }
 
-async function overlay(client, mapping, raw) {
-  const tables = { ...raw.tables },
-    stats = {};
-  for (const key of ["customers", "products"]) {
+const masters = ["customers", "products"];
+
+/** Everything Kingdee supplies for the codes and data date in `tables`. */
+async function extract(client, mapping, tables) {
+  const got = { names: {}, stats: {} };
+  for (const key of masters) {
     if (mapping[key]?.enabled) {
-      stats[key] = {};
-      tables[key] = await names(
+      got.stats[key] = {};
+      got.names[key] = await names(
         client,
         mapping,
         mapping[key],
         tables[key],
-        stats[key],
+        got.stats[key],
       );
     }
   }
   if (mapping.shipments?.enabled) {
-    stats.shipments = {};
-    tables.shipments = await shipments(
+    got.stats.shipments = {};
+    got.shipments = await shipments(
       client,
       mapping,
       tables,
-      stats.shipments,
+      got.stats.shipments,
     );
   }
-  return { ...raw, tables, stats: { ...raw.stats, kingdee: stats } };
+  return got;
 }
+
+function overlay(raw, got) {
+  const tables = { ...raw.tables };
+  for (const [key, updates] of Object.entries(got.names))
+    tables[key] = tables[key].map((r) => {
+      const code = businessCode(r.code);
+      return updates.has(code) ? { ...r, name: updates.get(code) } : r;
+    });
+  if (got.shipments) tables.shipments = got.shipments;
+  return { ...raw, tables, stats: { ...raw.stats, kingdee: got.stats } };
+}
+
+// What an extraction depends on besides Kingdee itself.
+const coverage = (tables) =>
+  JSON.stringify([
+    tables.settings?.[0]?.asOf,
+    ...masters.map((key) => (tables[key] ?? []).map((r) => r.code).sort()),
+  ]);
 
 export async function withKingdee(
   baseSource,
@@ -408,14 +425,26 @@ export async function withKingdee(
   // Validate at startup. Each app refresh owns its session, including when
   // two loads overlap. Legacy password clients retain their cookie reuse.
   let prepared = createKingdeeClient(options);
+  // A Feishu event says nothing about Kingdee. Until the data service asks for
+  // a complete read (TTL), such a reload reuses the last extraction, unless a
+  // customer, a product or the data date it was made for has changed.
+  let last = null; // {key, got}
   return {
     name: "bitable+kingdee",
-    async load() {
-      const raw = await baseSource.load();
-      if (!options.appId) return overlay(prepared, mapping, raw);
-      const client = prepared ?? createKingdeeClient(options);
-      prepared = null;
-      return withSession(client, (c) => overlay(c, mapping, raw));
+    async load(request) {
+      const raw = await baseSource.load(request);
+      const key = coverage(raw.tables);
+      if (request?.changes && last?.key === key)
+        return { ...overlay(raw, last.got), reused: true };
+      let got;
+      if (!options.appId) got = await extract(prepared, mapping, raw.tables);
+      else {
+        const client = prepared ?? createKingdeeClient(options);
+        prepared = null;
+        got = await withSession(client, (c) => extract(c, mapping, raw.tables));
+      }
+      last = { key, got };
+      return overlay(raw, got);
     },
   };
 }
