@@ -56,6 +56,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PLACEHOLDER = /\{([A-Za-z]+)\}/g;
 
 const CUSTOMER_SOURCES = ["customerCode", "customerName", "channel"];
+// Roles that hold customers: front-line sales, region manager, full scope.
+const CUSTOMER_ROLES = [0, 1, 2];
 /** True when the flow's URL or prefill carries anything about a customer. */
 const needsCustomer = (flow) =>
   [...flow.urlTemplate.matchAll(PLACEHOLDER)].map((m) => m[1]).concat(Object.values(flow.prefill)).some((s) => CUSTOMER_SOURCES.includes(s));
@@ -272,6 +274,10 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     // be opened without one. A customer that is given is always authorised.
     const given = customer !== undefined && customer !== "";
     if (!given && needsCustomer(flow)) throw new FlowError(400, "该流程需要从客户页面打开");
+    // Without a customer there is no customer check to stand on, so the role is
+    // checked instead: only roles that hold customers may register one. R&D
+    // (role 3) gets the same 404 as for any flow before this entry existed.
+    if (!given && !CUSTOMER_ROLES.includes(session.principal?.role)) throw new FlowError(404, "流程尚未接入");
     const c = given ? await authoriseCustomer(session.principal, customer) : { code: "", name: "", channel: "" };
     const entry = ledger.open({
       flow: flow.name,
