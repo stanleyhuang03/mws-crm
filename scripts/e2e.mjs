@@ -3,6 +3,7 @@
 // so `npm test` never needs a browser.
 //
 //   npm run e2e            # SHOTS=/some/dir to change where screenshots go
+//   BROWSER_PATH=/usr/bin/google-chrome npm run e2e   # use an installed Chrome
 //
 // Starts a fake Feishu (OAuth authorize/token with PKCE, user_info, tenant
 // token) and the real staff server (server/main.mjs) with the synthetic
@@ -28,7 +29,7 @@ try {
 }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHOTS = process.env.SHOTS || "/tmp/claude-0/s/770840773095/scratchpad/shots";
+const SHOTS = process.env.SHOTS || join(ROOT, "test-results", "e2e");
 mkdirSync(SHOTS, { recursive: true });
 const APP_ID = "cli_e2e";
 const APP_SECRET = "e2e-secret";
@@ -155,7 +156,10 @@ const director = staff.find((s) => s.role === 3);
 /** Watches a page for console errors, page errors, failed requests and CSP violations. */
 function watch(page) {
   const w = { errors: [], failures: [], state: [], matches: [] };
-  page.on("console", (m) => m.type() === "error" && w.errors.push("console: " + m.text()));
+  // Full Chrome asks for /favicon.ico on its own (the headless shell does not); the app has none.
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/^https?:\/\/[^/]+\/favicon\.ico$/.test(m.location().url)) w.errors.push("console: " + m.text() + " " + m.location().url);
+  });
   page.on("pageerror", (e) => w.errors.push("pageerror: " + e.message));
   page.on("requestfailed", (r) => w.failures.push(r.url() + " " + r.failure()?.errorText));
   page.on("response", (r) => {
@@ -248,9 +252,11 @@ async function openCustomerAndMatrix(label, role, page, w, shot) {
     await matrix.waitFor({ timeout: 5_000 });
   } catch {}
   if (!check(`${label}: customer detail shows 成品 × 我方产品`, (await matrix.count()) > 0)) return null;
+  // Listen before clicking: a fast response would otherwise be missed and cost the full timeout.
+  const response = page.waitForResponse((r) => r.url().includes("/crm/state/matches"), { timeout: 10_000 }).catch(() => {});
   await matrix.click();
-  await page.waitForResponse((r) => r.url().includes("/crm/state/matches"), { timeout: 10_000 }).catch(() => {});
-  await page.waitForFunction(() => !document.querySelector("#productMatches")?.textContent.includes("正在打开"), null, { timeout: 10_000 }).catch(() => {});
+  await response;
+  await page.waitForFunction(() => !/正在(打开|读取)/.test(document.querySelector("#productMatches")?.textContent ?? ""), null, { timeout: 10_000 }).catch(() => {});
   await page.waitForLoadState("networkidle");
   const text = await page.locator("#productMatches").innerText().catch(() => "");
   const empty = /没有符合条件的应用/.test(text);
@@ -311,7 +317,7 @@ try {
     },
     /"msg":"listening"/,
   );
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH || undefined });
 
   // Rep A: login flow, home, customer, matrix, flow, phone width, logout.
   {
