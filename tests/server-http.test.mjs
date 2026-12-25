@@ -108,6 +108,38 @@ test("security headers on every response; HSTS on https", async (t) => {
   }
 });
 
+test("assets: revalidated on every use, unchanged ones answered with 304; pages and data are never stored", async (t) => {
+  const ctx = await setup();
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  const first = await ctx.req("/crm/app.js", { cookie });
+  const etag = first.headers.get("etag");
+  assert.equal(first.headers.get("cache-control"), "private, no-cache");
+  assert.match(etag, /^W\/"[\w-]{22}"$/);
+  const again = (value, init = {}) => ctx.req("/crm/app.js", { cookie, ...init, headers: { "if-none-match": value } });
+  for (const value of [etag, '"other", ' + etag]) {
+    const res = await again(value);
+    assert.equal(res.status, 304);
+    assert.equal(await res.text(), "");
+    assert.equal(res.headers.get("etag"), etag);
+    assert.equal(res.headers.get("vary"), "Accept-Encoding");
+    assert.match(res.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  }
+  assert.equal(await (await again('"other"')).text(), "app()");
+  assert.notEqual((await ctx.req("/crm/styles.css", { cookie })).headers.get("etag"), etag);
+
+  // A known tag is no way past the session check.
+  const out = await again(etag, { cookie: undefined });
+  assert.equal(out.status, 401);
+  assert.equal(out.headers.get("cache-control"), "no-store");
+  for (const path of ["/crm/", "/crm/state", "/crm/state/matches?customer=1", "/crm/flows"]) {
+    const res = await ctx.req(path, { cookie, headers: { "if-none-match": etag } });
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("cache-control"), "no-store", path);
+    assert.equal(res.headers.get("etag"), null, path);
+  }
+});
+
 test("healthz exposes status only", async (t) => {
   const ctx = await setup();
   t.after(ctx.close);

@@ -1,6 +1,6 @@
 // HTTP layer of the staff BFF: routing, session gate, security headers, CSRF,
 // rate limiting, Feishu event callback and audit logging.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, gzip, gzipSync } from "node:zlib";
 import { createAuth, redirect, sendPage } from "./auth.mjs";
@@ -148,6 +148,8 @@ function prepareAssets(assets) {
     files.set(name, {
       body: buf,
       type: TYPES[name.split(".").pop()],
+      // Weak: the same tag covers the plain, gzip and br bodies.
+      etag: 'W/"' + createHash("sha256").update(buf).digest("base64url").slice(0, 22) + '"',
       encoded: buf.length >= COMPRESS_MIN ? { gzip: gzipSync(buf), br: brotliCompressSync(buf, BR_OPTIONS) } : null,
     });
   }
@@ -273,7 +275,17 @@ export function createApp({
   const asset = (name) => async (req, res, ctx) => {
     if (!(await authenticate(req, ctx))) return expired(req, res);
     const f = files.get(name);
-    await send(res, 200, { "Content-Type": f.type }, f.body, f.encoded);
+    // Scripts and styles hold no business data and are the same for everyone.
+    // The browser may keep them but must ask every time, so the session is
+    // still checked; only the unchanged bytes are not sent again.
+    const headers = { "Content-Type": f.type, "Cache-Control": "private, no-cache", ETag: f.etag };
+    const known = String(req.headers["if-none-match"] ?? "").split(",").map((s) => s.trim());
+    if (known.includes(f.etag)) {
+      res.setHeader("Vary", "Accept-Encoding");
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    await send(res, 200, headers, f.body, f.encoded);
   };
 
   const canTest = (principal) => config.testStaffCodes?.includes(principal.staffCode) === true;
