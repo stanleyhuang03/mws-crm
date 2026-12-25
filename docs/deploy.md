@@ -102,7 +102,7 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 
 1. 复制 `config/bitable-mapping.example.json` 到仓库外的受控目录。
 2. 填 `appToken`（多维表格 URL 中 `/base/` 后的部分）、每张表的 `tableId`（可选 `viewId`）、模型字段到列名的映射。字段含义见[数据契约](data-contract.md)。人员列写 `{"column": "列名", "from": "person"}`，关联列写 `"from": "link"`。
-3. `flowHosts` 列出主数据 `flows` 表中链接允许的域名；`timezone` 默认 `Asia/Shanghai`。
+3. `flowHosts` 列出主数据 `flows` 表（可选，仅演示使用）中链接允许的域名；`timezone` 默认 `Asia/Shanghai`。
 4. 在飞书中把应用添加为这些多维表格的协作者（可阅读）。
 5. 离线校验映射文件，一次列出所有问题：
 
@@ -130,7 +130,7 @@ CRM_FLOW_HOSTS=feishu.cn node -e "import('./server/flows.mjs').then(m=>m.loadFlo
 ```
 
 3. 设置 `CRM_FLOWS_CONFIG=/安全目录/flows.json`。
-4. 注册表的键就是前端调用的流程名称（如 `拜访记录`、`初次拜访登记`），可以是中文：文字或数字开头，可含 `-`、`_`，最长 32 个字符，按原样精确匹配。主数据 `flows` 表须有同名记录，前端才显示入口。多个表单可以落同一张表、同一个 `refField`。
+4. 注册表的键就是前端调用的流程名称（如 `拜访记录`、`初次拜访登记`），可以是中文：文字或数字开头，可含 `-`、`_`，最长 32 个字符，按原样精确匹配。在注册表登记后前端入口随之出现，不需要另建主数据 `flows` 表。多个表单可以落同一张表、同一个 `refField`。
 
 ## 5. Docker 部署
 

@@ -111,7 +111,7 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 1. 在飞书建好表单（或审批），表单里留一个存放 `crm_ref` 的字段。
 2. 流程注册表 JSON（参考 `config/flows.example.json`，由 `CRM_FLOWS_CONFIG` 指向）加一项：`kind`、`urlTemplate`、`prefill`（只能用 `PREFILL_SOURCES` 中的来源）、`watch`（表单必填：落表的 `appToken`、`tableId`、`refField`）。
 3. 网址域名须在 `CRM_FLOW_HOSTS` 内。
-4. 主数据 `flows` 表加同名记录，前端才会显示入口（`meta.flows`）。前端用 `openFlow(名称, {customer, task})` 生成链接。
+4. 注册表是流程的唯一来源：员工服务把已登记流程的名称和类型作为 `meta.flows` 下发，无需再在主数据 `flows` 表登记（该表只用于静态演示，员工服务不读它来决定入口）。前端用 `openFlow(名称, {customer, task})` 生成链接；只在流程已登记时才出现的入口用 `flowLinks([...], {customer})`。网址或预填用到客户信息（`customerCode`、`customerName`、`channel`）的流程必须带客户打开；其余流程（如新客户登记）可以不带。不带客户时只有持有客户的岗位（一线业务、大区经理、项目负责人）能打开，研发得到 404。
 5. 补 `tests/server-flow.test.mjs` 用例。名称就是界面显示和 `openFlow()` 调用的名称（可以是中文），按原样精确匹配，不做大小写或 Unicode 归一化。
 6. 多个表单可以落同一张表、同一个 `refField`：`crm_ref` 决定记录属于哪个流程。
 

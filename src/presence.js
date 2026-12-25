@@ -16,7 +16,9 @@ function pageAvailable(page, track = S.track) {
     case "analysis":
       return present("families") || present(track === 1 ? "dealerPlans" : "terminalUsage");
     case "new":
-      return present("dealerDev");
+      // Also where a rep registers a new dealer (初次拜访登记): with that flow
+      // connected the page stays, or the first new dealer could never be filed.
+      return present("dealerDev") || Boolean(access.meta?.flows?.["初次拜访登记"]);
     case "funnel":
       return present("projects");
     case "growth":
