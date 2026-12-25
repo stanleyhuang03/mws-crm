@@ -93,6 +93,8 @@ export async function createDataService({
   let inflight = null;
   let failedAt = -Infinity;
   let loadMs = 0; // duration of the last successful refresh
+  let aheadFailedAt = -Infinity;
+  let unawaited = false; // the running read was started ahead and no request waits for it
   let generation = 0; // bumped by invalidate(); detects events during a load
 
   async function refresh() {
@@ -144,20 +146,27 @@ export async function createDataService({
   // near the end of the TTL starts the next read without waiting for it, so
   // nobody has to wait at expiry. No answer is ever older than the TTL allows,
   // and a reload asked for by an event keeps its own, earlier schedule.
+  // Only a signed-in person's request starts one: /healthz is probed day and
+  // night and would otherwise shorten every cycle.
   function refreshAhead() {
     const due = entry.loadedAt + ttl;
-    if (inflight || expiresAt !== due || clock() - failedAt < retry) return;
-    if (clock() >= due - Math.min(ttl / 4, AHEAD_MS + loadMs * 1.25)) startRefresh().catch(() => {}); // logged there
+    if (inflight || expiresAt !== due || clock() >= due) return;
+    if (clock() - Math.max(failedAt, aheadFailedAt) < retry) return;
+    if (clock() < due - Math.min(ttl / 4, AHEAD_MS + loadMs * 1.25)) return;
+    unawaited = true;
+    startRefresh().catch(() => {
+      // Logged there. If no request waited for it, its failure must not hold
+      // back the read a request needs: only the next read ahead pauses.
+      aheadFailedAt = clock();
+      if (unawaited) failedAt = -Infinity;
+    });
   }
 
   async function current() {
-    if (entry && clock() < expiresAt) {
-      const fresh = { entry, stale: false };
-      refreshAhead();
-      return fresh;
-    }
+    if (entry && clock() < expiresAt) return { entry, stale: false };
     // Single flight; after a failure, wait `retry` before asking the source again.
     if (inflight || clock() - failedAt >= retry) {
+      unawaited = false;
       try {
         await startRefresh();
         return { entry, stale: false };
@@ -202,7 +211,9 @@ export async function createDataService({
     },
     async verifySession(identity, previous) {
       const p = await verify(identity);
-      return p && previous?.staffCode === p.staffCode ? p : null;
+      if (!p || previous?.staffCode !== p.staffCode) return null;
+      refreshAhead(); // every signed-in request passes here
+      return p;
     },
     async snapshot(principal) {
       const { entry: e, stale } = await current();

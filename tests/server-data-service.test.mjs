@@ -62,6 +62,13 @@ test("cache: serves within TTL, reloads after it", async () => {
   assert.equal(snap.meta.loadedAt, new Date(h.now()).toISOString());
 });
 
+// What the HTTP layer does for a signed-in request: check the session, then read.
+const visit = async (svc, p) => {
+  assert.ok(await svc.verifySession(LEAD, p));
+  return svc.snapshot(p);
+};
+const settle = () => new Promise((r) => setImmediate(r));
+
 test("cache: near the end of the TTL one read runs ahead and nobody waits for it", async () => {
   const h = harness();
   const svc = await h.make();
@@ -71,12 +78,12 @@ test("cache: near the end of the TTL one read runs ahead and nobody waits for it
   const gate = deferred();
   h.plan.push(gate);
   for (let i = 0; i < 3; i++) {
-    const snap = await svc.snapshot(p); // would hang here if it waited for the source
+    const snap = await visit(svc, p); // would hang here if it waited for the source
     assert.deepEqual([snap.meta.loadedAt, snap.meta.stale], [first, false]);
   }
   assert.equal(h.source.loads, 2, "single flight");
   h.tick(26); // expired while the read still runs: wait for it, never serve past the TTL
-  const late = svc.snapshot(p);
+  const late = visit(svc, p);
   gate.resolve();
   assert.equal((await late).meta.loadedAt, new Date(h.now()).toISOString());
   assert.equal(h.source.loads, 2);
@@ -86,19 +93,85 @@ test("cache: a failed read ahead leaves valid data valid and respects the retry 
   const h = harness();
   const svc = await h.make();
   const p = await svc.principal(LEAD);
-  const settle = () => new Promise((r) => setImmediate(r));
   h.tick(275);
   h.plan.push(Error("飞书超时"));
-  assert.equal((await svc.snapshot(p)).meta.stale, false);
+  assert.equal((await visit(svc, p)).meta.stale, false);
   await settle();
-  assert.equal((await svc.snapshot(p)).meta.stale, false, "still inside the TTL");
+  assert.equal((await visit(svc, p)).meta.stale, false, "still inside the TTL");
   await settle();
   assert.equal(h.source.loads, 2);
   h.tick(11);
-  await svc.snapshot(p);
+  await visit(svc, p);
   await settle();
   assert.equal(h.source.loads, 3, "one more chance before the TTL ends");
   assert.equal((await svc.health()).loadedAt, new Date(h.now()).toISOString());
+});
+
+test("cache: a failed read ahead does not hold back the read a request needs", async () => {
+  // Retry pause 10 s. The read ahead fails 5 s before the TTL ends; the request
+  // just after it must read the source at once, as it would without reading ahead.
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(295);
+  h.plan.push(Error("飞书超时"));
+  await visit(svc, p);
+  await settle();
+  assert.equal(h.source.loads, 2);
+  h.tick(6);
+  const snap = await visit(svc, p);
+  assert.equal(h.source.loads, 3);
+  assert.deepEqual([snap.meta.loadedAt, snap.meta.stale], [new Date(h.now()).toISOString(), false]);
+
+  // The same when an event ends the data early.
+  h.tick(275);
+  h.plan.push(Error("飞书超时"));
+  await visit(svc, p);
+  await settle();
+  assert.equal(h.source.loads, 4);
+  h.tick(2);
+  svc.invalidate({ type: "user.updated" });
+  assert.equal((await visit(svc, p)).meta.loadedAt, new Date(h.now()).toISOString());
+  assert.equal(h.source.loads, 5);
+});
+
+test("cache: a read ahead that a request ended up waiting for keeps the retry pause", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(295);
+  let fail;
+  h.plan.push({ promise: new Promise((_, reject) => (fail = reject)) });
+  await visit(svc, p);
+  h.tick(6); // expired while it runs: this request waits for it
+  const late = svc.snapshot(p);
+  await settle();
+  fail(Error("飞书超时"));
+  assert.equal((await late).meta.stale, true);
+  h.tick(9);
+  assert.equal((await svc.snapshot(p)).meta.stale, true);
+  assert.equal(h.source.loads, 2, "inside the pause the source is left alone");
+  h.tick(2);
+  assert.equal((await svc.snapshot(p)).meta.stale, false);
+  assert.equal(h.source.loads, 3);
+});
+
+test("cache: the health probe never starts a read ahead", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  for (let t = 0; t < 270; t += 30) {
+    h.tick(30);
+    assert.equal((await svc.health()).ok, true);
+    await svc.snapshot(p); // nor does a read without a session check
+    await svc.principal(LEAD); // nor a sign-in
+    assert.equal(await svc.verifySession(LEAD, { staffCode: "someone-else" }), null); // nor a session that no longer matches
+    await settle();
+  }
+  assert.equal(h.source.loads, 1, "270 s into a 300 s TTL");
+  h.tick(31);
+  assert.equal((await svc.health()).loadedAt, new Date(h.now()).toISOString(), "at expiry it reads, as before");
+  assert.equal(h.source.loads, 2);
 });
 
 test("cache: an event's reload keeps its debounce and is waited for", async () => {
