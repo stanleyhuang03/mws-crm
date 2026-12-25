@@ -165,7 +165,7 @@ function channelAnalytics() {
           ["客户", "重点产品", area, amountLabel("订单额", "净出库额"), "经营状态", "下一步"],
           rows.map(({ r, x, p }) => [
             cmd(() => openPage("plans", S.track, r.id), esc(r.client), "link"),
-            prods[r.product],
+            esc(prods[r.product]),
             esc(d ? p?.area : x?.app),
             fmtWan(r.now[0] / 10),
             x ? block(x) : "未采集",

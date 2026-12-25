@@ -49,7 +49,7 @@ function dealerPlans() {
   const remaining=(goal,actual,label)=>Number.isFinite(goal)&&Number.isFinite(actual)&&goal>actual ? label(goal-actual) : "—";
   const tier = tierLabels[tierOf(r)],
     lead = esc(owners[r.p]),
-    core = prods[r.product],
+    core = productName(r.product),
     fresh = esc(p.launchProduct),
     // The running quarter comes from the same shipment figure as the 本季 card;
     // the plan table only supplies the closed quarters.
@@ -111,7 +111,7 @@ function dealerPlans() {
           ["重点品项", "可用库存", "在途", "近 28 天出货", "库存覆盖"],
           [
             [
-              core,
+              esc(core),
               box(stock.stock),
               box(stock.transit),
               box(stock.sold),

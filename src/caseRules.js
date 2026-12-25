@@ -88,9 +88,11 @@ export function block(r) {
   return r.type === 0
     ? stockTypes[stockClass(r)]
     : r.type === 2
-      ? r.usage < r.base * 0.8
-        ? "用量下降"
-        : "常规供货"
+      ? r.usage == null || r.base == null
+        ? "用量未报"
+        : r.usage < r.base * 0.8
+          ? "用量下降"
+          : "常规供货"
       : phase(r);
 }
 export function actionable(r) {

@@ -53,7 +53,7 @@ function betsFor(r) {
       return {
         r,
         x,
-        name: (x.app||"暂无")+" · "+prods[x.product],
+        name: (x.app||"暂无")+" · "+productName(x.product),
         gain,
         days,
         proof: phase(x),
@@ -236,9 +236,9 @@ function customerPage() {
           ["重点产品", "当前状态", "说明", "下一步"],
           [
             [
-              prods[x.product],
+              esc(prods[x.product]),
               block(x),
-              reason(x),
+              esc(reason(x)),
               cmd(() => detail(x), advice(x), "link"),
             ],
           ],
@@ -253,7 +253,7 @@ function customerPage() {
           ["应用", "产品", "阶段", "下一步"],
           projects.map((t) => [
             dealLink(t, t.app),
-            prods[t.product],
+            esc(prods[t.product]),
             phase(t),
             t.next,
           ]),
@@ -284,7 +284,7 @@ function customerPage() {
   if (r.orderBook) return orderBookPage(r, grow + jobs + base);
   return planShell(
     esc(r.client),
-    tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
+    tierBadge(r) + "　" + chs[r.ch] + " · " + esc(owners[r.p]),
     accountNext(r) + facts([
       [amountLabel("本月订单", "本月净出库额"), fmtWan(r.now[0] / 10), baselineAt(0, "去年同期 " + fmtWan(r.old?.[0] / 10))],
       [
