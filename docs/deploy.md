@@ -149,7 +149,15 @@ docker run -d --name mws-crm --restart unless-stopped \
 | 200 `{"ok":true,"source":…,"asOf":…,"loadedAt":…}` | 数据可用（可能是宽限期内的旧数据） |
 | 503 `{"ok":false,"source":…}` | 数据源不可用且超过宽限期，或从未成功加载 |
 
-日志为每行一个 JSON，写到标准输出。关注 `level:"error"`、`msg:"data.refresh_failed"`、`data.validation`、`flow.*`。
+日志为每行一个 JSON，写到标准输出。关注 `level:"error"` 和下列 `msg`：
+
+| `msg` | 级别 | 含义 |
+| --- | --- | --- |
+| `data.refresh_failed` | error | 读取数据源失败。`reason` 和 `code` 写明原因，例如飞书错误码 1254045 是列名不存在。非本服务产生的错误只记类别，不记正文 |
+| `data.signals_failed` | error | 提醒规则异常，本次没有提醒，工作台照常 |
+| `data.validation` | warn | 有行未通过校验。`excluded` 是各表被排除的行数 |
+| `data.invalidated` | info | 收到事件，稍后重读 |
+| `flow.*` | info / warn / error | 表单提交、审批结果与对账 |
 
 ## 8. 冒烟测试
 

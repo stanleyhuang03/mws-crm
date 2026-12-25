@@ -232,6 +232,9 @@ test("signals: a failing rule engine yields no signals, not an outage", async ()
   const snap = await svc.snapshot(await svc.principal(LEAD));
   assert.deepEqual(snap.signals, []);
   assert.ok(h.logs.some(([e, d]) => e === "data.signals_failed" && d.reason === "bad rule"));
+  const odd = harness({}, () => JSON.parse("虚构客户甲"));
+  await odd.make();
+  assert.deepEqual(odd.logs.find(([e]) => e === "data.signals_failed")[1], { error: "SyntaxError" }, "foreign messages may quote data");
   const none = await harness().make();
   assert.equal("signals" in (await none.snapshot(await none.principal(LEAD))), false);
 });

@@ -184,6 +184,9 @@ test("GET /crm/flow: auth, validation, prefill encoding, ledger entry", async (t
     const res = await ctx.req("/crm/flow?" + q, { cookie });
     assert.equal(res.status, status, q);
   }
+  await ctx.req("/crm/flow?name=" + encodeURIComponent("张三 13800000000") + "&customer=C1", { cookie });
+  const notes = ctx.logs.filter((l) => l.route === "/crm/flow" && l.note).map((l) => l.note);
+  assert.deepEqual([...new Set(notes)], ["visit"], "only registered names are logged");
   const html = await ctx.req("/crm/flow?name=nope&customer=C1", { cookie, headers: { accept: "text/html" } });
   assert.match(await html.text(), /流程尚未接入/);
   assert.equal(ctx.ledger.size, 2);

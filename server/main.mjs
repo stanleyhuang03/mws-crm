@@ -9,6 +9,10 @@ import { readFile } from "node:fs/promises";
 import { build } from "../scripts/build.mjs";
 
 const log = (entry) => process.stdout.write(JSON.stringify(entry) + "\n");
+// The data layer reports (event, detail); a log line is one object.
+const DATA_LEVELS = { "data.refresh_failed": "error", "data.signals_failed": "error", "data.validation": "warn" };
+const logData = (msg, detail) =>
+  log({ time: new Date().toISOString(), level: DATA_LEVELS[msg] ?? "info", msg, ...detail });
 const fatal = (message) => {
   process.stderr.write(message + "\n");
   process.exit(1);
@@ -42,7 +46,7 @@ try {
 if (typeof createDataService !== "function") fatal("数据层无效：server/data/service.mjs 未导出 createDataService。");
 let data;
 try {
-  data = await createDataService({ config, feishu, env: process.env });
+  data = await createDataService({ config, feishu, env: process.env, log: logData });
 } catch (err) {
   // Configuration problems from the data layer are reported like ours.
   if (Array.isArray(err?.problems)) fatal(err.message);
