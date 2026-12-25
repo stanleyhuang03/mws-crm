@@ -644,6 +644,11 @@ test("declineOrderSlack: off by default; when set, a month is down only if one m
   const d = decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 30);
   assert.equal(d.fired, true, "40 + 30 is still 30% down");
   assert.equal(decline(new Map([[1, { amount: 100 }], [2, { amount: 40 }]]), 2, 30, 30, 1, 20, 1, 45).fired, false);
+  // Same tolerance on the quarter windows: 300 → 150 → 150 fires; with 100 of slack it still does, with 120 it does not.
+  const q = new Map([[1, { amount: 300 }], [4, { amount: 150 }], [7, { amount: 150 }]]);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20).fired, true);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20, 80).fired, true);
+  assert.equal(quarterDecline(q, 9, 30, 30, 20, 120).fired, false);
 });
 
 // ---------------------------------------------------------------- a filed visit closes the card for a while

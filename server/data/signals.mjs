@@ -274,9 +274,10 @@ export function decline(months, asOfMonth, asOfDayOfMonth, dim, windows, decline
  * and take d/dim of their end month. No scaling-up of the partial month, so day 1 is not noisy.
  * Fires when BOTH of the last two windows are more than declinePct below the
  * window before them (a step down that has lasted two quarters, or a steady slide).
+ * `slack` (千元): both windows must still be down with that much added (see decline()).
  * @returns {{q:number[], changes:number[], fired:boolean}|null} q = [base, previous, recent] 千元
  */
-export function quarterDecline(months, asOfMonth, asOfDayOfMonth, dim, declinePct) {
+export function quarterDecline(months, asOfMonth, asOfDayOfMonth, dim, declinePct, slack = 0) {
   const f = Math.min(1, asOfDayOfMonth / dim);
   const a = (mi) => months.get(mi)?.amount ?? 0;
   // The current month already holds only days 1..d; earlier end-months contribute their first d/dim.
@@ -286,7 +287,8 @@ export function quarterDecline(months, asOfMonth, asOfDayOfMonth, dim, declinePc
   const base = win(asOfMonth - 6);
   if (!(base > 0)) return null;
   const changes = [previous / base - 1, recent / base - 1];
-  return { q: [base, previous, recent], changes, fired: changes.every((c) => c < -declinePct / 100) };
+  const robust = [previous, recent].every((v) => (v + slack) / base - 1 < -declinePct / 100);
+  return { q: [base, previous, recent], changes, fired: robust && changes.every((c) => c < -declinePct / 100) };
 }
 
 /**
@@ -457,7 +459,7 @@ export function cliff(ctx, measures = measure(ctx)) {
     if (dec?.fired)
       parts.push(`近 ${dec.changes.length} 个${dom < p.monthToDateFromDay ? "完整" : ""}月出库环比 ${dec.changes.map(pct).join("、")}` +
         (dec.prorated ? `（本月按 ${dom}/${dim} 天折算）` : ""));
-    const qd = quarterDecline(x.months, month, dom, dim, p.declinePct);
+    const qd = quarterDecline(x.months, month, dom, dim, p.declinePct, slack);
     if (qd?.fired)
       parts.push(`近两个季度出库 ${fmtWan(qd.q[1])}、${fmtWan(qd.q[2])} 万元，较再前一季度 ${fmtWan(qd.q[0])} 万元 ${qd.changes.map(pct).join("、")}`);
     const br = productBreadth(x.months, month);
