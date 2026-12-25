@@ -360,6 +360,27 @@ function pilotBase() {
   };
 }
 
+test("bitable source: a settings table's date, not today, picks the target quarter and the sample window", async () => {
+  const withTable = structuredClone(example);
+  delete withTable.settings;
+  withTable.tables.settings = { tableId: "tblEXAMPLESETTINGS", fields: { asOf: "数据日期", keyAccountWan: "重点客户门槛" } };
+  const mapping = validateMapping(withTable);
+  const base = pilotBase();
+  base.tblEXAMPLESETTINGS = [{ record_id: "recSET", fields: { 数据日期: ms("2026-09-30"), 重点客户门槛: 50 } }];
+  base[example.tables.samples.tableId][0].fields.申请日期 = ms("2026-05-10"); // inside May to September
+  const clock = () => Date.UTC(2026, 11, 14, 17); // 2026-12-15 in Asia/Shanghai
+  const load = (asOf) => createBitableSource({ feishu: fakeFeishu(base), mapping, clock, asOf }).load();
+
+  const loaded = await load();
+  assert.equal(loaded.tables.settings[0].asOf, "2026-09-30");
+  assert.equal(loaded.tables.staff.find((s) => s.code === "S001").monthlyTarget, 150, "Q3 450000 元 / 3, not Q4");
+  assert.deepEqual(loaded.tables.samples.map((s) => s.group), [0], "first month of the window");
+
+  const fixed = await load("2026-12-15"); // CRM_AS_OF still wins
+  assert.equal(fixed.tables.staff.find((s) => s.code === "S001").monthlyTarget, 200);
+  assert.deepEqual(fixed.tables.samples, []);
+});
+
 test("bitable source: the pilot base connects through the example mapping alone", async () => {
   const mapping = validateMapping(example);
   const feishu = fakeFeishu(pilotBase());
@@ -491,4 +512,24 @@ test("bitable-check: dumped pages run through the pipeline and print counts only
     assert.match(e.stdout, /读取失败/);
     return true;
   });
+});
+
+test("bitable-check: no valid settings record is reported as such, not as a crash", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bitable-check-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const withTable = structuredClone(example);
+  delete withTable.settings;
+  withTable.tables.settings = { tableId: "tblEXAMPLESETTINGS", fields: { asOf: "数据日期", keyAccountWan: "重点客户门槛" } };
+  const base = { ...pilotBase(), tblEXAMPLESETTINGS: [{ record_id: "recSET", fields: { 数据日期: txt("昨天"), 重点客户门槛: 50 } }] };
+  for (const [tableId, items] of Object.entries(base)) await writeFile(join(dir, tableId + ".json"), JSON.stringify({ items }));
+  const mappingPath = join(dir, "mapping.json");
+  await writeFile(mappingPath, JSON.stringify(withTable));
+
+  const loaded = await createBitableSource({ feishu: fakeFeishu(base), mapping: validateMapping(withTable) }).load();
+  const { report, vm } = assemble({ ...loaded, tenantKeys: ["t"] });
+  assert.deepEqual([report.fatal, vm], [true, null]);
+
+  const { ok, lines } = await check({ mappingPath, dumpDir: dir });
+  assert.equal(ok, false);
+  assert.match(lines.join("\n"), /settings · asOf · 日期无效: 1[^]*失败：缺少有效设置记录\n结论：不能接入$/);
 });

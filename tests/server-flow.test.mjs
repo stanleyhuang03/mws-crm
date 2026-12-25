@@ -35,7 +35,9 @@ const FLOWS = {
 };
 const STAFF = { staffCode: "S001", role: 0, person: 0, region: 0, name: "王五" };
 const OTHER = { staffCode: "S002", role: 0, person: 1, region: 0, name: "赵六" };
-const CUSTOMERS = { C1: { customer: '恶意&name=x#"<客户>', channel: "经销商" }, C2: { customer: "乙", channel: "终端" } };
+const CUSTOMERS = { C1: { customer: '恶意&name=x#"<客户>', channel: "经销商", ch: 1 }, C2: { customer: "乙", channel: "终端", ch: 2 } };
+// S002 may only see C2.
+const mayOpen = (p, customer) => (p.staffCode === "S001" ? ["C1", "C2"] : ["C2"]).includes(customer);
 
 async function setup(flowsConfig = FLOWS) {
   const config = loadConfig(ENV);
@@ -49,11 +51,12 @@ async function setup(flowsConfig = FLOWS) {
     principal: async () => STAFF,
     snapshot: async () => ({}),
     matches: async (p, q) => {
-      // S002 may only see C2.
-      const allowed = p.staffCode === "S001" ? ["C1", "C2"] : ["C2"];
-      if (!allowed.includes(q.customer)) throw Object.assign(new Error("无权访问"), { status: 404 });
-      return { ...CUSTOMERS[q.customer], rows: [], total: 0, offset: 0 };
+      if (!mayOpen(p, q.customer)) throw Object.assign(new Error("无权访问"), { status: 404 });
+      const { ch, ...shown } = CUSTOMERS[q.customer];
+      return { ...shown, rows: [], total: 0, offset: 0 };
     },
+    // As the real service answers (scope.mjs customerRef): the channel is its number.
+    customer: async (p, id) => (mayOpen(p, id) ? { code: id, name: CUSTOMERS[id].customer, channel: CUSTOMERS[id].ch } : null),
     invalidate: (e) => void invalidated.push(e),
     health: async () => ({ ok: true, source: "fake" }),
   };
@@ -261,6 +264,40 @@ test("opened refs expire after 24 h and are not accepted afterwards", async (t) 
   ctx.clock.t += 7 * 24 * 3600_000;
   ctx.ledger.sweep();
   assert.equal(ctx.ledger.size, 0, "retention is bounded");
+});
+
+test("a form submitted within 24 h counts even when we hear of it later", async (t) => {
+  const ctx = await setup();
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  const openedAt = ctx.clock.t;
+  const byReconcile = await ctx.open(cookie, "name=visit&customer=C1");
+  const byEvent = await ctx.open(cookie, "name=visit&customer=C2");
+  const late = await ctx.open(cookie, "name=visit&customer=C2");
+  const at = (minutes) => openedAt + 24 * 3600_000 + minutes * 60_000;
+  ctx.records.set("recA", { ...record("recA", byReconcile.ref, "ou_s001"), created_time: at(-10) });
+  ctx.records.set("recB", { ...record("recB", byEvent.ref, "ou_s001"), created_time: at(-10) });
+  ctx.records.set("recC", { ...record("recC", late.ref, "ou_s001"), created_time: at(1) });
+  ctx.clock.t = at(5);
+  assert.deepEqual((await ctx.statusOf(cookie)).map((f) => f.status), ["expired", "expired", "expired"]);
+  await ctx.recordChanged(["recB"]);
+  assert.equal(ctx.ledger.get(byEvent.ref).status, "submitted", "event after the limit");
+  assert.equal(await ctx.flows.reconcile(), 1);
+  assert.equal(ctx.ledger.get(byReconcile.ref).status, "submitted", "reconcile after the limit");
+  assert.equal(ctx.ledger.get(late.ref).status, "expired", "submitted after the limit");
+  ctx.clock.t = at(61);
+  const { search } = ctx.calls;
+  assert.equal(await ctx.flows.reconcile(), 0);
+  assert.equal(ctx.calls.search, search, "an hour past the limit the table is no longer read for it");
+});
+
+test("prefill: the channel goes to the form as its name, not its number", async (t) => {
+  const withChannel = { flows: { visit: { ...FLOWS.flows.visit, prefill: { ...FLOWS.flows.visit.prefill, "prefill_渠道": "channel" } } } };
+  const ctx = await setup(withChannel);
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  assert.equal((await ctx.open(cookie, "name=visit&customer=C1")).url.searchParams.get("prefill_渠道"), "经销商");
+  assert.equal((await ctx.open(cookie, "name=visit&customer=C2")).url.searchParams.get("prefill_渠道"), "工业终端");
 });
 
 test("reconcile picks up a missed submission, single-flight", async (t) => {

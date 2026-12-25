@@ -173,7 +173,8 @@ test("decrypt matches the official example; encrypt round-trips", () => {
   assert.equal(decrypt("P37w+VZImNgPEO1RBhJ6RtKl7n6zymIbEG1pReEzghk=", "test key"), "hello world");
   const text = JSON.stringify({ 中文: "数据", n: 1 });
   assert.equal(decrypt(encrypt(text, KEY), KEY), text);
-  assert.throws(() => decrypt(encrypt(text, KEY), "other"));
+  // A fixed IV: with a random one the wrong key leaves valid padding about once in 260 runs.
+  assert.throws(() => decrypt(encrypt(text, KEY, Buffer.alloc(16)), "other"));
   assert.throws(() => decrypt("short", KEY));
 });
 

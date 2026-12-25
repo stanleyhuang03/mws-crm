@@ -28,6 +28,8 @@ const unavailable = () => new DataError(503, "业务数据暂时不可用，请�
  */
 export function assemble(raw, { tenantKeys } = {}) {
   const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
+  // Without one valid settings record there is no data date to derive from.
+  if (report.fatal) return { report, dataset: report.dataset, vm: null };
   const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
   return { report, dataset, vm: buildViewModel(dataset) };
 }

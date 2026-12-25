@@ -541,6 +541,25 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     if (transient) throw transient;
     const rawOf = (name, join = false) => settled[jobs.findIndex((j) => j.name === name && Boolean(j.join) === join)].value;
 
+    // A settings table carries the data date. The quarter of the targets and
+    // the sample window follow it, not today, so it is read before any row is
+    // coerced. Without exactly one dated record validation rejects the load.
+    let dataDate = asOf;
+    const dated = mapping.tables.settings?.fields.asOf;
+    if (dated && !fixedAsOf) {
+      const dates = rawOf("settings").flatMap((record) => {
+        try {
+          const v = coerceField(specOf("settings").fields.asOf, dated, record, ctx);
+          return isDate(v) ? [v] : [];
+        } catch (e) {
+          if (!(e instanceof CellError)) throw e;
+          return [];
+        }
+      });
+      if (dates.length === 1) dataDate = dates[0];
+    }
+    ctx.quarter = Math.floor((Number(dataDate.slice(5, 7)) - 1) / 3);
+
     const errors = [];
     const excluded = {};
     const skipped = {};
@@ -741,7 +760,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     // samples fall outside the five-month analysis window and are skipped.
     if (tables.samples && !mapping.tables.samples.fields.group) {
       tables.samples = tables.samples.filter((s) => {
-        const g = typeof s.date === "string" ? sampleCohort(s.date, asOf) : undefined;
+        const g = typeof s.date === "string" ? sampleCohort(s.date, dataDate) : undefined;
         if (g === undefined && typeof s.date === "string") {
           skip("samples", "早于寄样分析窗口（近 5 个月）或晚于数据日期");
           return false;
