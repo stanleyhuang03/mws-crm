@@ -116,7 +116,11 @@ function draw(scroll = false) {
   const stale = access.meta.stale === true
     ? `<small role="status">数据源暂不可用，显示的是 ${esc(access.meta.loadedAt)} 的数据</small>`
     : "";
-  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${S.catalogId == null && S.info ? guideBox() : ""}${
+  const waiting = access.meta.dataQuality?.unassigned;
+  const unassigned = waiting > 0
+    ? `<small role="status">有 ${waiting} 个客户没有有效的业务员（未填写，或已不在员工表中），暂列为「未分配」，不计入任何区域和个人。请数据负责人在客户表中重新指定业务员。</small>`
+    : "";
+  root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${unassigned}${S.catalogId == null && S.info ? guideBox() : ""}${
     S.catalogId == null && (S.detail || S.list)
       ? `<div class="wrap">${cmd(
           () => {

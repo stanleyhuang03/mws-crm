@@ -70,7 +70,7 @@ const groupCount = (rows, key) => {
 /**
  * @returns {Promise<{ok: boolean, lines: string[]}>}
  */
-export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
+export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2, maxPending = 0.5 }) {
   const lines = [];
   const say = (s = "") => lines.push(s);
   let mapping;
@@ -100,6 +100,7 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
     if (!c.loaded && !mapping.tables[table] && table !== "shipments") continue;
     say(`  ${table}: ${c.loaded} / ${c.valid} / ${c.excluded}`);
   }
+  for (const [table, c] of Object.entries(report.counts)) if (c.pending) say(`  ${table}: 待处理 ${c.pending}（未分配负责人或尚未开户，不计为排除）`);
   for (const table of ["orders", "orderLines"]) if (loaded.excluded?.[table]) say(`  ${table}: 排除 ${loaded.excluded[table]}`);
   const skipped = Object.entries(loaded.skipped ?? {});
   if (skipped.length) {
@@ -176,6 +177,10 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
       ok = false;
       say(`失败：${table} 排除比例 ${((100 * c.excluded) / c.loaded).toFixed(1)}% 超过 ${maxReject * 100}%，服务会拒绝加载`);
     }
+    if (c.loaded && c.pending / c.loaded > maxPending) {
+      ok = false;
+      say(`失败：${table} 待处理比例 ${((100 * c.pending) / c.loaded).toFixed(1)}% 超过 ${maxPending * 100}%，服务会拒绝加载`);
+    }
   }
   if (report.fatal) say("失败：缺少有效设置记录");
   say(ok ? "结论：可以接入" : "结论：不能接入");
@@ -196,7 +201,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
     process.exit(1);
   }
-  const { ok, lines } = await check({ mappingPath: values.mapping, dumpDir: values.dump, asOf: values["as-of"], maxReject });
+  const rawPending = process.env.CRM_DATA_MAX_PENDING_RATIO;
+  const maxPending = rawPending === undefined || rawPending === "" ? 0.5 : Number(rawPending);
+  if (!(maxPending >= 0 && maxPending <= 1)) {
+    console.error("CRM_DATA_MAX_PENDING_RATIO 必须是 0–1 之间的小数");
+    process.exit(1);
+  }
+  const { ok, lines } = await check({ mappingPath: values.mapping, dumpDir: values.dump, asOf: values["as-of"], maxReject, maxPending });
   console.log(lines.join("\n"));
   process.exit(ok ? 0 : 1);
 }

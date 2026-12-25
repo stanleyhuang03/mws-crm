@@ -73,7 +73,7 @@
 | catalogLinks | 关联编号 | subject、finishedProduct、productCode、status、basis、question、next、source、branch：拜访 / 技术记录 | 矩阵 rows[].links[]；同一「主体+成品」合并为一行 |
 | trendSeries / trendPoints | 序列编号；序列+期间+天 | customerCodes；每期间的 offset、now、old：计算（金蝶出库） | snapshot.trends；只返回成员全部可见的序列 |
 
-校验：每个错误报告 `{table, key, field, reason}`，原因不含单元格内容。类型或必填不符、编码重复（全部排除）、引用不存在或已排除的记录、渠道不符（经销商表挂到终端）、产品族不齐全、同一跟进多个主任务，都会排除该行并计数，不猜测、不回填。settings 无效则整次加载失败；客户、指标、跟进、试样任一表排除率超过 `CRM_DATA_MAX_REJECT_RATIO`（默认 0.2）也视为失败，继续用上一版数据。
+校验：每个错误报告 `{table, key, field, reason}`，原因不含单元格内容。类型或必填不符、编码重复（全部排除）、引用不存在或已排除的记录、渠道不符（经销商表挂到终端）、产品族不齐全、同一跟进多个主任务，都会排除该行并计数，不猜测、不回填。两种情况不算坏数据，单独计为「待处理」（`/healthz` 的 `validation.pending`）：客户的负责人为空或不在员工表中（例如离职人员的员工行被删除），客户连同订单、跟进、试样保留，负责人和区域显示「未分配」，只有全范围岗位可见，若客户自带区域则该区域经理也可见，大区经理和项目负责人会看到未分配客户数的提示；多维表格客户表中没有金蝶客户编码的行视为尚未开户的新客，连同挂在它上面的记录按跳过处理，不进入客户列表。跟进和拜访记录上的人员不在员工表时，改由客户负责人跟进。settings 无效则整次加载失败；待处理的客户超过 `CRM_DATA_MAX_PENDING_RATIO`（默认 0.5）视为失败；客户、指标、跟进、试样任一表排除率超过 `CRM_DATA_MAX_REJECT_RATIO`（默认 0.2）也视为失败，继续用上一版数据。
 
 稠密序号按稳定编码排序生成。id 区间：sales 从 0，samples 从 max(100, 客户数)，portfolio 从 max(500, samples 起点+试样数)。序号只在一次快照内有效，每次请求按工号重新计算岗位和序号。
 

@@ -20,7 +20,28 @@ const seconds = (raw, fallback, name) => {
   return n * 1000;
 };
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const pendingOf = (counts) => Object.fromEntries(Object.entries(counts).map(([t, c]) => [t, c.pending]).filter(([, n]) => n));
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
+
+const GUARDED = ["customers", "customerMetrics", "engagements", "samples"];
+/**
+ * Why a load must be refused, or null. Two separate limits, because they mean
+ * different things: `excluded` rows are corrupt (wrong type, broken reference);
+ * `pending` rows are intact but wait for someone (a customer whose owner left,
+ * a prospect without an account code). A leaver in a four-person team is 25%
+ * of the customers and must not take the service down, while a staff table or
+ * a code column that came back half-empty still must.
+ * @returns {{table: string, kind: "excluded"|"pending", ratio: number}|null}
+ */
+export function refusal(counts, { maxReject = 0.2, maxPending = 0.5 } = {}) {
+  for (const table of GUARDED) {
+    const c = counts[table];
+    if (!c?.loaded) continue;
+    if (c.excluded / c.loaded > maxReject) return { table, kind: "excluded", ratio: c.excluded / c.loaded };
+    if ((c.pending ?? 0) / c.loaded > maxPending) return { table, kind: "pending", ratio: c.pending / c.loaded };
+  }
+  return null;
+}
 
 /**
  * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
@@ -83,6 +104,9 @@ export async function createDataService({
   const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
   const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
   if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+  const rawPending = config.dataMaxPendingRatio ?? env.CRM_DATA_MAX_PENDING_RATIO;
+  const maxPending = rawPending === undefined || rawPending === "" ? 0.5 : Number(rawPending);
+  if (!(maxPending >= 0 && maxPending <= 1)) throw Error("CRM_DATA_MAX_PENDING_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
   let entry = null; // {dataset, vm, counts, errors, loadedAt}
@@ -97,12 +121,12 @@ export async function createDataService({
     // The fixture directory carries its own (fictional) tenant for rehearsal.
     const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
     const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
-    if (report.errors.length) log("data.validation", { source: kind, errors: report.errors.length, excluded: summary });
+    const waiting = pendingOf(report.counts);
+    if (report.errors.length || Object.keys(waiting).length)
+      log("data.validation", { source: kind, errors: report.errors.length, excluded: summary, pending: waiting });
     if (report.fatal) throw Error("数据校验失败：缺少有效设置记录");
-    for (const table of ["customers", "customerMetrics", "engagements", "samples"]) {
-      const c = report.counts[table];
-      if (c.loaded && c.excluded / c.loaded > maxReject) throw Error(`数据表 ${table} 被排除的行过多`);
-    }
+    const refused = refusal(report.counts, { maxReject, maxPending });
+    if (refused) throw Error(`数据表 ${refused.table} ${refused.kind === "pending" ? "待处理" : "被排除"}的行过多`);
     let signals = null;
     if (computeSignals) {
       try {
@@ -235,6 +259,8 @@ export async function createDataService({
           validation: {
             errors: e.errors.length,
             excluded: Object.fromEntries(Object.entries(e.counts).map(([t, c]) => [t, c.excluded])),
+            // Unassigned customers and prospects without an account code: someone has to act.
+            pending: pendingOf(e.counts),
           },
         };
       } catch {

@@ -127,6 +127,7 @@ export function project(row, s) {
   return out;
 }
 
+const UNASSIGNED = "未分配";
 const byCode = (key = "code") => (a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0);
 const sorted = (rows, key) => [...rows].sort(byCode(key));
 
@@ -183,7 +184,7 @@ export function buildViewModel(ds) {
   const productIx = indexMap(products);
   const familyIx = indexMap(families);
   const staffByCode = new Map(ds.staff.map((s) => [s.code, s]));
-  const label = (assignee) => staffByCode.get(assignee)?.name ?? assignee;
+  const label = (assignee) => (assignee === null ? UNASSIGNED : staffByCode.get(assignee)?.name ?? assignee);
 
   const customers = sorted(ds.customers);
   const customerIx = indexMap(customers);
@@ -200,7 +201,16 @@ export function buildViewModel(ds) {
   const terminalPlans = new Map(ds.terminalPlans.map((p) => [p.customerCode, p]));
   const contacts = group(ds.terminalContacts, "customerCode");
   const milestones = group(ds.terminalMilestones, "customerCode");
-  const owned = (c) => ({ ch: c.channel, p: personIx.get(c.ownerCode), area: regionIx.get(c.regionCode) });
+  // Unassigned customers (schema.mjs) point at one extra "未分配" entry after
+  // the real people and regions. No principal ever has that index, so only
+  // roles that see everything see them. The entries exist only when needed.
+  const noOwner = customers.some((c) => c.ownerCode === null);
+  const noRegion = customers.some((c) => c.regionCode === null);
+  const owned = (c) => ({
+    ch: c.channel,
+    p: c.ownerCode === null ? sellers.length : personIx.get(c.ownerCode),
+    area: c.regionCode === null ? regions.length : regionIx.get(c.regionCode),
+  });
 
   function familyFields(code) {
     const rows = familyRows.get(code);
@@ -332,19 +342,20 @@ export function buildViewModel(ds) {
   const meta = {
     asOf: ds.asOf,
     roles: [...ROLES],
-    staff: sellers.map((s) => s.name),
-    regions: regions.map((r) => r.name),
+    staff: [...sellers.map((s) => s.name), ...(noOwner ? [UNASSIGNED] : [])],
+    regions: [...regions.map((r) => r.name), ...(noRegion ? [UNASSIGNED] : [])],
     products: products.filter((p) => p.reported).map((p) => p.name),
     channels: [...CHANNELS],
     engineers: rd.map((s) => s.name),
-    monthlyTargets: sellers.map((s) => s.monthlyTarget),
+    monthlyTargets: [...sellers.map((s) => s.monthlyTarget), ...(noOwner ? [0] : [])],
     periods: periodsFor(ds.asOf),
     policy: structuredClone(ds.policy),
     // URLs stay server-side: the browser asks the server to open a flow.
     flows: Object.fromEntries(flows.map((f) => [f.name, { kind: f.kind, via: "server" }])),
     flowHosts: [],
     features: { ...ds.features },
-    dataQuality: { ...ds.dataQuality },
+    // unassigned: customers kept without an owner; scope.mjs keeps the count from front-line roles.
+    dataQuality: { ...ds.dataQuality, ...(noOwner && { unassigned: customers.filter((c) => c.ownerCode === null).length }) },
   };
   return {
     meta,

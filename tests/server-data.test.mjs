@@ -291,18 +291,23 @@ test("validation: dangling references are reported precisely and excluded", () =
   r.tables.customers[6].ownerCode = "E01"; // an application engineer cannot own accounts
   const { report: rep, vm: v } = build(r);
   const find = (key, field) => rep.errors.find((e) => e.table === "customers" && e.key === key && e.field === field);
-  assert.equal(find("K0003", "ownerCode").reason, "负责人不存在");
+  // An unknown owner does not exclude the customer: it is kept as unassigned.
+  assert.equal(find("K0003", "ownerCode").reason, "负责人不存在，按未分配保留");
+  assert.equal(rep.counts.customers.pending, 1);
+  const kept = v.sales.find((s) => s.client === data.sales[3].client);
+  assert.equal(v.meta.staff[kept.p], "未分配");
+  assert.equal(v.meta.dataQuality.unassigned, 1);
   assert.equal(find("K0004", "regionCode").reason, "区域不存在");
   assert.equal(find("K0005", "productCode").reason, "产品未纳入经营汇总");
   assert.equal(find("K0006", "ownerCode").reason, "负责人不能是应用工程师");
-  assert.equal(rep.counts.customers.excluded, 4);
-  assert.equal(v.sales.length, data.sales.length - 4);
-  const gone = new Set([3, 4, 5, 6].map((i) => data.sales[i].client));
+  assert.equal(rep.counts.customers.excluded, 3);
+  assert.equal(v.sales.length, data.sales.length - 3);
+  const gone = new Set([4, 5, 6].map((i) => data.sales[i].client));
   assert.ok(!v.sales.some((s) => gone.has(s.client)));
   // Dependants of excluded customers are excluded too, never re-attached.
   for (const table of ["customerMetrics", "customerTasks", "customerFamilies"])
-    assert.ok(rep.errors.some((e) => e.table === table && e.key.startsWith("K0003") && e.reason === "客户不存在或已排除"), table);
-  const orphans = r.tables.engagements.filter((e) => e.customerCode === "K0003").length;
+    assert.ok(rep.errors.some((e) => e.table === table && e.key.startsWith("K0004") && e.reason === "客户不存在或已排除"), table);
+  const orphans = r.tables.engagements.filter((e) => e.customerCode === "K0004").length;
   assert.ok(orphans > 0);
   assert.ok(rep.counts.engagements.excluded >= orphans);
   assert.ok(rep.errors.some((e) => e.table === "trendSeries" && e.field === "customerCodes"));

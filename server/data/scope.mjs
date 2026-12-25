@@ -84,6 +84,11 @@ export function scopeSnapshot(principal, vm, signals) {
       monthlyTargets: vm.meta.monthlyTargets.map((t, i) => (targetVisible(i) ? t : null)),
     },
   };
+  // How many customers wait for an owner is a management figure.
+  if (role !== 1 && role !== 2 && snapshot.meta.dataQuality?.unassigned !== undefined) {
+    const { unassigned, ...rest } = snapshot.meta.dataQuality;
+    snapshot.meta.dataQuality = rest;
+  }
   if (signals)
     snapshot.signals = signals.filter((x) => (role === 3 ? x.kind === "rdReply" : ids.has(x.salesId)));
   return snapshot;

@@ -174,7 +174,8 @@ test("refresh guard: a source that loses most rows keeps the previous data", asy
   const p = await svc.principal(LEAD);
   h.tick(301);
   const broken = structuredClone(base);
-  broken.tables.customers.forEach((c, i) => i % 2 && (c.ownerCode = "S999"));
+  // More than half the customers lose their owner: a broken staff sync, not a leaver.
+  broken.tables.customers.forEach((c, i) => i % 4 && (c.ownerCode = "S999"));
   h.source.load = async () => broken;
   const snap = await svc.snapshot(p);
   assert.equal(snap.meta.stale, true);
