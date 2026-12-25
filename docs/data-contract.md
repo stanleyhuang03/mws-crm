@@ -184,7 +184,7 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 
 浏览器从不写数据。操作经 GET /crm/flow 由服务端鉴权并跳转到飞书表单或审批 → 源系统落库（飞书）或同步任务写入（金蝶 → 多维表格）→ 飞书事件调用 `invalidate(event)`，去抖（默认 5 秒）后失效 → 下一次读取反映源系统状态。打开表单不改变任何状态。
 
-缓存：TTL 默认 300 秒（`CRM_DATA_TTL_SECONDS`），并发刷新合并；失败后 `CRM_DATA_RETRY_SECONDS`（默认 15）内不重试；在 TTL + 宽限期（`CRM_DATA_GRACE_SECONDS`，默认 900）内返回旧数据并标 stale，超过后 503，绝不回退到演示数据。
+缓存：TTL 默认 300 秒（`CRM_DATA_TTL_SECONDS`），并发刷新合并；到期前约 30 秒加一次读取时长内（不超过 TTL 的四分之一）如有已登录员工的请求，后台提前刷新，请求本身不等待，返回的数据仍不超过 TTL（健康检查不触发；提前刷新失败只暂停下一次提前刷新，不推迟到期后的读取）；失败后 `CRM_DATA_RETRY_SECONDS`（默认 15）内不重试；在 TTL + 宽限期（`CRM_DATA_GRACE_SECONDS`，默认 900）内返回旧数据并标 stale，超过后 503，绝不回退到演示数据。
 
 ## 试点数据源暂时无法提供的字段
 
