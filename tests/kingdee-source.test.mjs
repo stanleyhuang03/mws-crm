@@ -312,3 +312,38 @@ test("金蝶业务编号若已变成数字则拒绝错误关联，不猜测补�
   base.tables.customers[0].code = "12";
   await assert.rejects(source.load(), /编码须为文本/);
 });
+
+test("飞书事件触发的重读沿用上次金蝶提取，编码或数据日期变化及完整读取时重新提取", async (t) => {
+  const { source, calls, base } = await setup(t, mapping());
+  const names = (r) => r.tables.customers.map((c) => c.name);
+  const run = async (request) => {
+    calls.length = 0;
+    const raw = await source.load(request);
+    return { raw, calls: calls.length };
+  };
+  const event = { changes: [{ type: "bitable", tableId: "tblVISITS" }] };
+
+  const first = await run(event);
+  assert.ok(first.calls >= 3, "尚无可沿用的提取");
+  assert.equal(first.raw.reused, undefined);
+
+  base.tables.customers[0].ownerCode = "S9";
+  const again = await run(event);
+  assert.equal(again.calls, 0);
+  assert.equal(again.raw.reused, true);
+  assert.deepEqual(again.raw.tables.shipments, first.raw.tables.shipments);
+  assert.deepEqual(again.raw.stats, first.raw.stats);
+  assert.deepEqual(names(again.raw), names(first.raw));
+  assert.equal(again.raw.tables.customers[0].ownerCode, "S9", "飞书侧的归属即时生效");
+
+  base.tables.customers.push({ code: "C99", name: "新客户", ownerCode: "S1", channel: 2 });
+  const added = await run(event);
+  assert.ok(added.calls >= 3, "新增客户须有自己的出库");
+  assert.deepEqual(names(added.raw).at(-1), "外部客户");
+  assert.ok(added.raw.tables.shipments.some((s) => s.customerCode === "C99"));
+
+  base.tables.settings[0].asOf = "2026-12-16";
+  assert.ok((await run(event)).calls >= 3, "数据日期变化");
+  assert.equal((await run(event)).calls, 0);
+  assert.ok((await run()).calls >= 3, "完整读取");
+});
