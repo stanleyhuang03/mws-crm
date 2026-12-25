@@ -386,7 +386,8 @@ test("bitable source: the pilot base connects through the example mapping alone"
     customers: { "channel 选项按映射跳过": 1 },
     engagements: { "关联记录已按映射跳过": 1, "stage 选项按映射跳过": 1 },
     samples: { "早于寄样分析窗口（近 5 个月）或晚于数据日期": 1 },
-    customerTasks: { "同一主键保留最新一条": 1 },
+    // recV3 has no next date: nothing pending for that customer, not a bad row.
+    customerTasks: { "同一主键保留最新一条": 1, "最新一条未填下次跟进日期（视为没有待办）": 1 },
   });
   assert.equal(loaded.excluded.orders, 1, "bad date");
   assert.deepEqual(loaded.stats.orders, { orders: 4, ordersUsed: 3, ordersSkipped: 1, lines: 7, linesUsed: 4, linesExcluded: 2 });
@@ -399,7 +400,6 @@ test("bitable source: the pilot base connects through the example mapping alone"
 
   const { report, vm } = assemble({ ...loaded, tenantKeys: ["t"] });
   assert.deepEqual(report.errors.map((e) => [e.table, e.field, e.reason]).sort(), [
-    ["customerTasks", "due", "必填"],
     ["customers", "channel", "选项未映射"],
     ["orderLines", "orderId", "订单不存在或已排除"],
     ["orderLines", "orderId", "订单不存在或已排除"],

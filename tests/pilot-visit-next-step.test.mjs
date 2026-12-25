@@ -92,6 +92,22 @@ test("同一客户已有项目待办时不重复；已完成或缺日期的不�
   assert.deepEqual(Array.from(app.inboxItems(), (x) => [x.r.client, x.title]), [["虚构经销甲", "补货确认"]]);
 });
 
+test("最新一条拜访没填下次跟进日期：视为没有待办，不算坏数据，也不回退到旧记录", async () => {
+  const visits = TABLES[m.customerTasks.tableId];
+  visits.push({ record_id: "recV9", fields: { 关联客户名称: link("recC001"), 下一步动作: "已回访，暂无下一步", 拜访人: who("ou_a"), 提交时间: Date.parse("2026-12-12") } });
+  try {
+    const feishu = { async *bitableRecords(app, table) { yield* TABLES[table] ?? []; } };
+    const loaded = await createBitableSource({ feishu, mapping, asOf: "2026-12-15" }).load();
+    assert.equal(loaded.skipped.customerTasks["最新一条未填下次跟进日期（视为没有待办）"], 1);
+    assert.ok(!loaded.tables.customerTasks.some((t) => t.customerCode === "C001"));
+    assert.deepEqual(loaded.errors.filter((e) => e.table === "customerTasks"), []);
+    const { app } = await workbench(await snapshot("ou_a"));
+    assert.deepEqual(Array.from(app.inboxItems(), (x) => x.r.client), ["虚构食品厂乙"]);
+  } finally {
+    visits.pop();
+  }
+});
+
 test("同事看不到别人的拜访下一步", async () => {
   const { app, page } = await workbench(await snapshot("ou_b"));
   assert.deepEqual(Array.from(app.inboxItems(), (x) => x.next), ["同事客户的下一步"]);
