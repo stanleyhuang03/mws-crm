@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const dir='test-results/visual', origin='http://127.0.0.1:4173';
 await mkdir(dir,{recursive:true});
 const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'4173'},stdio:['ignore','pipe','inherit']});
-let browser;
+let browser,sweeper;
 const errors=[],logs=[],warnings=new Set();
 const sizes=[[320,568],[375,812],[390,844],[430,932],[768,1024],[1024,768],[1440,900]];
 // One page per core, and never fewer than the three this script always ran.
@@ -22,7 +22,7 @@ const routesOf=role=>role?[[0],[1],[2],[0,0],...(role===2?[[0,1]]:[])]:
 // share no state and may run side by side in any order.
 async function run([width,height,role,route],log){
  const phone=width<600;
- const p=await browser.newPage({viewport:{width,height},hasTouch:width<1024,isMobile:phone,locale:'zh-CN',reducedMotion:'reduce'});
+ const p=await (route?sweeper:browser).newPage({viewport:{width,height},hasTouch:width<1024,isMobile:phone,locale:'zh-CN',reducedMotion:'reduce'});
  p.setDefaultTimeout(3000);
  let key=width+'-r'+role;
  p.on('pageerror',e=>error(key,e));
@@ -152,27 +152,7 @@ async function run([width,height,role,route],log){
  const sweep=async([channel,menu])=>{
    const main='main button:visible:enabled,main summary:visible';
    const base=width+'-r'+role+'-c'+channel+'-p'+(menu??'home');
-   const reset=process.env.FAST?async()=>{
-    // Disclosure widgets deliberately survive redraws. Isolate each
-    // action in a new document so expanded rows cannot shift the index.
-    // The walkthrough covers these navigation controls with real input, so
-    // getting back to the entry page is done inside the page in one trip.
-    await p.goto(origin+'/crm/');
-    await p.waitForSelector('main');
-    await p.evaluate(async([role,channel,menu])=>{
-     const $=(sel,i=0)=>{const el=document.querySelectorAll(sel)[i];if(!el)throw Error('missing '+sel+' '+i);return el};
-     const idle=()=>document.querySelector('#mws:not([aria-busy]) main');
-     const settled=()=>new Promise((ok,no)=>{const t0=performance.now();
-      (function look(){if(idle())ok();else if(performance.now()-t0>3000)no(Error('page stayed busy'));else setTimeout(look,2)})()});
-     if(role){const s=$('[data-set=role]');s.value=String(role);
-      s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));}
-     await settled();
-     $('.channelNav button',channel).click();
-     if(menu===-1)$('.inboxNav').click();
-     else if(menu!=null)$('.pageMenu button',menu).click();
-    },[role,channel,menu]);
-   }
-   :async()=>{
+   const reset=async()=>{
     // Disclosure widgets deliberately survive redraws. Isolate each
     // action in a new document so expanded rows cannot shift the index.
     await p.goto(origin+'/crm/');
@@ -209,22 +189,25 @@ async function run([width,height,role,route],log){
 }
 try{
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('demo server failed')})]);
- const NB=Number(process.env.NB||1);const bs=await Promise.all(Array.from({length:NB},()=>chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,args:(process.env.ARGS||'').split(' ').filter(Boolean)})));let bi=0;browser={newPage:o=>bs[bi++%NB].newPage(o),close:()=>Promise.all(bs.map(b=>b.close()))};
+ browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined});
+ // The sweep takes no screenshots, so CI may run it in the lighter headless
+ // shell. Every image a reviewer sees still comes from BROWSER_PATH.
+ const lighter=process.env.SWEEP_BROWSER_PATH;
+ sweeper=lighter?await chromium.launch({executablePath:lighter}):browser;
+ console.log('巡检 '+browser.version()+' · 逐个点击 '+sweeper.version()+' · 并发 '+jobs);
  // Sweeps first: they are the long units, and the order only affects idle time.
  const units=[];
  for(const [w,h] of sizes)for(let role=0;role<4;role++){
   units.push([w,h,role]);
   if(swept(w))for(const route of routesOf(role))units.push([w,h,role,route]);
  }
- if(process.env.ONLY)units.splice(0,units.length,...units.filter(u=>u[3]&&u[2]===Number(process.env.ONLY)));
- const T0=performance.now();logs.push(...units.map(()=>({events:[],shots:[],checks:[]})));
+ logs.push(...units.map(()=>({events:[],shots:[],checks:[]})));
  const queue=units.map((unit,i)=>[unit,logs[i]]).sort(([a],[b])=>!!b[3]-!!a[3]);
  await Promise.all(Array.from({length:jobs},async()=>{
   for(let next;(next=queue.shift());)await run(...next);
  }));
- console.log('SWEEP',((performance.now()-T0)/1000).toFixed(1));
 }finally{
- await browser?.close();server.kill();
+ await browser?.close();if(sweeper!==browser)await sweeper?.close();server.kill();
  // Report in declaration order, whatever order the units finished in.
  const [events,shots,checks]=['events','shots','checks'].map(k=>logs.flatMap(log=>log[k]));
  const summary=['## CRM 视觉巡检',shots.length+' 张截图 · '+events.length+' 次操作 · '+errors.length+' 项失败 · '+warnings.size+' 条待复核提示',...errors.map(x=>'- '+x),'','下载 visual-review 并打开 index.html，按岗位和宽度检查导航、触控、信息层级与截断。'].join('\n');
