@@ -289,20 +289,7 @@ function growthPage(rs) {
     draw();
   }
   const grHeader =
-    '<div class="wrap"><label class="pick"><select aria-label="增长分析渠道" data-set="scopeChannel">' +
-    chs
-      .map(
-        (c, i) =>
-          '<option value="' +
-          i +
-          '" ' +
-          (S.channel === i ? "selected" : "") +
-          ">" +
-          c +
-          "</option>",
-      )
-      .join("") +
-    "</select></label>" +
+    '<div class="wrap">' + pick("scopeChannel", chs, "增长分析渠道", S.channel) +
     (S.role === 1 && access.preview
       ? pick("region", areas.map((a) => a + "大区"), "大区")
       : "") +

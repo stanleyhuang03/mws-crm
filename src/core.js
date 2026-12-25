@@ -99,8 +99,8 @@ const pill = (label, bad = false, good = false) =>
         : r.due === day
           ? pill("今日到期")
           : pill("待跟进");
-function pick(key, labels, aria) {
-  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${S[key] === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+function pick(key, labels, aria, now = S[key]) {
+  return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${now === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
 function seg(key, labels) {
   return `<div class="seg">${labels
