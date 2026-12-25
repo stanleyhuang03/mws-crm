@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 
 const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
 const example = await json("../config/bitable-mapping.example.json");
@@ -470,7 +471,7 @@ test("bitable-check: dumped pages run through the pipeline and print counts only
       pages.push({ code: 0, msg: "success", data: { items: records.slice(i, i + 2), has_more: i + 2 < records.length } });
     await writeFile(join(dir, tableId + ".json"), JSON.stringify(pages));
   }
-  const mappingPath = new URL("../config/bitable-mapping.example.json", import.meta.url).pathname;
+  const mappingPath = fileURLToPath(new URL("../config/bitable-mapping.example.json", import.meta.url));
   const strict = await check({ mappingPath, dumpDir: dir, asOf: "2026-12-15" });
   const out = strict.lines.join("\n");
   assert.equal(strict.ok, false, "1 of 4 customers excluded is over the 20% refusal ratio");
@@ -485,7 +486,7 @@ test("bitable-check: dumped pages run through the pipeline and print counts only
   const lenient = await check({ mappingPath, dumpDir: dir, asOf: "2026-12-15", maxReject: 0.5 });
   assert.equal(lenient.ok, true, lenient.lines.join("\n"));
 
-  const script = new URL("../scripts/bitable-check.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../scripts/bitable-check.mjs", import.meta.url));
   await assert.rejects(promisify(execFile)(process.execPath, [script, "--mapping", mappingPath, "--dump", join(dir, "missing")]), (e) => {
     assert.equal(e.code, 1);
     assert.match(e.stdout, /读取失败/);

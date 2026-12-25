@@ -45,7 +45,7 @@ try {
   data = await createDataService({ config, feishu, env: process.env });
 } catch (err) {
   // Configuration problems from the data layer are reported like ours.
-  if (Array.isArray(err?.problems)) fatal(err.message);
+  if (Array.isArray(err?.problems) || err?.config) fatal(err.message);
   throw err;
 }
 
