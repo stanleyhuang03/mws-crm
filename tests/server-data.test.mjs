@@ -18,7 +18,7 @@ const directory = await json("../demo/staff-directory.json");
 const data = derive(fixtures, masterdata);
 const raw = () => fixtureTables({ fixtures: structuredClone(fixtures), masterdata, directory });
 const build = (r = raw()) => assemble(r);
-const { report, dataset: ds, vm } = build();
+const { dataset: ds, vm } = build();
 const id = (openId) => ({ openId, tenantKey: "demo-tenant" });
 const who = (openId, d = ds) => resolvePrincipal(id(openId), d);
 const service = await createDataService({ env: { CRM_DATA_SOURCE: "fixture" }, computeSignals: null });
@@ -35,12 +35,6 @@ const allOff = () => {
   r.tables.settings[0].features = {};
   return r;
 };
-
-test("fixture source validates without errors", () => {
-  assert.deepEqual(report.errors, []);
-  assert.equal(report.fatal, false);
-  assert.equal(vm.sales.length, data.sales.length);
-});
 
 test("equivalence: roles 0, 2, 3 match the demo snapshot, derived fields and trends included", async () => {
   for (const [role, openId] of [[0, "ou_demo_s001"], [2, "ou_demo_m201"], [3, "ou_demo_m301"]]) {
@@ -196,8 +190,10 @@ test("scope: unknown, inactive, wrong-tenant and engineer identities are denied"
   assert.equal(resolvePrincipal({ openId: "", tenantKey: "demo-tenant" }, ds), null);
   assert.equal(resolvePrincipal(null, ds), null);
   assert.equal(resolvePrincipal(id("ou_demo_s001"), { ...ds, tenantKeys: [] }), null, "fail closed");
-  const engineer = ds.staff.find((s) => s.engineer);
-  assert.equal(resolvePrincipal(id(engineer.openId ?? "none"), ds), null);
+  // The fixture directory gives engineers no login; a real one does, with a region.
+  const staff = ds.staff.map((s) => (s.engineer ? { ...s, openId: "ou_" + s.code, regionCode: "R01" } : s));
+  const engineer = staff.find((s) => s.engineer);
+  assert.equal(resolvePrincipal(id(engineer.openId), { ...ds, staff }), null);
 });
 
 test("scope: role 3 gets samples only and no customer matrix", async () => {

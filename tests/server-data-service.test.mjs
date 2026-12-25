@@ -240,6 +240,50 @@ test("invalidate: an event during a load schedules a prompt reload", async () =>
   assert.equal(h.source.loads, 3);
 });
 
+test("invalidate: the source hears which events caused a reload; reused parts still expire with the TTL", async () => {
+  const h = harness();
+  const asked = [];
+  const load = h.source.load;
+  h.source.load = async (options) => {
+    asked.push(options?.changes ?? null);
+    return { ...(await load()), reused: Boolean(options?.changes) };
+  };
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  const full = h.now();
+  h.tick(200);
+  svc.invalidate({ type: "bitable", tableId: "tblA", recordIds: ["r1"] });
+  svc.invalidate({ type: "bitable", tableId: "tblA", recordIds: ["r2"] });
+  svc.invalidate({ type: "approval" });
+  h.plan.push(Error("飞书超时"));
+  assert.equal((await svc.snapshot(p)).meta.stale, true);
+  h.tick(11);
+  svc.invalidate({ type: "task" });
+  const snap = await svc.snapshot(p);
+  const events = [{ type: "bitable", tableId: "tblA" }, { type: "approval", tableId: undefined }];
+  assert.deepEqual(asked, [null, events, [...events, { type: "task", tableId: undefined }]], "a failed reload forgets nothing");
+  assert.equal(snap.meta.stale, false);
+  assert.equal(snap.meta.loadedAt, new Date(full).toISOString(), "as old as its oldest part");
+
+  h.tick(3);
+  svc.invalidate({ type: "task" });
+  await svc.snapshot(p);
+  assert.equal(asked.length, 3, "debounced from the last read, not from the last complete one");
+  h.tick(80);
+  await svc.snapshot(p);
+  assert.equal(asked.length, 4);
+  h.tick(7);
+  svc.invalidate({ type: "task" });
+  await svc.snapshot(p);
+  assert.equal(asked.at(-1), null, "300 s after the complete read everything is read again");
+  assert.equal((await svc.snapshot(p)).meta.loadedAt, new Date(h.now()).toISOString());
+
+  h.tick(20);
+  svc.invalidate({ type: "task" });
+  await svc.refresh();
+  assert.equal(asked.at(-1), null, "an explicit refresh is complete");
+});
+
 test("failure: stale within grace, retry backoff, 503 after grace, recovery", async () => {
   const h = harness();
   const svc = await h.make();
@@ -310,6 +354,84 @@ test("refresh guard: a source that loses most rows keeps the previous data", asy
   assert.ok(h.logs.some(([e, d]) => e === "data.refresh_failed" && /customers/.test(d.reason)));
 });
 
+// /healthz every 30 s for `seconds`; returns the distinct answers in order.
+async function probeFor(h, svc, seconds) {
+  const answers = [];
+  for (let s = 0; s < seconds; s += 30) {
+    h.tick(30);
+    const { ok } = await svc.health();
+    if (answers.at(-1)?.ok !== ok) answers.push({ ok, at: h.now() });
+  }
+  return answers;
+}
+
+test("idle: probes read once an hour, the first person waits for a new read", async () => {
+  const h = harness();
+  const svc = await h.make();
+  await svc.principal(LEAD);
+  await probeFor(h, svc, 3600);
+  // One more when reads run ahead of the TTL (4 instead of 3).
+  assert.ok(h.source.loads >= 3 && h.source.loads <= 4, "reads every TTL until 15 minutes after the last use, then stops: " + h.source.loads);
+  h.source.loads = 0;
+  assert.deepEqual((await probeFor(h, svc, 12 * 3600)).map((a) => a.ok), [true]);
+  assert.ok(h.source.loads >= 11 && h.source.loads <= 12, "12 idle hours: " + h.source.loads);
+
+  // Morning: neither old data nor a 503 because the cache is old.
+  h.tick(1200);
+  h.source.loads = 0;
+  const gate = deferred();
+  h.plan.push(gate);
+  const login = svc.principal(LEAD);
+  assert.equal(await Promise.race([login, new Promise((r) => setImmediate(r, "waiting"))]), "waiting");
+  gate.resolve();
+  const snap = await svc.snapshot(await login);
+  assert.equal(h.source.loads, 1);
+  assert.equal(snap.meta.stale, false);
+  assert.equal(snap.meta.loadedAt, new Date(h.now()).toISOString());
+
+  // Events alone do not make the probe read either; the next person sees them.
+  await probeFor(h, svc, 1800);
+  h.source.loads = 0;
+  svc.invalidate({ type: "bitable" });
+  await probeFor(h, svc, 600);
+  assert.equal(h.source.loads, 0);
+  await svc.principal(LEAD);
+  assert.equal(h.source.loads, 1);
+});
+
+test("idle: an outage still turns /healthz to 503 and back, without a read per probe", async () => {
+  const h = harness();
+  const svc = await h.make();
+  await svc.principal(LEAD);
+  await probeFor(h, svc, 3600);
+  const { load } = h.source;
+  let failed = 0;
+  h.source.load = async () => {
+    failed++;
+    throw Error("飞书超时");
+  };
+  const from = h.now();
+  const down = await probeFor(h, svc, 4 * 3600);
+  assert.deepEqual(down.map((a) => a.ok), [true, false]);
+  assert.ok(down[1].at - from <= (3600 + 600 + 30) * 1000, "at most the hour plus the grace");
+  assert.ok(failed <= 4 * 12, "one attempt per TTL: " + failed);
+  h.source.load = load;
+  const up = await probeFor(h, svc, 600);
+  assert.deepEqual(up.map((a) => a.ok), [false, true]);
+  assert.ok(up[1].at - up[0].at <= 300_000, "back within one TTL");
+});
+
+test("idle: an outage that began while people worked is not hidden when they leave", async () => {
+  const h = harness();
+  const svc = await h.make();
+  h.source.load = async () => {
+    throw Error("飞书超时");
+  };
+  h.tick(600);
+  await svc.principal(LEAD);
+  assert.deepEqual((await probeFor(h, svc, 7200)).map((a) => a.ok), [true, false]);
+});
+
 test("health: counts and validation summary without business data", async () => {
   const h = harness();
   const svc = await h.make();
@@ -359,6 +481,9 @@ test("signals: a failing rule engine yields no signals, not an outage", async ()
   const snap = await svc.snapshot(await svc.principal(LEAD));
   assert.deepEqual(snap.signals, []);
   assert.ok(h.logs.some(([e, d]) => e === "data.signals_failed" && d.reason === "bad rule"));
+  const odd = harness({}, () => JSON.parse("虚构客户甲"));
+  await odd.make();
+  assert.deepEqual(odd.logs.find(([e]) => e === "data.signals_failed")[1], { error: "SyntaxError" }, "foreign messages may quote data");
   const none = await harness().make();
   assert.equal("signals" in (await none.snapshot(await none.principal(LEAD))), false);
 });

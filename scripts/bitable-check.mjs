@@ -23,6 +23,7 @@ import { readMapping, createBitableSource } from "../server/data/sources/bitable
 import { assemble } from "../server/data/service.mjs";
 import { principalFor, scopeSnapshot } from "../server/data/scope.mjs";
 import { CHANNELS, ROLES } from "../server/data/schema.mjs";
+import { isMain } from "./is-main.mjs";
 
 const REQUIRED = ["staff", "customers", "products", "shipments"];
 // Same tables and default ratio as the service's refusal rule (service.mjs).
@@ -92,8 +93,8 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
   }
 
   const { report, dataset, vm } = assemble(loaded, { tenantKeys: ["check"] });
-  let ok = !report.fatal;
-  say(`数据日期 ${dataset.asOf}`);
+  let ok = true;
+  say(`数据日期 ${dataset.asOf ?? "无"}`);
   say("");
   say("各表行数（读取 / 有效 / 排除）：");
   for (const [table, c] of Object.entries(report.counts)) {
@@ -129,6 +130,12 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
     say(`错误 ${report.errors.length} 条（按 表 · 字段 · 原因 汇总）：`);
     for (const [k, n] of groupCount(report.errors, (e) => `${e.table} · ${e.field} · ${e.reason}`)) say(`  ${k}: ${n}`);
   }
+  if (report.fatal) {
+    say("");
+    say("失败：缺少有效设置记录");
+    say("结论：不能接入");
+    return { ok: false, lines };
+  }
 
   say("");
   const staffByRole = groupCount(dataset.staff, (s) => (s.engineer ? "应用工程师" : s.role === null ? "非 CRM 用户" : ROLES[s.role]));
@@ -144,6 +151,12 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
   );
   say(`上年基期：${dataset.dataQuality.priorYear ? "有" : "无"}${dataset.dataQuality.baseline ? "（" + dataset.dataQuality.baseline + "）" : ""}`);
   say(`跟进 ${vm.portfolio.length}，样品 ${vm.samples.length}`);
+  // A base whose last stage option is "won" never reaches the model's final
+  // stage (6): without a done mapping those cases stay open for good.
+  const eng = mapping.tables.engagements?.fields;
+  const top = eng?.stage?.map ? Math.max(...[...eng.stage.map.values()].filter(Number.isFinite)) : 6;
+  if (top < 6 && !eng.done)
+    say(`提示：engagements 的阶段最高映射到 ${top}，没有取值到达终点 6，也没有映射 done。成交的商机会一直触发阶段停滞提醒；请用 done 把结束状态（如成交）标为已结束。`);
 
   let signals = [];
   try {
@@ -177,12 +190,11 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
       say(`失败：${table} 排除比例 ${((100 * c.excluded) / c.loaded).toFixed(1)}% 超过 ${maxReject * 100}%，服务会拒绝加载`);
     }
   }
-  if (report.fatal) say("失败：缺少有效设置记录");
   say(ok ? "结论：可以接入" : "结论：不能接入");
   return { ok, lines };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({
     options: { mapping: { type: "string" }, dump: { type: "string" }, "as-of": { type: "string" }, help: { type: "boolean" } },
   });

@@ -20,7 +20,7 @@ const ASSETS = new Map([
 ]);
 const STAFF = { staffCode: "S001", role: 0, person: 0, region: 0, name: "测试" };
 
-async function setup({ users = { ou_ok: STAFF }, identity, exchangeFails = false } = {}) {
+async function setup({ users = { ou_ok: STAFF }, identity, exchangeFails = false, denial } = {}) {
   const clock = { t: 1_700_000_000_000 };
   const now = () => clock.t;
   const config = loadConfig(ENV);
@@ -52,6 +52,7 @@ async function setup({ users = { ou_ok: STAFF }, identity, exchangeFails = false
     async health() {
       return { ok: true, source: "fake" };
     },
+    ...(denial && { denial: async () => denial }),
   };
   const sessions = createSessionStore({ ttlMs: config.sessionTtlMs, now });
   const app = createApp({ config, feishu, sessions, data, assets: ASSETS, now });
@@ -186,6 +187,16 @@ test("identity without CRM principal gets 403 未授权 and no session", async (
   assert.equal(res.status, 403);
   assert.match(await res.text(), /未授权/);
   assert.equal(cookieOf(res, "__Host-crm_session"), null);
+  assert.equal(ctx.sessions.size, 0);
+});
+
+test("a refused identity is told what is missing", async (t) => {
+  const ctx = await setup({ users: {}, denial: { code: "inactive", message: "销售人员表中没有你的在职记录。" } });
+  t.after(ctx.close);
+  const a = await startLogin(ctx);
+  const res = await ctx.get(`/crm/auth/callback?code=c&state=${a.state}`, a.loginCookie);
+  assert.equal(res.status, 403);
+  assert.match(await res.text(), /销售人员表中没有你的在职记录。请联系信息化负责人。/);
   assert.equal(ctx.sessions.size, 0);
 });
 

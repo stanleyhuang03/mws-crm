@@ -8,7 +8,9 @@
 // Opening a form is NOT completion: only a matched submission or an approval
 // outcome changes the status. Prefilled values can be edited by the user, so
 // the ref is the only thing trusted, and only together with the submitter.
+import { dateIn } from "./data/sources/bitable.mjs";
 import { randomBytes } from "node:crypto";
+import { CHANNELS } from "./data/schema.mjs";
 
 /** Values a flow URL may carry. Never anything taken from the browser as-is. */
 export const PREFILL_SOURCES = Object.freeze([
@@ -130,14 +132,11 @@ export function expandUrl(flow, values, hosts) {
   return url.href;
 }
 
-const shanghaiDate = (t) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
-
 /**
  * In-memory ledger. Interface: {open, get, markSubmitted, markOutcome, listFor,
  * openEntries, sweep} so a shared store can replace it.
  */
-export function createLedger({ ttlMs = 24 * 3600_000, retainMs = 7 * 24 * 3600_000, max = 100_000, now = Date.now } = {}) {
+export function createLedger({ ttlMs = 24 * 3600_000, lateMs = 3600_000, retainMs = 7 * 24 * 3600_000, max = 100_000, now = Date.now } = {}) {
   /** @type {Map<string, object>} */
   const byRef = new Map();
 
@@ -178,11 +177,17 @@ export function createLedger({ ttlMs = 24 * 3600_000, retainMs = 7 * 24 * 3600_0
       return e ? current(e) : null;
     },
     /** @returns {{ok:boolean, reason?:string, entry?:object}} */
-    markSubmitted(ref, { openId, recordId }) {
+    markSubmitted(ref, { openId, recordId, createdAt }) {
       const e = this.get(ref);
       if (!e) return { ok: false, reason: "unknown" };
       if (e.status === STATUS.rejectedSubmitter) return { ok: false, reason: "rejected_submitter", entry: e };
-      if (e.status === STATUS.expired) return { ok: false, reason: "expired", entry: e };
+      if (e.status === STATUS.expired) {
+        // The limit is on when the form was submitted (the record's creation
+        // time, set by Feishu), not on when we came to hear of it.
+        const inTime = Number.isFinite(createdAt) && createdAt >= e.openedAt && createdAt - e.openedAt < ttlMs;
+        if (!inTime) return { ok: false, reason: "expired", entry: e };
+        e.status = STATUS.opened;
+      }
       if (e.recordId && e.recordId !== recordId) return { ok: false, reason: "ref_reused", entry: e };
       if (!openId || openId !== e.openId) {
         if (e.status !== STATUS.opened) return { ok: false, reason: "submitter", entry: e };
@@ -215,8 +220,12 @@ export function createLedger({ ttlMs = 24 * 3600_000, retainMs = 7 * 24 * 3600_0
       for (const e of byRef.values()) if (e.staffCode === staffCode && e.openedAt >= sinceMs) out.push(current(e));
       return out;
     },
+    /** Refs a submission may still arrive for: open ones, and those expired within `lateMs`. */
     openEntries() {
-      return [...byRef.values()].map(current).filter((e) => e.status === STATUS.opened);
+      const t = now();
+      return [...byRef.values()]
+        .map(current)
+        .filter((e) => e.status === STATUS.opened || (e.status === STATUS.expired && t - e.openedAt < ttlMs + lateMs));
     },
     sweep,
     get size() {
@@ -245,7 +254,8 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     if (typeof data.customer === "function") {
       const c = await data.customer(principal, customer);
       if (!c) throw new FlowError(404, "客户不存在或无权访问");
-      return { code: String(c.code ?? customer), name: String(c.name ?? ""), channel: String(c.channel ?? "") };
+      // The data layer gives the channel as its number; a form option is matched by its text.
+      return { code: String(c.code ?? customer), name: String(c.name ?? ""), channel: String(CHANNELS[c.channel] ?? "") };
     }
     try {
       const r = await data.matches(principal, { customer, status: "", product: "", page: 0 });
@@ -281,7 +291,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
         staffCode: session.principal.staffCode,
         staffName: session.principal.name ?? "",
         taskId: task ?? "",
-        asOf: shanghaiDate(now()),
+        asOf: dateIn(now()),
       },
       hosts,
     );
@@ -317,7 +327,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
         unknown ??= flow.name;
         continue;
       }
-      const result = ledger.markSubmitted(ref, { openId: record.created_by?.id, recordId: record.record_id });
+      const result = ledger.markSubmitted(ref, { openId: record.created_by?.id, recordId: record.record_id, createdAt: record.created_time });
       if (!result.ok) {
         event("flow." + result.reason, { flow: flow.name, staffCode: entry.staffCode, level: "warn" });
         return false;
@@ -365,12 +375,12 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
     let changed = 0;
     if (type === "drive.file.bitable_record_changed_v1") changed = await onRecordChanged(e);
     else if (type === "approval_instance") changed = onApproval(e);
-    if (changed) await data.invalidate({ type: "flow", count: changed });
+    if (changed) await data.invalidate({ type: "flow", count: changed, tableId: e.table_id });
     return changed;
   }
 
   let running = null;
-  /** Re-read watched tables for refs still "opened" (missed events). Single-flight. */
+  /** Re-read watched tables for refs still "opened" or just expired (missed events). Single-flight. */
   function reconcile() {
     running ??= (async () => {
       ledger.sweep();
@@ -387,6 +397,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
       }
       let changed = 0;
       for (const t of tables.values()) {
+        const before = changed;
         const fields = [...new Set(t.flows.map((f) => f.watch.refField))];
         const filter =
           fields.length === 1
@@ -394,8 +405,9 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
             : undefined;
         for await (const r of feishu.bitableRecords(t.appToken, t.tableId, { fieldNames: fields, filter, automaticFields: true }))
           if (applySubmission(t.flows, r, refs)) changed++;
+        if (changed > before)
+          await data.invalidate({ type: "flow", count: changed - before, tableId: t.tableId });
       }
-      if (changed) await data.invalidate({ type: "flow", count: changed });
       event("flow.reconciled", { changed });
       return changed;
     })().finally(() => {

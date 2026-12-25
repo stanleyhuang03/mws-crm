@@ -17,6 +17,8 @@ import { validateDataset } from "../server/data/schema.mjs";
 import { buildViewModel } from "../server/data/viewmodel.mjs";
 import { principalFor } from "../server/data/scope.mjs";
 import { createDataService } from "../server/data/service.mjs";
+import { deriveFromShipments } from "../server/data/shipments.mjs";
+import { computeSignals } from "../server/data/signals.mjs";
 import { assemble } from "./build.mjs";
 
 /** Budgets: the single place to change them. Bytes are of the JSON body before gzip. */
@@ -38,18 +40,6 @@ const { values } = parseArgs({
 const scale = Number(values.scale);
 const ITER = Math.max(1, Number(values.iterations) | 0);
 const log = values.json ? () => {} : (...a) => console.log(...a);
-
-// Optional modules owned by other work: feature-detect, never require.
-async function optional(path, name) {
-  try {
-    return (await import(path))[name] ?? null;
-  } catch (e) {
-    if (e?.code === "ERR_MODULE_NOT_FOUND") return null;
-    throw e;
-  }
-}
-const deriveFromShipments = await optional("../server/data/shipments.mjs", "deriveFromShipments");
-const computeSignals = await optional("../server/data/signals.mjs", "computeSignals");
 
 const quantile = (xs, q) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -75,14 +65,13 @@ const raw = await measure("generate", () => generate({ scale }), { iterations: M
 const counts = raw.manifest.counts;
 const report = await measure("validate", () => validateDataset(raw));
 if (report.errors.length) log("! 校验错误", report.errors.length, report.errors.slice(0, 3));
-const derived = deriveFromShipments && report.dataset.shipments
+const derived = report.dataset.shipments
   ? await measure("deriveFromShipments", () => deriveFromShipments(report.dataset))
   : report.dataset;
 const vm = await measure("buildViewModel", () => buildViewModel(derived));
-if (computeSignals)
-  await measure("computeSignals", () =>
-    computeSignals({ dataset: derived, viewmodel: vm, asOf: derived.asOf, policy: derived.policy.signals ?? {} }),
-  );
+await measure("computeSignals", () =>
+  computeSignals({ dataset: derived, viewmodel: vm, asOf: derived.asOf, policy: derived.policy.signals ?? {} }),
+);
 
 // The real service (same assemble path as production), fed from memory.
 const svc = await createDataService({ source: { name: "synthetic", load: async () => raw }, env: {} });
@@ -168,7 +157,6 @@ const badRender = sizes.filter((s) => s.badText).map((s) => s.label);
 
 const summary = {
   scale, iterations: ITER, node: process.version, counts,
-  missing: [!deriveFromShipments && "deriveFromShipments", !computeSignals && "computeSignals"].filter(Boolean),
   timings: results.map((r) => ({ ...r, median: +r.median.toFixed(2), p95: +r.p95.toFixed(2) })),
   snapshots: sizes, budgets: checks, badRender,
 };
@@ -186,7 +174,6 @@ else {
     const fmt = (v) => (v === undefined ? "—" : c.unit === "B" ? kb(v) + " KB" : v.toFixed(1) + " ms");
     log(`| ${c.name} | ${fmt(c.actual)} | ${fmt(c.budget)} | ${c.skipped ? "未测（模块缺失）" : c.ok ? "通过" : "超出"} |`);
   }
-  if (summary.missing.length) log("\n缺少可选模块：", summary.missing.join(", "));
   if (badRender.length) log("\n首屏出现 undefined/NaN：", badRender.join(", "));
 }
 if (checks.some((c) => !c.ok) || badRender.length) process.exitCode = 1;

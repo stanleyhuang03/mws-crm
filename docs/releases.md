@@ -4,9 +4,9 @@
 
 ## 1. 建立协作边界
 
-本项目使用个人账号 `stanleyhuang03` 下的独立私有仓库 `mws-crm`。所有者管理仓库和邀请。Settings → Collaborators → Add people，按核实后的 GitHub 用户名逐人邀请，接受邀请后再测试分支推送和拉取请求。
+本项目使用个人账号 `stanleyhuang03` 下的独立公开仓库 `mws-crm`。所有者管理仓库和邀请。Settings → Collaborators → Add people，按核实后的 GitHub 用户名逐人邀请，接受邀请后再测试分支推送和拉取请求。
 
-[个人私有仓库协作者](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)具有写权限。仅看效果的业务人员使用演示地址，不邀请为协作者。未经另行授权，不把个人网站仓库、网站部署和飞书应用管理权限交给开发者。成员离开项目时撤销协作者身份、检查未合并分支，并按公司要求核对本地副本。
+[个人仓库协作者](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository)具有写权限。仅看效果的业务人员使用演示地址，不邀请为协作者。未经另行授权，不把个人网站仓库、网站部署和飞书应用管理权限交给开发者。成员离开项目时撤销协作者身份、检查未合并分支，并按公司要求核对本地副本。
 
 部署权限、飞书应用管理员权限、金蝶数据权限单独审批。人员转岗或离职时同步清理这四处权限。
 
@@ -19,7 +19,7 @@
 5. 为 `v*` 建立标签规则，禁止改动或删除已有标签。另建一条限制创建的标签规则，仅指定发布人员可绕过创建限制。当前使用个人仓库，如需指定代码所有者，使用已获写权限的个人用户名。
 6. 以普通开发者提交一条文档 PR，核对检查名、批准要求和合并权限。记录验收人、日期和 PR 链接。
 
-若当前私有仓库套餐不支持规则集或分支保护，评审流程只能人工执行。管理员应记录缺口，确认个人套餐与权限后再开放多人写入。参阅 GitHub 的[规则集说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)和[可配置规则](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)。
+规则集或分支保护未启用时，评审流程只能人工执行。管理员应记录缺口后再开放多人写入。参阅 GitHub 的[规则集说明](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)和[可配置规则](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)。
 
 ## 3. 从提交到版本
 

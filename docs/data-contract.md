@@ -2,17 +2,7 @@
 
 服务端只读源系统，不建主表、不写主数据。金蝶是客户、物料、订单、出库的记录系统；飞书是审批、任务、表单、拜访记录（多维表格）的记录系统。默认采用飞书映射，按需启用[金蝶只读适配器](kingdee.md)。启用净出库源后不再叠加飞书订单明细，金额口径由 meta.amountBasis 标识。
 
-
-| 文件 | 职责 |
-| --- | --- |
-| `server/data/schema.mjs` | 规范化表定义与校验（纯函数） |
-| `server/data/shipments.mjs` | 由出库汇总推导订单数字（纯函数） |
-| `server/data/viewmodel.mjs` | 规范化 → 前端视图模型；逐层允许列表与策略开关 |
-| `server/data/scope.mjs` | 身份、岗位范围、客户/任务再鉴权 |
-| `server/data/service.mjs` | 缓存、刷新、提示信号挂接、对外接口 |
-| `server/data/sources/bitable.mjs` | 按映射读取多维表格；订单 + 明细汇总为出库月汇总；禁读列守卫 |
-| `config/bitable-mapping.example.json` | 试点底座的映射示例（`CRM_BITABLE_MAPPING` 指向实际文件） |
-| `scripts/bitable-check.mjs` | 用导出的接口响应离线跑完整管线，只打印计数 |
+各文件的职责见[架构说明](architecture.md)和 [AGENTS.md 仓库地图](../AGENTS.md#仓库地图)。
 
 字段含义、单位与界面用途见 `demo/DERIVED.md`；本文只写来源、键、范围和映射。
 
@@ -23,7 +13,7 @@
   → validateDataset（逐行校验，坏行排除并计数）
   → deriveFromShipments（仅当提供 shipments，含 orders + orderLines 汇总而来）
   → buildViewModel（稠密序号 + 允许列表 + 策略开关）
-  → computeSignals（server/data/signals.mjs，存在时）
+  → computeSignals（server/data/signals.mjs）
   → 按请求：scopeSnapshot（岗位范围）
 ```
 
@@ -49,7 +39,7 @@
 | customers | 金蝶客户编码 | name、channel、ownerCode：金蝶；regionCode：金蝶，缺省取负责人区域；productCode：缺省取近 12 个月出库最多的产品；priorYearNetWan、isNew：计算；engineerCode、sponsor、mainFamilyCode、month/quarter/annualTarget：多维表格 | sales.id/client/ch/p/area/product/priorYearWan/isNew/engineer/sponsor/targets/annualTarget/mainFamily；portfolio.baseId |
 | customerMetrics（无 shipments 时每客户一行，缺失则客户排除；有 shipments 时由出库生成） | 金蝶客户编码 | monthNow/quarterNow/monthPrior/quarterPrior（千元）、ageDays、intervalDays、lateDays：计算（金蝶出库）；guidePrice：金蝶价目表；price：计算 | now、old、age、interval、late、guide、price |
 | customerFamilies（客户×产品族，须齐全） | 客户编码+产品族编码 | isNewFamily：多维表格；firstPurchase：计算；referringTeam：拜访记录；月/季 now、prior：金蝶出库；m*/q* 状态、类型、依据、行动、应用、对接人：拜访记录 + 任务 | newFamily[j]、firstPurchase[j]、referringTeam[j]、familyPeriods[q] |
-| customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf） |
+| customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf）。未完成且有 next、due 的一行进入负责业务员的「今天要办」和待办事项；该客户已有项目待办（caseTasks）时以项目待办为准，不重复 |
 | shipments（可选） | 客户编码+产品编码+月份 | amount（千元，净额不含税）、orders、lastOrderDate：金蝶出库，按客户×产品×月汇总 | 见下节 |
 
 ### 经销商与终端计划
@@ -121,9 +111,9 @@
 | products | 产品管理 | code=产品编码，name=产品名称 |
 | orders | 销售订单1 | id=订单内码，date=订单日期，customerCode=金蝶客户编码，status=订单状态 |
 | orderLines | 订单明细表1 | orderId=订单内码，productCode=产品编码，amount=销售金额（unit） |
-| engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person） |
+| engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person）。未映射 type 时：终端 → 终端项目；经销商从未有过订单 → 经销商开发，已有订单 → 项目 |
 | samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
-| customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person） |
+| customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person）。最新一条的下一步会回到该客户业务员的待办；登记新的拜访记录后由新记录替换，新记录不填下一步即视为没有待办 |
 
 **试样实际承接人可缺省。** 旧配置如将 `samples.fields.engineerCode` 指向「申请人」，服务自动忽略此字段，其他样品数据继续读取。请移除该项。实际承接字段尚未核实，默认保留样品及其状态，承接人留空。请用申请人与承接人不同的原单核对后，再按真实列名配置，例如 `"engineerCode": {"column": "实际承接人", "from": "person"}`。示例列名仅作说明。该列为空时不得推定承接人，不得据申请人派单、授权或归责。多人协作需先确定本节点唯一主办人。人员身份、项目授权与研发开始等待时间分别核验。
 
@@ -184,7 +174,7 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | 方法 | 说明 |
 | --- | --- |
 | principal(identity) | 身份 → 岗位，或 null |
-| snapshot(principal) | 岗位快照，含 trends；有 signals 模块时含 signals；meta 另带 loadedAt、stale |
+| snapshot(principal) | 岗位快照，含 trends 和 signals；meta 另带 loadedAt、stale |
 | matches(principal, query) | 矩阵分页，形状同 filterDemo 去掉 demo |
 | customer(principal, id) | 浏览器 id → `{code, name, channel}`（code 为金蝶客户编码），越权或不存在为 null。用于流程预填 |
 | task(principal, taskId) | 任务 id → `{id, caseId, customer（客户编码）, salesId}`，按所属跟进鉴权，否则 null |

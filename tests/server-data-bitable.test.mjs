@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 
 const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
 const example = await json("../config/bitable-mapping.example.json");
@@ -360,6 +361,27 @@ function pilotBase() {
   };
 }
 
+test("bitable source: a settings table's date, not today, picks the target quarter and the sample window", async () => {
+  const withTable = structuredClone(example);
+  delete withTable.settings;
+  withTable.tables.settings = { tableId: "tblEXAMPLESETTINGS", fields: { asOf: "数据日期", keyAccountWan: "重点客户门槛" } };
+  const mapping = validateMapping(withTable);
+  const base = pilotBase();
+  base.tblEXAMPLESETTINGS = [{ record_id: "recSET", fields: { 数据日期: ms("2026-09-30"), 重点客户门槛: 50 } }];
+  base[example.tables.samples.tableId][0].fields.申请日期 = ms("2026-05-10"); // inside May to September
+  const clock = () => Date.UTC(2026, 11, 14, 17); // 2026-12-15 in Asia/Shanghai
+  const load = (asOf) => createBitableSource({ feishu: fakeFeishu(base), mapping, clock, asOf }).load();
+
+  const loaded = await load();
+  assert.equal(loaded.tables.settings[0].asOf, "2026-09-30");
+  assert.equal(loaded.tables.staff.find((s) => s.code === "S001").monthlyTarget, 150, "Q3 450000 元 / 3, not Q4");
+  assert.deepEqual(loaded.tables.samples.map((s) => s.group), [0], "first month of the window");
+
+  const fixed = await load("2026-12-15"); // CRM_AS_OF still wins
+  assert.equal(fixed.tables.staff.find((s) => s.code === "S001").monthlyTarget, 200);
+  assert.deepEqual(fixed.tables.samples, []);
+});
+
 test("bitable source: the pilot base connects through the example mapping alone", async () => {
   const mapping = validateMapping(example);
   const feishu = fakeFeishu(pilotBase());
@@ -386,7 +408,8 @@ test("bitable source: the pilot base connects through the example mapping alone"
     customers: { "channel 选项按映射跳过": 1 },
     engagements: { "关联记录已按映射跳过": 1, "stage 选项按映射跳过": 1 },
     samples: { "早于寄样分析窗口（近 5 个月）或晚于数据日期": 1 },
-    customerTasks: { "同一主键保留最新一条": 1 },
+    // recV3 has no next date: nothing pending for that customer, not a bad row.
+    customerTasks: { "同一主键保留最新一条": 1, "最新一条未填下次跟进日期（视为没有待办）": 1 },
   });
   assert.equal(loaded.excluded.orders, 1, "bad date");
   assert.deepEqual(loaded.stats.orders, { orders: 4, ordersUsed: 3, ordersSkipped: 1, lines: 7, linesUsed: 4, linesExcluded: 2 });
@@ -399,7 +422,6 @@ test("bitable source: the pilot base connects through the example mapping alone"
 
   const { report, vm } = assemble({ ...loaded, tenantKeys: ["t"] });
   assert.deepEqual(report.errors.map((e) => [e.table, e.field, e.reason]).sort(), [
-    ["customerTasks", "due", "必填"],
     ["customers", "channel", "选项未映射"],
     ["orderLines", "orderId", "订单不存在或已排除"],
     ["orderLines", "orderId", "订单不存在或已排除"],
@@ -427,6 +449,52 @@ test("bitable source: the pilot base connects through the example mapping alone"
   assert.equal(vm.samples[0].owner, undefined, "未核准承接字段时保留样品，不使用申请人");
   assert.ok(!feishu.calls.find(c => c.tableId === example.tables.samples.tableId).fieldNames.includes("申请人"));
   assert.deepEqual([vm.samples[0].group, vm.samples[0].done, vm.samples[0].won], [2, false, false]);
+});
+
+test("bitable source: an event elsewhere reuses the order aggregate; an order event, or no event list, reads it again", async () => {
+  const m = example.tables;
+  const base = pilotBase();
+  const feishu = fakeFeishu(base);
+  const source = createBitableSource({ feishu, mapping: validateMapping(example), asOf: "2026-12-15" });
+  const read = async (options) => {
+    feishu.calls.length = 0;
+    const loaded = await source.load(options);
+    const ids = new Set(feishu.calls.map((c) => c.tableId));
+    return { loaded, orders: ids.has(m.orders.tableId) && ids.has(m.orderLines.tableId), calls: feishu.calls.length };
+  };
+  const visits = { type: "bitable", tableId: m.customerTasks.tableId };
+
+  assert.deepEqual([(await read({ changes: [visits] })).orders, (await read()).orders], [true, true], "nothing to reuse yet; then a complete read");
+
+  base[m.customerTasks.tableId][1].fields.下一步动作 = txt("改约周五");
+  const part = await read({ changes: [visits, { type: "approval" }, { type: "user.updated" }] });
+  assert.deepEqual([part.orders, part.calls, part.loaded.reused], [false, 7, true]);
+  // Same result as a source that reads everything.
+  const whole = await createBitableSource({ feishu: fakeFeishu(base), mapping: validateMapping(example), asOf: "2026-12-15" }).load();
+  const plain = (l) => ({ ...l, reused: null, errors: l.errors.map((e) => JSON.stringify(e)).sort() });
+  assert.deepEqual(plain(part.loaded), plain(whole));
+  assert.deepEqual(assemble({ ...part.loaded, tenantKeys: ["t"] }).vm, assemble({ ...whole, tenantKeys: ["t"] }).vm);
+  assert.equal(part.loaded.tables.customerTasks.find((x) => x.customerCode === "01.0001").next, "改约周五");
+
+  base[m.orderLines.tableId][0].fields.销售金额 = 15000;
+  for (const e of [{ type: "bitable", tableId: m.orderLines.tableId }, { type: "flow", tableId: m.orders.tableId }, { type: "bitable", tableId: "" }, { type: "unknown" }]) {
+    const all = await read({ changes: [visits, e] });
+    assert.deepEqual([all.orders, all.loaded.reused, all.loaded.tables.shipments[1].amount], [true, false, 15], JSON.stringify(e));
+  }
+
+  // A failed read keeps the last complete aggregate usable, not a partial one.
+  const err = Object.assign(Error("timeout"), { status: 504 });
+  const flaky = fakeFeishu(base, { fail: {} });
+  let fail = false;
+  const src = createBitableSource({
+    mapping: validateMapping(example), asOf: "2026-12-15",
+    feishu: { bitableRecords: (a, id, o) => { if (fail && id === m.staff.tableId) throw err; return flaky.bitableRecords(a, id, o); } },
+  });
+  await src.load();
+  fail = true;
+  await assert.rejects(src.load(), { status: 504 });
+  fail = false;
+  assert.equal((await src.load({ changes: [visits] })).tables.shipments[1].amount, 15);
 });
 
 test("samples: ignore the old requester mapping and resolve only a verified assignee column", async () => {
@@ -470,7 +538,7 @@ test("bitable-check: dumped pages run through the pipeline and print counts only
       pages.push({ code: 0, msg: "success", data: { items: records.slice(i, i + 2), has_more: i + 2 < records.length } });
     await writeFile(join(dir, tableId + ".json"), JSON.stringify(pages));
   }
-  const mappingPath = new URL("../config/bitable-mapping.example.json", import.meta.url).pathname;
+  const mappingPath = fileURLToPath(new URL("../config/bitable-mapping.example.json", import.meta.url));
   const strict = await check({ mappingPath, dumpDir: dir, asOf: "2026-12-15" });
   const out = strict.lines.join("\n");
   assert.equal(strict.ok, false, "1 of 4 customers excluded is over the 20% refusal ratio");
@@ -485,10 +553,30 @@ test("bitable-check: dumped pages run through the pipeline and print counts only
   const lenient = await check({ mappingPath, dumpDir: dir, asOf: "2026-12-15", maxReject: 0.5 });
   assert.equal(lenient.ok, true, lenient.lines.join("\n"));
 
-  const script = new URL("../scripts/bitable-check.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../scripts/bitable-check.mjs", import.meta.url));
   await assert.rejects(promisify(execFile)(process.execPath, [script, "--mapping", mappingPath, "--dump", join(dir, "missing")]), (e) => {
     assert.equal(e.code, 1);
     assert.match(e.stdout, /读取失败/);
     return true;
   });
+});
+
+test("bitable-check: no valid settings record is reported as such, not as a crash", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bitable-check-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const withTable = structuredClone(example);
+  delete withTable.settings;
+  withTable.tables.settings = { tableId: "tblEXAMPLESETTINGS", fields: { asOf: "数据日期", keyAccountWan: "重点客户门槛" } };
+  const base = { ...pilotBase(), tblEXAMPLESETTINGS: [{ record_id: "recSET", fields: { 数据日期: txt("昨天"), 重点客户门槛: 50 } }] };
+  for (const [tableId, items] of Object.entries(base)) await writeFile(join(dir, tableId + ".json"), JSON.stringify({ items }));
+  const mappingPath = join(dir, "mapping.json");
+  await writeFile(mappingPath, JSON.stringify(withTable));
+
+  const loaded = await createBitableSource({ feishu: fakeFeishu(base), mapping: validateMapping(withTable) }).load();
+  const { report, vm } = assemble({ ...loaded, tenantKeys: ["t"] });
+  assert.deepEqual([report.fatal, vm], [true, null]);
+
+  const { ok, lines } = await check({ mappingPath, dumpDir: dir });
+  assert.equal(ok, false);
+  assert.match(lines.join("\n"), /settings · asOf · 日期无效: 1[^]*失败：缺少有效设置记录\n结论：不能接入$/);
 });

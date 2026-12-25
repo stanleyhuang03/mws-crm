@@ -88,6 +88,67 @@ test("request: timeouts surface as FeishuError", async () => {
   await assert.rejects(c.tenantToken(), (err) => err.name === "FeishuError" && /超时/.test(err.message));
 });
 
+const sleep = async () => {};
+// Upstream whose connection drops on the call numbers in `drops`.
+function droppy(drops, { midBody = false } = {}) {
+  let n = 0;
+  const f = fakeFetch(({ url }) => {
+    if (url.pathname.endsWith("/internal")) return reply(TOKEN_OK);
+    if (drops.has(++n)) {
+      if (!midBody) throw new TypeError("fetch failed");
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"code":0,'));
+          c.error(new TypeError("terminated"));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }
+    const page = Number(url.searchParams.get("page_token") ?? 1);
+    return reply({ code: 0, data: { items: [{ record_id: "r" + page }], has_more: page < 3, page_token: String(page + 1) } });
+  });
+  return { ...f, data: () => n };
+}
+const readAll = async (c) => {
+  const ids = [];
+  for await (const r of c.bitableRecords("app", "tbl")) ids.push(r.record_id);
+  return ids;
+};
+
+for (const midBody of [false, true])
+  test(`bitableRecords: a dropped connection repeats one page, not the whole read (mid-body: ${midBody})`, async () => {
+    const f = droppy(new Set([2, 4]), { midBody });
+    const c = createFeishuClient({ appId: "a", appSecret: "s", fetch: f.fn, sleep });
+    assert.deepEqual(await readAll(c), ["r1", "r2", "r3"], "no page lost or doubled");
+    assert.equal(f.data(), 5, "three pages and two repeats");
+
+    const dead = droppy(new Set([2, 3, 4, 5]), { midBody });
+    const c2 = createFeishuClient({ appId: "a", appSecret: "s", fetch: dead.fn, sleep });
+    await assert.rejects(readAll(c2), (e) => e.name === "FeishuError" && e.message === "无法连接飞书接口");
+    assert.equal(dead.data(), 4, "gives up after two repeats");
+  });
+
+test("a dropped connection never repeats a write, a code exchange or a timeout", async () => {
+  let calls = 0;
+  const fetch = async (url) => {
+    if (String(url).endsWith("/internal")) return reply(TOKEN_OK);
+    calls++;
+    throw new TypeError("fetch failed");
+  };
+  const c = createFeishuClient({ appId: "a", appSecret: "s", fetch, sleep });
+  await assert.rejects(c.request("/open-apis/x", { method: "POST", body: {} }), /无法连接/);
+  assert.equal(calls, 1);
+  await assert.rejects(c.exchangeCode({ code: "c", redirectUri: "r", codeVerifier: "v" }), /无法连接/);
+  assert.equal(calls, 2);
+  const slow = async (url) => {
+    if (String(url).endsWith("/internal")) return reply(TOKEN_OK);
+    calls++;
+    throw new DOMException("t", "TimeoutError");
+  };
+  await assert.rejects(readAll(createFeishuClient({ appId: "a", appSecret: "s", fetch: slow, sleep })), /超时/);
+  assert.equal(calls, 3);
+});
+
 test("bitableRecords pages through records/search with page_size 500", async () => {
   const pages = {
     "": { items: [{ record_id: "r1", fields: { a: 1 } }], has_more: true, page_token: "p2" },
@@ -173,7 +234,8 @@ test("decrypt matches the official example; encrypt round-trips", () => {
   assert.equal(decrypt("P37w+VZImNgPEO1RBhJ6RtKl7n6zymIbEG1pReEzghk=", "test key"), "hello world");
   const text = JSON.stringify({ 中文: "数据", n: 1 });
   assert.equal(decrypt(encrypt(text, KEY), KEY), text);
-  assert.throws(() => decrypt(encrypt(text, KEY), "other"));
+  // A fixed IV: with a random one the wrong key leaves valid padding about once in 260 runs.
+  assert.throws(() => decrypt(encrypt(text, KEY, Buffer.alloc(16)), "other"));
   assert.throws(() => decrypt("short", KEY));
 });
 

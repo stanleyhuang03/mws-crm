@@ -41,8 +41,9 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 3. 业务员在飞书表单中提交。预填值可被修改，服务端只信任 `crm_ref`。
 4. 飞书推送 `drive.file.bitable_record_changed_v1` 到 `POST /crm/feishu/events`。服务端先回 200，再异步按记录 ID 回读记录，核对 `crm_ref` 和提交人 open_id（多个流程共用一张表时由 `crm_ref` 决定所属流程），台账改为 `submitted`；非本人提交记为 `rejected_submitter`。
 5. 审批类流程通过 `approval_instance` 事件按 `uuid = crm_ref` 更新为 `approved`/`rejected`/`canceled`/`reverted`。状态只升不降，乱序到达不会回退。
-6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。
+6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。订单与订单明细占绝大部分分页，事件未涉及这两张表时沿用上次完整读取的出库汇总，其余表照常重读。TTL 到期一律完整读取。
 7. 漏收事件时，对账任务每 `CRM_FLOW_RECONCILE_MINUTES` 分钟重读被监听的表，补上仍为 `opened` 的提交。超过 24 小时未提交记为 `expired`。
+   期限按飞书记录的创建时间算：24 小时内提交、之后才收到事件或才对账到的，仍记为已提交。对账会多看过期不满 1 小时的编号，所以对账间隔超过 1 小时时这类提交只能靠事件补上。
 
 `GET /crm/flows` 返回本人最近 7 天的流程记录。
 
@@ -70,7 +71,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 1. 设置安全响应头和 `X-Request-Id`。
 2. 校验网址长度和格式，查路由表；未知路径 404，方法不符 405。
 3. 除 `/healthz` 和事件回调外，按会话（无会话按 IP）令牌桶限流：容量 120，每秒补 2。超限 429。
-4. 读取签名会话 Cookie，查服务端会话。会话每 5 分钟用当前数据重新解析一次主体；员工已停用或移出目录即撤销会话。
+4. 读取签名会话 Cookie，查服务端会话。每个请求都用当前数据重新解析主体；员工已停用或移出目录即撤销会话。
 5. 处理请求。数据层每次调用都按当前数据重新推导主体，再裁剪或鉴权。
 6. 错误映射：数据层 400/403/404/409/503 原样返回安全文案；飞书错误 502；其他 500。超出范围的客户返回 404，与不存在无法区分。
 7. 请求结束写一行 JSON 审计日志：时间、编号、方法、路由、状态、耗时，以及员工编码、客户编号、备注（如有）。
@@ -95,15 +96,17 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 
 | 情况 | 行为 |
 | --- | --- |
-| 环境变量或映射文件错误 | 启动失败，一次列出全部问题，退出码 1 |
+| 环境变量或映射文件错误 | 启动失败，只打印问题说明，退出码 1。`config.mjs` 校验的变量和多维表格映射一次列出全部问题；数据层的缓存参数、排除比例和金蝶映射每次报告一条 |
 | 启动时数据源不可达 | 服务照常启动；`/healthz` 返回 503；业务请求 503，直到恢复 |
 | 刷新失败，旧数据未超过 TTL + 宽限期 | 返回旧数据，`meta.stale = true`，前端提示「数据源暂不可用，显示的是某时刻的数据」 |
 | 超过宽限期 | 503「业务数据暂时不可用」 |
 | 失败后 | `CRM_DATA_RETRY_SECONDS` 内不再请求数据源 |
+| 15 分钟无人使用 | `/healthz` 每小时才读一次数据源，见[部署手册第七节](deploy.md#7-健康检查)。人的请求不受影响，数据过期就重新读取 |
 | 某表被排除的行超过 `CRM_DATA_MAX_REJECT_RATIO`（默认 0.2） | 本次刷新视为失败，防止半失败的同步让所有人的客户变少 |
 | 设置表无有效记录 | 刷新失败 |
 | 信号计算异常 | 记录日志，信号为空，工作台照常 |
 | 飞书 429/5xx | 最多重试 2 次，指数退避 |
+| 读取飞书时连接中断 | 只重读中断的那一页，最多 2 次。写请求、授权码换取和超时不重试 |
 | 任何情况 | **不用演示数据替代** |
 
 ## 前端构建
@@ -111,11 +114,11 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 前端不是 ES 模块包，而是拼接成一个闭包：
 
 - `scripts/build.mjs` 按 `parts` 数组的顺序读取 `src/*.js`，包进 `(function app(){ … })();`，生成 `dist/crm/app.js`。所有文件共享一个作用域，顶层名称不能重复。
-- 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`render`、`transport`。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
-- `caseRules.js` 是唯一带 `export` 的文件，构建时去掉 `export` 内联，测试可直接导入它。
+- 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`guide`、`render`、`transport`；`intelligence.js` 内联在 `core` 之后。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
+- `caseRules.js` 和 `intelligence.js` 带 `export`，构建时去掉 `export` 内联，测试可直接导入它们。
 - 新增视图文件要加入 `parts`。构建会用 `vm.Script` 做语法检查。
 - `src/catalog/matches.js` 是独立模块，不进闭包。
-- 静态演示：构建同时生成 `demo/role-N.json` 和 `demo/account-ID.json`，演示信号由真实规则（`signals.mjs`）在构建时计算。
+- 静态演示：构建同时生成 `demo/role-N.json` 和 `demo/account-ID.json`，以及测试空间用的 `test-data/` 同名文件，演示信号由真实规则（`signals.mjs`）在构建时计算。
 - 员工模式：`server/main.mjs` 启动时调用同一个 `build()`，`http.mjs` 丢弃 `demo/*` 文件，并把 `index.html` 的 `data-view` 改成 `staff`。
 
 ## 运行模式
@@ -123,5 +126,5 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 | 模式 | 入口 | 数据 |
 | --- | --- | --- |
 | static | `npm run dev` 或静态托管 `dist/` | `demo/role-N.json`、`demo/account-ID.json`，可切换岗位 |
-| example | 原站的 `/crm/example`（不在本仓库） | 原站后端提供，见[站点交接](site.md) |
+| example | 原站的 `/crm/example`，由 `server/public-worker.mjs` 提供，路由文件经 `site-sync` 生成到原站仓库 | 见[站点交接](site.md) |
 | staff | `npm run serve:staff` | `GET /crm/state`、`GET /crm/state/matches`，按登录身份 |

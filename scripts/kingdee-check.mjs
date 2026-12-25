@@ -74,8 +74,6 @@ async function check() {
   const feishu = createFeishuClient({
     appId: env.FEISHU_APP_ID,
     appSecret: env.FEISHU_APP_SECRET,
-    apiBase: "https://open.feishu.cn",
-    accountsBase: "https://accounts.feishu.cn",
   });
   const base = createBitableSource({
     feishu,

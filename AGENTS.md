@@ -30,8 +30,9 @@
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
+| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步。可直接运行的脚本用 `is-main.mjs` 的 `isMain(import.meta.url)` 判断自己是否是入口，不要比较路径字符串，也不要用 `import.meta.main`（需要 Node 24.2） |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
+| `evals/` | 编码代理的评测题，见 [说明](evals/README.md)。`npm test` 不运行，也不进构建和镜像 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |
 
@@ -63,7 +64,7 @@ npm run build       # 只构建 dist/crm/
 npm run serve:staff # 员工服务，环境变量见 docs/deploy.md
 node scripts/generate-dataset.mjs            # 打印模拟数据行数与哈希
 node scripts/bench.mjs --iterations 1        # 性能预算检查，超预算退出码 1
-npm run e2e         # 真实浏览器端到端（假飞书 + 员工服务 + 模拟数据）；未全局安装 Playwright 时跳过
+npm run e2e         # 真实浏览器端到端（假飞书 + 员工服务 + 模拟数据）；未全局安装 Playwright 时跳过；缺浏览器时设 BROWSER_PATH 指向本机 Chrome
 npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离线核对，只打印计数
 ```
 
@@ -99,7 +100,7 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 
 ### 新增一条信号规则
 
-按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，注册到 `RULES` 和 `KIND_ORDER`；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。
+按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，加入 `KIND_ORDER` 和 `computeSignals()` 的合并列表；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。
 
 ### 新增一个流程或表单
 
@@ -112,11 +113,15 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 
 ### 新增一个数据源
 
-1. 在 `server/data/sources/` 写一个工厂，返回 `{ name, load() }`。`load()` 返回 `{ tables, tenantKeys?, flowHosts?, errors?, excluded? }`，`tables` 的表名与字段符合 `schema.mjs`。
+1. 在 `server/data/sources/` 写一个工厂，返回 `{ name, load() }`。`load()` 返回 `{ tables, tenantKeys?, flowHosts?, errors?, excluded? }`，`tables` 的表名与字段符合 `schema.mjs`。由事件触发的重读会传入 `load({ changes })`，数据源可以忽略；若据此沿用了上次完整读取的部分数据，须返回 `reused: true`，服务才会按最旧部分计算有效期。
 2. 在 `server/data/service.mjs` 的 `createDataService` 和 `server/config.mjs` 的 `CRM_DATA_SOURCE` 允许列表中注册。
 3. 映射或配置错误要抛带 `config: true` 的错误（启动即失败）；网络错误正常抛出（服务继续运行，请求得到 503）。
 4. 非生产数据源必须要求 `CRM_ALLOW_FIXTURE=1`。
 5. 用 `assemble()`（`service.mjs` 导出）写离线测试，参考 `tests/server-data-bitable.test.mjs`。
+
+### 修正示例配置
+
+- **示例配置会被照抄上线**：各环境的映射和流程配置都抄自 `config/*.example.json`，改示例不会改变已上线的环境。修正示例里的错误时，代码也要能正确处理旧写法：只忽略那一项，其余数据照常加载，并为旧配置补一条测试。
 
 ## 命名约定
 

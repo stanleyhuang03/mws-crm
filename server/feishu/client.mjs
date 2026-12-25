@@ -37,7 +37,10 @@ export function createFeishuClient({
   let cached = null; // {token, expiresAt}
   let inflight = null;
 
-  async function call(path, { method = "GET", query, body, form, token, retry = true, base = apiBase } = {}) {
+  // readOnly: a dropped connection may be asked again, because repeating the
+  // call cannot change anything upstream. Timeouts are not retried: with a hung
+  // upstream that would only keep every waiting user longer.
+  async function call(path, { method = "GET", query, body, form, token, retry = true, readOnly = method === "GET", base = apiBase } = {}) {
     const url = new URL(path, base);
     if (url.origin !== new URL(base).origin) throw new FeishuError("非法的接口路径");
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
@@ -52,6 +55,14 @@ export function createFeishuClient({
       payload = JSON.stringify(body);
     }
 
+    const failed = (err) => {
+      const timeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+      return new FeishuError(timeout ? "飞书接口超时" : "无法连接飞书接口", { status: 0 });
+    };
+    const pause = (attempt) => sleep(250 * 2 ** attempt + Math.floor(Math.random() * 100));
+    const canRepeat = (err, attempt) =>
+      retry && readOnly && attempt < retries && err?.name !== "TimeoutError" && err?.name !== "AbortError";
+
     for (let attempt = 0; ; attempt++) {
       let res;
       try {
@@ -63,8 +74,9 @@ export function createFeishuClient({
           redirect: "error",
         });
       } catch (err) {
-        const timeout = err?.name === "TimeoutError" || err?.name === "AbortError";
-        throw new FeishuError(timeout ? "飞书接口超时" : "无法连接飞书接口", { status: 0 });
+        if (!canRepeat(err, attempt)) throw failed(err);
+        await pause(attempt);
+        continue;
       }
       if ((res.status === 429 || res.status >= 500) && retry && attempt < retries) {
         await res.body?.cancel().catch(() => {});
@@ -76,8 +88,14 @@ export function createFeishuClient({
       let json = null;
       try {
         json = await res.json();
-      } catch {
-        // fall through: non-JSON body is an error below
+      } catch (err) {
+        // A connection cut while the body is still arriving is a dropped
+        // connection too; a complete non-JSON body is an error below.
+        if (res.ok && !(err instanceof SyntaxError)) {
+          if (!canRepeat(err, attempt)) throw failed(err);
+          await pause(attempt);
+          continue;
+        }
       }
       const code = typeof json?.code === "number" ? json.code : -1;
       if (!res.ok || code !== 0)
@@ -92,10 +110,11 @@ export function createFeishuClient({
   async function fetchTenantToken() {
     const json = await call("/open-apis/auth/v3/tenant_access_token/internal", {
       method: "POST",
+      readOnly: true, // asking again only returns a token
       body: { app_id: appId, app_secret: appSecret },
     });
-    const token = json.tenant_access_token ?? json.access_token;
-    const expire = Number(json.expire ?? json.expires_in);
+    const token = json.tenant_access_token;
+    const expire = Number(json.expire);
     if (typeof token !== "string" || !token || !(expire > 0))
       throw new FeishuError("飞书返回的应用凭证无效");
     // Refresh 5 minutes early; very short-lived tokens are used once and dropped.
@@ -111,10 +130,10 @@ export function createFeishuClient({
     return inflight;
   }
 
-  async function request(path, { method = "GET", query, body, userToken } = {}) {
+  async function request(path, { method = "GET", query, body, userToken, readOnly } = {}) {
     if (typeof path !== "string" || !path.startsWith("/open-apis/")) throw new FeishuError("非法的接口路径");
     const token = userToken ?? (await tenantToken());
-    const json = await call(path, { method, query, body, token });
+    const json = await call(path, { method, query, body, token, readOnly });
     return json.data ?? {};
   }
 
@@ -138,6 +157,7 @@ export function createFeishuClient({
     for (;;) {
       const data = await request(path, {
         method: "POST",
+        readOnly: true,
         query: { page_size: 500, page_token: pageToken },
         body,
       });
@@ -157,6 +177,7 @@ export function createFeishuClient({
     if (ids.length > 100) throw new FeishuError("单次最多读取 100 条记录");
     const data = await request(`/open-apis/bitable/v1/apps/${appToken}/tables/${tableId}/records/batch_get`, {
       method: "POST",
+      readOnly: true,
       body: { record_ids: ids, user_id_type: "open_id", automatic_fields: true },
     });
     return (data.records ?? []).map(recordOut);

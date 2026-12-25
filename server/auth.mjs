@@ -112,7 +112,11 @@ export function createAuth({ config, feishu, sessions, data, cookies, now = Date
       ctx.error = err;
       return fail(503, "暂时无法登录", "员工目录暂时不可用，请稍后重新登录。", "directory");
     }
-    if (!principal) return fail(403, "未授权", "你的账号尚未开通销售工作台，请联系信息化负责人。", "principal", false);
+    if (!principal) {
+      // Say what is missing: the person can only pass it on if they are told.
+      const why = await data.denial?.(identity).catch(() => null);
+      return fail(403, "未授权", (why?.message ?? "你的账号尚未开通销售工作台。") + "请联系信息化负责人。", why ? "principal:" + why.code : "principal", false);
+    }
 
     const previous = cookies.session.read(req);
     if (previous) sessions.revoke(previous);

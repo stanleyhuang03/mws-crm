@@ -10,6 +10,7 @@
 //
 // Pure: no I/O, no clock. CLI: scripts/generate-dataset.mjs. Benchmark:
 // scripts/bench.mjs. Server: CRM_DATA_SOURCE=synthetic + CRM_ALLOW_FIXTURE=1.
+import { DEFAULT_SIGNAL_POLICY } from "../signals.mjs";
 import { TABLES } from "../schema.mjs";
 
 export const SYNTHETIC_TENANT = "synthetic-tenant";
@@ -385,19 +386,18 @@ export function generate(options) {
 
   // ---- injected events (rules must catch these)
   const re = R("events");
-  const byRank = est.slice();
   const events = {};
-  const stop = byRank[Math.min(2, byRank.length - 1)];
+  const stop = est[Math.min(2, est.length - 1)];
   stop.cutoff = asOfDay - 40;
   events.keyAccountStop = { customerCode: stop.code, lastOrderDate: isoOf(stop.cutoff), daysSilent: 40 };
-  const dealer = byRank.find((c, k) => k >= nTop + nMid && c.ch === 1 && c !== stop) ?? byRank.find((c) => c.ch === 1 && c !== stop);
+  const dealer = est.find((c, k) => k >= nTop + nMid && c.ch === 1 && c !== stop) ?? est.find((c) => c.ch === 1 && c !== stop);
   if (dealer) {
     dealer.cycle = 30;
     dealer.jitter = 0.04;
     dealer.cutoff = asOfDay - 90;
     events.dealerLate = { customerCode: dealer.code, intervalDays: 30, lastOrderDate: isoOf(dealer.cutoff), cyclesLate: 2 };
   }
-  const dropper = byRank.find((c, k) => k >= nTop && c.ch === 2 && c.basket.length >= 4 && c !== dealer);
+  const dropper = est.find((c, k) => k >= nTop && c.ch === 2 && c.basket.length >= 4 && c !== dealer);
   if (dropper) {
     const dropped = dropper.basket[1];
     dropped.q = 1;
@@ -405,7 +405,7 @@ export function generate(options) {
     dropper.dropAfter = asOfDay - 120;
     events.productDropped = { customerCode: dropper.code, productCode: products[dropped.j].code, stoppedAfter: isoOf(dropper.dropAfter) };
   }
-  const decliner = byRank.find((c, k) => k >= 3 && k < nTop + 30 && ![stop, dealer, dropper].includes(c));
+  const decliner = est.find((c, k) => k >= 3 && k < nTop + 30 && ![stop, dealer, dropper].includes(c));
   if (decliner) {
     decliner.declineFrom = asOfDay - 183;
     events.decline = { customerCode: decliner.code, from: isoOf(decliner.declineFrom), factor: 0.6 };
@@ -509,8 +509,7 @@ export function generate(options) {
   // ---- customer master + metrics
   const customers = [];
   const customerMetrics = [];
-  const sortedCust = order; // already in code order
-  for (const c of sortedCust) {
+  for (const c of order) {
     const m = c.metrics;
     const age = Math.max(0, asOfDay - c.lastDay);
     customers.push({
@@ -540,7 +539,7 @@ export function generate(options) {
   const catalogLinks = [];
   const assigneeFor = (c) => (rt.chance(0.08) ? "区域经理" : rt.chance(0.04) ? "项目负责人" : c.owner.code);
   const prospects = new Set();
-  for (const c of sortedCust) {
+  for (const c of order) {
     const m = c.metrics;
     const impact = Math.round(m.t12 / 12);
     const late = asOfDay - c.lastDay - c.interval;
@@ -663,106 +662,85 @@ export function generate(options) {
   };
 }
 
-// The schema is being extended by other work (families, per-family figures,
-// targets, gates, signal policy, sample outcomes). Fill a table or field only
-// when server/data/schema.mjs declares it, so the emitted model never carries
-// anything the schema does not know, and the heaviest optional payload (all
-// policy gates on) is what the benchmark measures.
-const SIGNAL_DEFAULTS = { minOrdersForInterval: 3, lateRatio: 1.5, declinePct: 20, declineWindows: 2, sampleStallDays: 14, rdReplyDays: 7, dealerMinAnnualWan: 5 };
+// Families, per-family figures, targets, sample outcomes and signal policy.
+// Every policy gate is on, so the benchmark measures the heaviest payload.
 const FOCUS = ["口味复刻", "成本替代", "工艺适配", "新品开发", "稳定性改良"];
 const NEW_FAMILIES = new Set([6, 7]); // 锅底料, 香辛油: growth families for reporting
 function enrichForSchema(tables, ctx) {
   const { r, asOf, asOfDay, months, cust, engineerCodes } = ctx;
-  const hasTable = (t) => Boolean(TABLES[t]);
-  const has = (t, f) => Boolean(TABLES[t]?.fields?.[f]);
   const settings = tables.settings[0];
-  if (has("settings", "priorYear")) settings.priorYear = months >= 13;
-  if (has("settings", "features")) {
-    const keys = Object.keys(TABLES.settings.fields.features.fields ?? {});
-    settings.features = Object.fromEntries(keys.map((k) => [k, true]));
-  }
-  if (has("settings", "signals")) {
-    const keys = Object.keys(TABLES.settings.fields.signals.fields ?? SIGNAL_DEFAULTS);
-    settings.signals = Object.fromEntries(keys.filter((k) => k in SIGNAL_DEFAULTS).map((k) => [k, SIGNAL_DEFAULTS[k]]));
-  }
+  settings.priorYear = months >= 13;
+  settings.features = Object.fromEntries(Object.keys(TABLES.settings.fields.features.fields).map((k) => [k, true]));
+  const policyKeys = Object.keys(TABLES.settings.fields.signals.fields).filter((k) => k in DEFAULT_SIGNAL_POLICY);
+  settings.signals = Object.fromEntries(policyKeys.map((k) => [k, DEFAULT_SIGNAL_POLICY[k]]));
   const byCode = new Map(cust.map((c) => [c.code, c]));
 
-  if (hasTable("families")) {
-    const famCode = (f) => "F" + pad(f + 1, 2);
-    tables.families = SHAPE.families.map((f, i) => ({ code: famCode(i), name: f.name }));
-    if (has("customers", "mainFamilyCode"))
-      for (const c of tables.customers) c.mainFamilyCode = famCode(ctx.familyOfIndex(byCode.get(c.code).mainJ));
-    if (hasTable("customerFamilies")) {
-      // Same comparison basis as server/data/shipments.mjs: whole months.
-      const [y, m] = asOf.split("-").map(Number);
-      const cur = y * 12 + m - 1;
-      const qs = cur - (cur % 3);
-      const F = SHAPE.families.length;
-      const acc = new Map(); // customer -> Float64Array(F*4) + first month per family
-      for (const s of tables.shipments) {
-        let a = acc.get(s.customerCode);
-        if (!a) acc.set(s.customerCode, (a = { v: new Float64Array(F * 4), first: new Array(F).fill(Infinity), firstAny: Infinity }));
-        const f = ctx.familyOfProduct.get(s.productCode);
-        const mi = Number(s.month.slice(0, 4)) * 12 + Number(s.month.slice(5, 7)) - 1;
-        if (mi === cur) a.v[f * 4] += s.amount;
-        if (mi === cur - 12) a.v[f * 4 + 1] += s.amount;
-        if (mi >= qs) a.v[f * 4 + 2] += s.amount;
-        if (mi >= qs - 12 && mi <= cur - 12) a.v[f * 4 + 3] += s.amount;
-        if (mi < a.first[f]) a.first[f] = mi;
-        if (mi < a.firstAny) a.firstAny = mi;
-      }
-      const rows = [];
-      for (const c of tables.customers) {
-        const a = acc.get(c.code);
-        if (!a) continue;
-        for (let f = 0; f < F; f++) {
-          const first = a.first[f] > cur - 12 && a.first[f] !== Infinity && a.firstAny < a.first[f];
-          const now = r1(a.v[f * 4]), prior = r1(a.v[f * 4 + 1]), qNow = r1(a.v[f * 4 + 2]), qPrior = r1(a.v[f * 4 + 3]);
-          const state = (n, o) => (n > 0 ? (o > 0 ? "在供" : "新增") : o > 0 ? "停购" : "");
-          rows.push({
-            customerCode: c.code, familyCode: famCode(f), isNewFamily: NEW_FAMILIES.has(f), firstPurchase: first,
-            referringTeam: first && r.chance(0.3) ? r.pick(["研发", "项目组", "大区"]) : null,
-            monthNow: now, monthPrior: prior, quarterNow: qNow, quarterPrior: qPrior,
-            mState: state(now, prior), mKind: "", mEvidence: "", mAction: "", mApp: "", mOwner: "",
-            qState: state(qNow, qPrior), qKind: "", qEvidence: "", qAction: "", qApp: "", qOwner: "",
-          });
-        }
-      }
-      tables.customerFamilies = rows;
+  const famCode = (f) => "F" + pad(f + 1, 2);
+  tables.families = SHAPE.families.map((f, i) => ({ code: famCode(i), name: f.name }));
+  for (const c of tables.customers) c.mainFamilyCode = famCode(ctx.familyOfIndex(byCode.get(c.code).mainJ));
+  // Same comparison basis as server/data/shipments.mjs: whole months.
+  const [y, m] = asOf.split("-").map(Number);
+  const cur = y * 12 + m - 1;
+  const qs = cur - (cur % 3);
+  const F = SHAPE.families.length;
+  const acc = new Map(); // customer -> Float64Array(F*4) + first month per family
+  for (const s of tables.shipments) {
+    let a = acc.get(s.customerCode);
+    if (!a) acc.set(s.customerCode, (a = { v: new Float64Array(F * 4), first: new Array(F).fill(Infinity), firstAny: Infinity }));
+    const f = ctx.familyOfProduct.get(s.productCode);
+    const mi = Number(s.month.slice(0, 4)) * 12 + Number(s.month.slice(5, 7)) - 1;
+    if (mi === cur) a.v[f * 4] += s.amount;
+    if (mi === cur - 12) a.v[f * 4 + 1] += s.amount;
+    if (mi >= qs) a.v[f * 4 + 2] += s.amount;
+    if (mi >= qs - 12 && mi <= cur - 12) a.v[f * 4 + 3] += s.amount;
+    if (mi < a.first[f]) a.first[f] = mi;
+    if (mi < a.firstAny) a.firstAny = mi;
+  }
+  const rows = [];
+  for (const c of tables.customers) {
+    const a = acc.get(c.code);
+    if (!a) continue;
+    for (let f = 0; f < F; f++) {
+      const first = a.first[f] > cur - 12 && a.first[f] !== Infinity && a.firstAny < a.first[f];
+      const now = r1(a.v[f * 4]), prior = r1(a.v[f * 4 + 1]), qNow = r1(a.v[f * 4 + 2]), qPrior = r1(a.v[f * 4 + 3]);
+      const state = (n, o) => (n > 0 ? (o > 0 ? "在供" : "新增") : o > 0 ? "停购" : "");
+      rows.push({
+        customerCode: c.code, familyCode: famCode(f), isNewFamily: NEW_FAMILIES.has(f), firstPurchase: first,
+        referringTeam: first && r.chance(0.3) ? r.pick(["研发", "项目组", "大区"]) : null,
+        monthNow: now, monthPrior: prior, quarterNow: qNow, quarterPrior: qPrior,
+        mState: state(now, prior), mKind: "", mEvidence: "", mAction: "", mApp: "", mOwner: "",
+        qState: state(qNow, qPrior), qKind: "", qEvidence: "", qAction: "", qApp: "", qOwner: "",
+      });
     }
   }
+  tables.customerFamilies = rows;
   for (const c of tables.customers) {
     const g = byCode.get(c.code);
-    if (has("customers", "engineerCode") && c.channel !== 1 && g.rank < ctx.keyRank) c.engineerCode = r.pick(engineerCodes);
-    if (has("customers", "annualTarget") && c.priorYearNetWan >= 5) {
+    if (c.channel !== 1 && g.rank < ctx.keyRank) c.engineerCode = r.pick(engineerCodes);
+    if (c.priorYearNetWan >= 5) {
       const annual = Math.round(c.priorYearNetWan * 10 * (1.03 + r.next() * 0.15)); // 千元
       c.annualTarget = annual;
-      if (has("customers", "monthTarget")) c.monthTarget = Math.round(annual / 12);
-      if (has("customers", "quarterTarget")) c.quarterTarget = Math.round(annual / 4);
+      c.monthTarget = Math.round(annual / 12);
+      c.quarterTarget = Math.round(annual / 4);
     }
   }
   tables.samples.forEach((s, i) => {
-    if (has("samples", "sampleNumber")) s.sampleNumber = i + 1;
-    if (has("samples", "focusCategory")) s.focusCategory = r.pick(FOCUS);
-    if (s.won && has("samples", "firstOrderDate")) {
+    s.sampleNumber = i + 1;
+    s.focusCategory = r.pick(FOCUS);
+    if (s.won) {
       const first = Math.min(asOfDay, toDay(s.date) + r.int(20, 50));
       s.firstOrderDate = isoOf(first);
-      if (has("samples", "firstShipment")) s.firstShipment = r1(2 + r.next() * 40);
-      if (first + 30 <= asOfDay && r.chance(0.6) && has("samples", "repeatOrderDate")) {
+      s.firstShipment = r1(2 + r.next() * 40);
+      if (first + 30 <= asOfDay && r.chance(0.6)) {
         s.repeatOrderDate = isoOf(first + r.int(20, Math.min(90, asOfDay - first)));
-        if (has("samples", "repeatShipment")) s.repeatShipment = r1(2 + r.next() * 60);
+        s.repeatShipment = r1(2 + r.next() * 60);
       }
     }
   });
-  if (has("engagements", "shortName"))
-    for (const e of tables.engagements) e.shortName = (e.prospectName ?? byCode.get(e.customerCode).name).replace(/^(广州|深圳|佛山|东莞|汕头|中山|江门|惠州|杭州|宁波|苏州|南京|无锡|温州|合肥|嘉兴|武汉|长沙|郑州|南昌|宜昌|株洲|成都|重庆|昆明|贵阳|南宁|绵阳)/, "").slice(0, 2);
-  // Case dates read by server/data/signals.mjs (only if the schema declares them).
-  for (const field of ["stageSince", "stageEnteredAt", "stageDate", "updatedAt", "lastUpdate"]) {
-    if (has("engagements", field)) for (const e of tables.engagements) e[field] = isoOf(asOfDay - Math.min(e.age, r.int(0, 45)));
-    if (has("samples", field)) for (const s of tables.samples) s[field] = isoOf(Math.max(toDay(s.date), asOfDay - r.int(0, 30)));
-  }
-  for (const field of ["rdSince", "rdRequestedAt", "requestedAt"])
-    if (has("samples", field)) for (const s of tables.samples) s[field] = s.date;
+  for (const e of tables.engagements) e.shortName = (e.prospectName ?? byCode.get(e.customerCode).name).replace(/^(广州|深圳|佛山|东莞|汕头|中山|江门|惠州|杭州|宁波|苏州|南京|无锡|温州|合肥|嘉兴|武汉|长沙|郑州|南昌|宜昌|株洲|成都|重庆|昆明|贵阳|南宁|绵阳)/, "").slice(0, 2);
+  for (const e of tables.engagements) e.stageSince = isoOf(asOfDay - Math.min(e.age, r.int(0, 45)));
+  // Not declared for samples yet (data-contract.md, rdReply); filled once the schema has it.
+  if (TABLES.samples.fields.rdSince) for (const s of tables.samples) s.rdSince = s.date;
 }
 
 /** Same hash for the same tables: used by the determinism test and printed by the CLI. */

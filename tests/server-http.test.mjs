@@ -121,6 +121,19 @@ test("healthz exposes status only", async (t) => {
   assert.doesNotMatch(await r2.text(), /password/);
 });
 
+test("a request target that looks like another host is an unknown path, not an error", async (t) => {
+  const ctx = await setup();
+  t.after(ctx.close);
+  const { request } = await import("node:http");
+  const { port } = new URL((await ctx.req("/healthz")).url);
+  const status = (path) =>
+    new Promise((resolve, reject) =>
+      request({ host: "127.0.0.1", port, path }, (res) => (res.resume(), resolve(res.statusCode))).on("error", reject).end(),
+    );
+  for (const path of ["//", "/\\\\", "//evil.example/healthz", "//["]) assert.equal(await status(path), 404, path);
+  assert.ok(ctx.logs.every((l) => l.level !== "error"));
+});
+
 test("unauthenticated: navigation redirects, API and assets get 401", async (t) => {
   const ctx = await setup();
   t.after(ctx.close);
@@ -254,14 +267,31 @@ test("audit log: structured, staff code and customer id only", async (t) => {
   const ctx = await setup();
   t.after(ctx.close);
   const cookie = ctx.login();
-  await ctx.req("/crm/state/matches?customer=C42&product=秘密产品&page=0", { cookie });
+  await ctx.req("/crm/state/matches?customer=42&product=秘密产品&page=0", { cookie });
   const entry = ctx.logs.find((e) => e.route === "/crm/state/matches");
   assert.equal(entry.status, 200);
   assert.equal(entry.staffCode, "S001");
-  assert.equal(entry.customer, "C42");
+  assert.equal(entry.customer, "42");
   assert.equal(typeof entry.latencyMs, "number");
   assert.ok(entry.id && entry.time);
   assert.doesNotMatch(JSON.stringify(ctx.logs), /秘密产品|crm_session/);
+});
+
+test("audit log: the customer parameter is logged only when it is a customer id", async (t) => {
+  const ctx = await setup({ data: { customer: async () => null } });
+  t.after(ctx.close);
+  const cookie = ctx.login();
+  // Whatever the browser typed (a name, a phone number) reaches the handler, never the log.
+  const typed = ["虚构客户甲 13800000000", "0x0", "1e0", " ", "1234567890", "12 "];
+  for (const route of ["/crm/state/matches", "/crm/flow"])
+    for (const value of [...typed, "7"])
+      await ctx.req(route + "?" + new URLSearchParams({ ...(route === "/crm/flow" && { name: "visit" }), customer: value }), { cookie });
+  for (const route of ["/crm/state/matches", "/crm/flow"]) {
+    const entries = ctx.logs.filter((e) => e.route === route);
+    assert.equal(entries.length, typed.length + 1, route);
+    assert.deepEqual(entries.map((e) => e.customer), [...typed.map(() => undefined), "7"], route);
+  }
+  assert.doesNotMatch(JSON.stringify(ctx.logs), /虚构客户|138000|0x0|1e0|1234567890/);
 });
 
 // Events ---------------------------------------------------------------------
