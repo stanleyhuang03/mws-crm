@@ -207,6 +207,27 @@ export async function createDataService({
     return allowed(p) ? p : null;
   }
 
+  // Why a signed-in identity gets no principal. The message is for that person
+  // (no config names, no one else's data); the code goes to the access log and
+  // docs/deploy.md says what to fix for each. Same checks as principalFor() and
+  // allowed(); it grants nothing.
+  const DENIALS = {
+    not_listed: "员工表中没有你的有效记录（账号未登记；或者是一线业务、大区经理但销售人员表中未填所属区域）。",
+    no_role: "你的职务不在销售工作台的开通范围内。",
+    inactive: "销售人员表中没有你的在职记录。",
+    full_scope: "你的岗位可以查看全公司数据，需要单独批准后才能登录。",
+  };
+  async function denial(identity) {
+    const { entry: e } = await current();
+    if (resolvePrincipal(identity, e.dataset) && allowed(resolvePrincipal(identity, e.dataset))) return null;
+    const s = e.dataset.staff.find((x) => x.openId && x.openId === identity?.openId);
+    const code = !s || !e.dataset.tenantKeys.includes(identity.tenantKey) ? "not_listed"
+      : ![0, 1, 2, 3].includes(s.role) ? "no_role"
+        : !s.active ? "inactive"
+          : s.role === 2 && live && !fullScope.has(s.code) ? "full_scope" : "not_listed";
+    return { code, message: DENIALS[code] };
+  }
+
   const iso = (ms) => new Date(ms).toISOString();
 
   // Initial load: configuration errors stop startup; an unreachable source
@@ -226,6 +247,8 @@ export async function createDataService({
     async principal(identity) {
       return verify(identity);
     },
+    /** Reason an identity is refused ({code, message, hint}); null when it is allowed. */
+    denial,
     async verifySession(identity, previous) {
       const p = await verify(identity);
       return p && previous?.staffCode === p.staffCode ? p : null;
