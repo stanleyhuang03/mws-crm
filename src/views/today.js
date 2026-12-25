@@ -229,9 +229,5 @@ root.addEventListener("input", (e) => {
   if (!node) return;
   if (S.searchStart != null) actions.length = S.searchStart;
   else S.searchStart = actions.length;
-  node.innerHTML = customersTable(
-    scope()
-      .slice()
-      .sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan),
-  );
+  node.innerHTML = customersTable(rankedCustomers());
 });

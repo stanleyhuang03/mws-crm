@@ -81,10 +81,10 @@ function tierRules() {
     amountLabel("<p>上年净采购额满 ", "<p>上年净出库额满 ") + access.meta.policy.keyAccountWan + " 万元列为大客户，制定年度计划。其余客户有已验证项目时列为重点培育，否则按常规服务跟进。</p><p>分级以公司审批为准。</p>",
   );
 }
+const rankedCustomers = () =>
+  scope().slice().sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan);
 function customerList() {
-  const rs = scope()
-    .slice()
-    .sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan);
+  const rs = rankedCustomers();
   const tabs =
     '<div class="seg tierTabs">' +
     ["全部", ...tierLabels]
