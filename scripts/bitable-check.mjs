@@ -151,6 +151,12 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
   );
   say(`上年基期：${dataset.dataQuality.priorYear ? "有" : "无"}${dataset.dataQuality.baseline ? "（" + dataset.dataQuality.baseline + "）" : ""}`);
   say(`跟进 ${vm.portfolio.length}，样品 ${vm.samples.length}`);
+  // A base whose last stage option is "won" never reaches the model's final
+  // stage (6): without a done mapping those cases stay open for good.
+  const eng = mapping.tables.engagements?.fields;
+  const top = eng?.stage?.map ? Math.max(...[...eng.stage.map.values()].filter(Number.isFinite)) : 6;
+  if (top < 6 && !eng.done)
+    say(`提示：engagements 的阶段最高映射到 ${top}，没有取值到达终点 6，也没有映射 done。成交的商机会一直触发阶段停滞提醒；请用 done 把结束状态（如成交）标为已结束。`);
 
   let signals = [];
   try {
