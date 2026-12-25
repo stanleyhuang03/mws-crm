@@ -338,6 +338,7 @@ export function buildViewModel(ds) {
     engineers: rd.map((s) => s.name),
     monthlyTargets: sellers.map((s) => s.monthlyTarget),
     periods: periodsFor(ds.asOf),
+    ...(ds.amountSource?.basis && { amountBasis: ds.amountSource.basis }),
     policy: structuredClone(ds.policy),
     // URLs stay server-side: the browser asks the server to open a flow.
     flows: Object.fromEntries(flows.map((f) => [f.name, { kind: f.kind, via: "server" }])),

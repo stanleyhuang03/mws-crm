@@ -193,6 +193,10 @@ function guideControl() {
   );
 }
 
+// A step with its copy in the words of the current amount source.
+function guideStep(step) {
+  return Object.fromEntries(Object.entries(step).map(([k, v]) => [k, typeof v === "string" ? sourceWords(v) : v]));
+}
 function openRoleGuide() {
   const role = S.role,
     steps = roleGuides[role];
@@ -207,7 +211,7 @@ function openRoleGuide() {
   };
   const show = () => {
     guideProgress.set(role, index);
-    const step = steps[index];
+    const step = guideStep(steps[index]);
     const last = index === steps.length - 1;
     dialog.innerHTML = `
       <header>

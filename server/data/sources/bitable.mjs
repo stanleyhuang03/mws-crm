@@ -512,7 +512,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
   // feeds them. A reload caused by events elsewhere (a visit record, an
   // approval) takes the aggregate of the last complete read; the data service
   // still reads everything when its TTL ends.
-  let lastOrders = null; // {rows, stats, errors, excluded, skipped}
+  let lastOrders = null; // {rows, stats, amountSource, errors, excluded, skipped}
   const touchesOrders = (e) =>
     e.tableId
       ? Object.keys(ORDER_TABLES).some((n) => mapping.tables[n]?.tableId === e.tableId)
@@ -769,16 +769,19 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
         exclude(e.table);
       }
       stats.orders = built.stats;
+      // The amounts are sales orders by order date, not shipments: wording follows.
+      stats.amountSource = { basis: "orders", excludedStatuses: [...(mapping.tables.orders.excludeStatuses ?? [])].sort() };
       tables.shipments = built.rows;
       delete tables.orders;
       delete tables.orderLines;
       const own = (o) => Object.fromEntries(Object.entries(o).filter(([name]) => ORDER_TABLES[name]));
       lastOrders = {
-        rows: built.rows, stats: built.stats, errors: errors.filter((e) => ORDER_TABLES[e.table]),
+        rows: built.rows, stats: built.stats, amountSource: stats.amountSource, errors: errors.filter((e) => ORDER_TABLES[e.table]),
         excluded: own(excluded), skipped: own(skipped),
       };
     } else if (reused) {
       stats.orders = reused.stats;
+      stats.amountSource = reused.amountSource; // still sales orders: the wording must not flip on a partial read
       tables.shipments = reused.rows;
       errors.push(...reused.errors);
       Object.assign(excluded, reused.excluded);

@@ -47,6 +47,11 @@ export function assemble(raw, { tenantKeys } = {}) {
   // Without one valid settings record there is no data date to derive from.
   if (report.fatal) return { report, dataset: report.dataset, vm: null };
   const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
+  // What the amounts are: Kingdee outbound net of returns, sales orders, or
+  // undeclared (a shipment aggregate as the model defines it). Labels and
+  // signal wording follow this; nothing is computed differently.
+  const amountSource = raw.stats?.kingdee?.shipments ? { basis: "net-shipments" } : raw.stats?.amountSource;
+  if (amountSource) dataset.amountSource = amountSource;
   return { report, dataset, vm: buildViewModel(dataset) };
 }
 
@@ -143,7 +148,6 @@ export async function createDataService({
     // The age of the oldest part, so reuse never outlives the TTL or the grace.
     const loadedAt = raw.reused ? entry.loadedAt : readAt;
     if (!raw.reused) loadMs = readAt - begun; // what the next complete read will take
-    if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
     entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, readAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = generation === started ? loadedAt + ttl : Math.min(loadedAt + ttl, readAt + debounce);

@@ -249,6 +249,15 @@ function buildContext({ dataset, viewmodel, asOf, policy }) {
     return { rows, ids: out };
   };
 
+  // Wording follows what the amounts are (dataset.amountSource, set by the
+  // pipeline). A base that reads sales orders must not say 出库; statuses the
+  // mapping leaves out (e.g. orders awaiting review) are named in the source.
+  const src = ds.amountSource;
+  const left = src?.excludedStatuses?.length ? `（不含${src.excludedStatuses.join("、")}）` : "";
+  const w = src?.basis === "orders"
+    ? { noun: "订单", none: "未下单", stopped: "停止下单", source: "销售订单" + left }
+    : { noun: "出库", none: "未出库", stopped: "停止出库", source: "金蝶出库" };
+
   return {
     ds, p, asOfStr, asOfDay,
     asOfMonth: y * 12 + (m - 1),
@@ -259,7 +268,8 @@ function buildContext({ dataset, viewmodel, asOf, policy }) {
     engagements: caseIds(ds.engagements, vm.portfolio),
     samples: caseIds(ds.samples, vm.samples),
     engineers: new Set((ds.staff ?? []).filter((s) => s?.engineer).map((s) => s.code)),
-    shipmentSource: "金蝶出库 · 截至 " + asOfStr,
+    shipmentSource: w.source + " · 截至 " + asOfStr,
+    w,
   };
 }
 
@@ -309,19 +319,19 @@ export function cliff(ctx, measures = measure(ctx)) {
     let late = false;
     if (x.cadence && x.cadence.daysSince > p.lateRatio * x.cadence.median) {
       late = true;
-      parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库`);
+      parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天${ctx.w.none}`);
     }
     const dec = decline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declineWindows, p.declinePct);
     if (dec?.fired)
-      parts.push(`近 ${dec.changes.length} 个月出库环比 ${dec.changes.map(pct).join("、")}` +
+      parts.push(`近 ${dec.changes.length} 个月${ctx.w.noun}环比 ${dec.changes.map(pct).join("、")}` +
         (dec.prorated ? `（本月按 ${ctx.dom}/${ctx.dim} 天折算）` : ""));
     const qd = quarterDecline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declinePct);
     if (qd?.fired)
-      parts.push(`近两个季度出库 ${fmtWan(qd.q[1])}、${fmtWan(qd.q[2])} 万元，较再前一季度 ${fmtWan(qd.q[0])} 万元 ${qd.changes.map(pct).join("、")}`);
+      parts.push(`近两个季度${ctx.w.noun} ${fmtWan(qd.q[1])}、${fmtWan(qd.q[2])} 万元，较再前一季度 ${fmtWan(qd.q[0])} 万元 ${qd.changes.map(pct).join("、")}`);
     const br = productBreadth(x.months, ctx.asOfMonth);
-    if (br.fired) parts.push(`${br.lost} 个常购品种近 3 个月停止出库（品种 ${br.prior}→${br.recent} 个）`);
+    if (br.fired) parts.push(`${br.lost} 个常购品种近 3 个月${ctx.w.stopped}（品种 ${br.prior}→${br.recent} 个）`);
     if (!parts.length) continue;
-    const who = x.key ? `重点客户（去年出库 ${fmtWan(x.priorYear)} 万元）` : `前 80% 营收客户（近 12 个月 ${fmtWan(x.t12)} 万元）`;
+    const who = x.key ? `重点客户（去年${ctx.w.noun} ${fmtWan(x.priorYear)} 万元）` : `前 80% 营收客户（近 12 个月 ${fmtWan(x.t12)} 万元）`;
     out.push(signal({
       kind: "cliff",
       salesId: ctx.salesIdOf.get(x.code),
@@ -355,7 +365,7 @@ export function replenish(ctx, measures = measure(ctx)) {
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
       severity: severe ? 3 : 2,
-      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
+      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天${ctx.w.none}${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有${ctx.w.noun}月份的平均额）。`,
       source: ctx.shipmentSource,
       action: `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
       flow: "拜访记录",
