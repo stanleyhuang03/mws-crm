@@ -369,7 +369,8 @@ export function createApp({
     if (!name || name.length > 32 || !customer || customer.length > 64 || CONTROL.test(customer))
       throw new HttpError(400, "参数无效");
     ctx.customer = customer;
-    ctx.note = name;
+    // The name comes from the browser: log it only when it is one of ours.
+    if (flows.registry.has(name)) ctx.note = name;
     try {
       const { url: target } = await flows.open(session, { name, customer, task });
       redirect(res, target);
@@ -464,7 +465,8 @@ export function createApp({
     try {
       if (typeof req.url !== "string" || !req.url.startsWith("/")) throw new HttpError(400, "请求无效");
       if (req.url.length > MAX_URL) throw new HttpError(414, "请求地址过长");
-      const url = new URL(req.url, "http://localhost");
+      // Appended, not resolved: "//" is a path here, never another host.
+      const url = new URL("http://localhost" + req.url);
       const route = routes.get(url.pathname);
       if (!route) throw new HttpError(404, "未找到");
       ctx.route = url.pathname;

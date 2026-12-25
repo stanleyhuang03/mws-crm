@@ -121,6 +121,19 @@ test("healthz exposes status only", async (t) => {
   assert.doesNotMatch(await r2.text(), /password/);
 });
 
+test("a request target that looks like another host is an unknown path, not an error", async (t) => {
+  const ctx = await setup();
+  t.after(ctx.close);
+  const { request } = await import("node:http");
+  const { port } = new URL((await ctx.req("/healthz")).url);
+  const status = (path) =>
+    new Promise((resolve, reject) =>
+      request({ host: "127.0.0.1", port, path }, (res) => (res.resume(), resolve(res.statusCode))).on("error", reject).end(),
+    );
+  for (const path of ["//", "/\\\\", "//evil.example/healthz", "//["]) assert.equal(await status(path), 404, path);
+  assert.ok(ctx.logs.every((l) => l.level !== "error"));
+});
+
 test("unauthenticated: navigation redirects, API and assets get 401", async (t) => {
   const ctx = await setup();
   t.after(ctx.close);

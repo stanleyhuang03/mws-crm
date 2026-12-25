@@ -22,6 +22,16 @@ const seconds = (raw, fallback, name) => {
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
 
+// What the log may say about a failure. Our own errors carry text without cell
+// values, tokens or response bodies. Any other error (a parser quotes the file
+// it read, the file system names a path) is logged by name and code only.
+const SAFE_ERRORS = new Set(["DataError", "BitableConfigError", "FeishuError", "KingdeeError"]);
+const describe = (e) => ({
+  error: String(e?.name ?? "Error"),
+  ...((SAFE_ERRORS.has(e?.name) || (e?.name === "Error" && e.code === undefined)) && { reason: e.message }),
+  ...(e?.code !== undefined && { code: e.code }),
+});
+
 /**
  * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
  * figures) -> view-model. Exported for tests and offline checks.
@@ -109,7 +119,7 @@ export async function createDataService({
         signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];
       } catch (e) {
         // Prompts are an aid; their failure must not take the workbench down.
-        log("data.signals_failed", { reason: e?.message ?? String(e) });
+        log("data.signals_failed", describe(e));
         signals = [];
       }
     }
@@ -125,7 +135,7 @@ export async function createDataService({
     inflight ??= refresh()
       .catch((e) => {
         failedAt = clock();
-        log("data.refresh_failed", { source: kind, reason: e?.message ?? String(e), code: e?.code });
+        log("data.refresh_failed", { source: kind, ...describe(e) });
         throw e;
       })
       .finally(() => {
