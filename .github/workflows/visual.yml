@@ -27,6 +27,16 @@ jobs:
           npm install --no-save --ignore-scripts --no-package-lock playwright@1.56.1
           fc-list :lang=zh | grep -q . || (sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk)
           fc-match 'sans:lang=zh-cn'
+      # Pull requests only: the weekly and manual runs use Chrome throughout.
+      # If the download stalls, the sweep falls back to Chrome and is just slower.
+      - name: Fetch headless shell for the button sweep
+        if: github.event_name == 'pull_request'
+        run: |
+          if timeout 60 node node_modules/playwright/cli.js install --only-shell chromium; then
+            echo "SWEEP_BROWSER_PATH=$(find ~/.cache/ms-playwright \( -name headless_shell -o -name chrome-headless-shell \) -type f | head -1)" >> "$GITHUB_ENV"
+          else
+            echo "::warning::未取得 headless shell，逐个点击改用 Chrome"
+          fi
       - name: Exercise demo only
         run: node scripts/visual.mjs
         env:
