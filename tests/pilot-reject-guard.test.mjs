@@ -149,3 +149,36 @@ test("负责人一格为空的客户同样按未分配保留", async () => {
   assert.equal(lead.meta.staff[lead.sales[0].p], "未分配");
   assert.ok(!(await svc.snapshot(await login("ou_a"))).sales.some((r) => r.client === "虚构客户0"));
 });
+
+// ---- 安全评审后的补充：提示的范围、未分配客户的可见范围、静默丢行 ----
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+test("员工服务入口不把数据层的错误原文写进标准输出（接线只在 fix-observability）", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "crm-guard-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const broken = join(dir, "directory.json");
+  await writeFile(broken, "虚构客户甲 13800000000");
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../server/main.mjs", import.meta.url))], {
+    env: {
+      PATH: process.env.PATH, CRM_BASE_URL: "http://localhost:8787", FEISHU_APP_ID: "cli_test", FEISHU_APP_SECRET: "secret-test",
+      FEISHU_TENANT_KEYS: "demo-tenant", SESSION_SECRET: "s".repeat(40), CRM_DATA_SOURCE: "fixture", CRM_ALLOW_FIXTURE: "1", PORT: "0",
+      CRM_STAFF_DIRECTORY: broken,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => child.kill("SIGKILL"));
+  let out = "";
+  await new Promise((resolve, reject) => {
+    child.on("exit", (code) => reject(Error("exited with " + code)));
+    for (const stream of [child.stdout, child.stderr])
+      stream.setEncoding("utf8").on("data", (chunk) => {
+        out += chunk;
+        if (out.includes('"listening"')) resolve();
+      });
+  });
+  assert.doesNotMatch(out, /虚构客户|138000|crm-guard-/);
+});
