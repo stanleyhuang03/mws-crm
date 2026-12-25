@@ -351,7 +351,7 @@ function quickRows(all) {
               : "";
             return cmd(
               () => detail(r),
-              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.shortName || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? "新商" : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.next || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.bucket === 1 ? "等待他人" : tasks.get(r.id)?.bucket === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
+              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.shortName || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? (r.type === 3 ? "项目" : "新商") : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.next || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.bucket === 1 ? "等待他人" : tasks.get(r.id)?.bucket === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
               "deskRow rec " + (stages ? "development" : "existing"),
             );
           })

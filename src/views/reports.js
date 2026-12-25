@@ -554,7 +554,7 @@ S.queue = 0;
 const routes = ["经营总览", "经销商经营", "终端客户经营"];
 const channels = ["经销渠道", "终端客户"],
   units = ["经销商", "终端"];
-const fresh = ["新经销商", "终端新项目"],
+const fresh = ["新经销商", "终端新项目", "经销商项目"],
   held = ["存量经销商", "已供货终端"];
 const labelsForWork = [
   "核实库存与补货",
@@ -854,7 +854,7 @@ function caseRows(rows) {
 }
 function caseDetail(r) {
   let task = S.role === 0 && inboxItems().find((x) => x.id === r.id),
-    k = kind(r),
+    k = r.type === 3 && r.ch === 1 ? 2 : kind(r), // a project on a dealer that already buys
     t = r.type,
     act = task?.next || advice(r),
     other =
