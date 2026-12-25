@@ -113,6 +113,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 - `scripts/build.mjs` 按 `parts` 数组的顺序读取 `src/*.js`，包进 `(function app(){ … })();`，生成 `dist/crm/app.js`。所有文件共享一个作用域，顶层名称不能重复。
 - 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`render`、`transport`。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
 - `caseRules.js` 是唯一带 `export` 的文件，构建时去掉 `export` 内联，测试可直接导入它。
+- `views/orderbook`（客户出库簿）排在 `views/accounts` 之前。
 - 新增视图文件要加入 `parts`。构建会用 `vm.Script` 做语法检查。
 - `src/catalog/matches.js` 是独立模块，不进闭包。
 - 静态演示：构建同时生成 `demo/role-N.json` 和 `demo/account-ID.json`，演示信号由真实规则（`signals.mjs`）在构建时计算。

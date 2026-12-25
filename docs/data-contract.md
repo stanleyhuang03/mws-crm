@@ -92,6 +92,21 @@
 | meta.dataQuality.priorYear | 存在不晚于「asOf 前 12 个月」的出库才为 true；否则 old 置 [0,0]，界面显示「无基期」 |
 | meta.dataQuality.baseline | 固定为 `"prorated"`（仅出库推导路径），表示上年基期按折算口径 |
 
+**客户出库簿（sales.orderBook）。** 提供 shipments 时，每个客户行另带 `orderBook`（`server/data/orderbook.mjs`），客户没有年度计划等更完整的资料时，它是客户详情的默认主体。只读 amount、orders、lastOrderDate，不读价格、数量和成本；随客户行按岗位范围裁剪。
+
+| 字段 | 规则 |
+| --- | --- |
+| months | 截至 asOf 所在月的最近 6 个自然月；数据集最早有记录的月份之前不列（未知，不是零） |
+| rows[].name / amounts | 窗口内有发生额的产品，按窗口合计从大到小取前 6 个；amounts 与 months 对齐，千元 |
+| rest.count / amounts | 其余产品的个数与逐月合计 |
+| totals | 全部产品逐月合计 |
+| lastDate | 不晚于 asOf 的最近一次订单日期，与 sales.age 同源 |
+| rhythmDays / rhythmOrders | 惯常间隔天数及所依据的笔数，直接调用提示规则的 `cadence()`，与「惯常 N 天」一致；月汇总无法还原逐笔日期，界面标「推算」 |
+| usual.amount / months | 常月：近 12 个完整月（不含当月，不早于数据起点和该客户首次出库月）的月合计中位数；不足 3 个完整月不给 |
+| stopped[] | 买过后停购：此前至少 2 个月买过、最近 3 个月没有再买的产品（最多回看 12 个月，至多 5 个）；整户近 3 个月都没有出库时不逐个产品列出 |
+
+没有 shipments 的数据集（演示）没有这个字段，客户详情保持原样。界面上的来源写法随 `meta.amountBasis`：订单汇总写「金蝶销售订单」，净出库写「金蝶出库」。
+
 **折算口径。** 本期数字是月初/季初至 asOf 的累计，而月度汇总无法切到日，所以上年基期按相同的已过比例折算：已过天数占比 = asOf 日 ÷ 上年同月天数（上限 1）；asOf 是月末最后一天时占比为 1（如 2 月 29 日对上年 2 月 28 日按整月）。例：asOf 为 12 月 15 日，上年 12 月 62 千元计 62 × 15/31 = 30；上年 10、11 月整月计入季度。折算假设上年同月内出库均匀分布，大单集中的月份会有偏差；需要精确同日对比时须提供日度汇总。演示数据（fixture）不走此路径，不带 baseline 标记。
 
 未纳入经营分析（reported=false）的产品仍计入客户金额。约 1,400 客户×36 月×数个产品族 ≈ 15 万行，按客户一次分桶，线性时间。未提供 shipments 时 priorYear 取 settings（默认 false）。

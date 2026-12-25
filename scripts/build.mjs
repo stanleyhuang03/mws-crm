@@ -26,6 +26,7 @@ const parts = [
   "views/growth",
   "views/commercial",
   "views/inbox",
+  "views/orderbook",
   "views/accounts",
   "views/today",
   "views/reports",
