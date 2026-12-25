@@ -27,6 +27,10 @@ const tile = (app, title) => {
   const b = app.buttons().find((x) => x.cls.split(" ").includes("tile") && x.label.startsWith(title));
   return b && { ...b, cells: cellsOf(b.label) };
 };
+// A staff snapshot declares which optional sources exist (meta.has), and a tile
+// whose whole source is absent is not drawn at all (src/presence.js). Without
+// the declaration (the demo snapshot) the tile is drawn and must read 暂无.
+const undeclared = (snap) => ({ ...snap, meta: { ...snap.meta, has: undefined } });
 const listRows = (app) => {
   app.S.limit = 1e6;
   app.draw();
@@ -165,9 +169,13 @@ test("源表没有补货间隔时，补货偏晚显示暂无而不是 0 户", as
   assert.doesNotMatch(app.text(), /undefined|NaN/);
   assert.match(app.text(), /惯常 \d+ 天补货/, "each row carries the reason shown on the card");
 
-  // No interval field and no signals: nothing can be said.
+  // No interval field and no signals: nothing can be said. The source is
+  // declared absent, so the tile is not drawn; undeclared, it reads 暂无.
   const { signals: _none, ...bare } = withSignals;
   app = await mount(bare);
+  board(app, 1, 0);
+  assert.equal(tile(app, "补货偏晚客户"), undefined, "no source at all: no tile");
+  app = await mount(undeclared(bare));
   board(app, 1, 0);
   t = tile(app, "补货偏晚客户");
   assert.equal(t.cells[1], "暂无", t.label);
@@ -211,8 +219,22 @@ test("源表没有用量、库存或价格时，对应卡片显示暂无", async
       delete m.price;
     }
   });
+  // Declared absent (staff): none of these tiles or cards is drawn.
   for (const role of [1, 2]) {
     const app = await mount(await w.snapshot(w.first(role)));
+    for (const [track, name] of [[2, "用量下降"], [1, "需优先补货"], [0, "价格实现率"]]) {
+      board(app, role, track);
+      assert.equal(tile(app, name), undefined, name + " 不应出现");
+    }
+  }
+  const declared = await mount(await w.snapshot(w.first(0)));
+  for (const [track, name] of [[1, "应补未补"], [2, "用量下降"]]) {
+    declared.openPage("home", track);
+    assert.equal(declared.buttons().some((b) => b.cls.split(" ").includes("kpi") && b.label.startsWith(name)), false, name + " 不应出现");
+  }
+  // Undeclared: drawn, and 暂无 instead of a confident zero.
+  for (const role of [1, 2]) {
+    const app = await mount(undeclared(await w.snapshot(w.first(role))));
     board(app, role, 2);
     let t = tile(app, "用量下降");
     assert.equal(t.cells[1], "暂无", t.label);
@@ -227,7 +249,7 @@ test("源表没有用量、库存或价格时，对应卡片显示暂无", async
       assert.deepEqual(t.cells.slice(1), ["暂无", "成交价或指导价不全"], t.label);
     }
   }
-  const rep = await mount(await w.snapshot(w.first(0)));
+  const rep = await mount(undeclared(await w.snapshot(w.first(0))));
   for (const [track, name, why] of [[1, "应补未补", "暂无库存记录"], [2, "用量下降", "暂无用量记录"]]) {
     rep.openPage("home", track);
     const card = rep.buttons().find((b) => b.cls.split(" ").includes("kpi") && b.label.startsWith(name));

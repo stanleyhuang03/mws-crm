@@ -214,6 +214,28 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | samples.hours | 需要任务登记工时 |
 | 矩阵 basis/question/next、branch | 演示由 demo/catalog.mjs 合成，生产须来自拜访或技术记录 |
 
+## 来源是否存在（meta.has）
+
+试点底座只提供模型的一部分。某个来源整个不存在时，靠它计算的页面、菜单、面板和卡片不显示，不显示零、空白或点不进去的菜单。是否存在由服务端按整个数据集判定（`server/data/presence.mjs`），随 `meta.has` 下发；只有固定名称的布尔值，不含计数、编码和单元格内容。前端只读这个判定（`src/presence.js`），不从空数组推断：「我名下今天没有」照常显示，「来源不存在」才不显示。演示快照不带 `meta.has`，等同于全部存在。
+
+| 名称 | 为 true 的条件 | 为 false 时不显示 |
+| --- | --- | --- |
+| shipments | 有出库（或订单汇总）月汇总行 | — |
+| caseTasks | 有跟进任务 | 待办事项菜单、首页「今天要办」 |
+| customerTasks | 有客户级下一步 | —（待办页能列出客户级下一步时，可作为待办来源） |
+| catalog | 有成品关联 | 「成品 × 我方产品」入口 |
+| families、customerTargets | 有产品族明细；客户有月、季目标 | 经营分析的交叉销售；两者都有才显示增长分析 |
+| dealerPlans、terminalUsage | 有经销商经营计划；终端存量跟进带用量 | 经营分析的覆盖区域／应用场景；终端看板的用量卡片和面板、首页「存量异常」 |
+| dealerStock | 经销商存量跟进带库存或动销 | 经销商看板的库存卡片和面板、首页「存量异常」和「应补未补」 |
+| price | 客户指标同时有指导价和成交价 | 价格实现率、价格执行清单、详情中的三行价格 |
+| interval | 客户指标有补货间隔和晚于惯例天数 | 「补货偏晚客户」卡片 |
+| trends | 有逐日趋势点 | 趋势面板 |
+| dealerDev、projects | 有经销商开发、终端项目 | 新商开发、商机漏斗菜单及对应的转化卡片 |
+| stageDays、production | 跟进带阶段停留天数、首次量产日期 | 业务员「本月新增」卡片 |
+| samples、sampleHours、sampleOrders | 有试样；试样带工时；试样带首单与复购出库 | 工时卡片、工时面板和工时行；新品商业化菜单 |
+
+本机制只决定显示与否，不生成任何「请补充」类待办（约束 9）。范围和策略开关不变：`meta.has` 对四个岗位相同，它描述数据集，不描述某个人的客户。
+
 ## 飞书事实核对
 
 已按 open.feishu.cn「查询记录」与「多维表格记录数据结构」核对：分页上限 500、`has_more`/`page_token`；`user_id_type` 默认 open_id；文本为 `[{type,text}]`，数字为 number，单选为字符串，多选为字符串数组，日期为毫秒时间戳，复选框为布尔，人员为 `[{id,name,…}]`，超链接为 `{link,text}`，关联为 `{link_record_ids}`，公式与查找引用为 `{type,value:[…]}`；字段名错误码 1254045、table_id 不存在 1254041 等。

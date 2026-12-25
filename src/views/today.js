@@ -98,6 +98,7 @@ function monthlyGoal() {
  </section>`;
 }
 function agenda(items) {
+  if (!inboxSource()) return "";
   if (!hasInboxData()) return panel("今天要办", "暂无待办数据。");
   const open = (ticket = null) => {
     Object.assign(S, freshPage(), { page: "inbox", todayOnly: true, ticket });
@@ -148,7 +149,7 @@ function channelPulse(rs, risks) {
     last = prev(rs);
   return `<section class="pulse">
  ${cmd(() => openPage("plans"), "<span>" + frontLabel[S.track - 1] + amountLabel(" · 本月订单</span>", " · 本月净出库额</span>") + icon("right") + "<strong>" + money(orders) + " <small>万</small></strong><small>同比 " + delta(orders, last) + "</small>", "orderLink")}
- ${cmd(
+ ${!present(S.track === 1 ? "dealerStock" : "terminalUsage") ? "" : cmd(
    () => {
      S.riskOnly = !S.riskOnly;
      draw();
@@ -160,7 +161,7 @@ function channelPulse(rs, risks) {
    "riskToggle",
    'aria-expanded="' + !!S.riskOnly + '"',
  )}
- ${S.riskOnly ? (risks.map((r) => cmd(() => detail(r), "<span>" + esc(r.client) + "</span><small>" + esc(block(r)) + "</small>", "riskLine")).join("") || "<small>暂无异常</small>") : ""}
+ ${S.riskOnly && present(S.track === 1 ? "dealerStock" : "terminalUsage") ? (risks.map((r) => cmd(() => detail(r), "<span>" + esc(r.client) + "</span><small>" + esc(block(r)) + "</small>", "riskLine")).join("") || "<small>暂无异常</small>") : ""}
  </section>`;
 }
 function contactToday(customers, signals) {

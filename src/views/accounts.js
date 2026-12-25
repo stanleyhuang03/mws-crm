@@ -166,7 +166,7 @@ function customersTable(rs) {
 // screen state while inspecting an application and release stale requests.
 let unmountCatalog = null;
 function catalogButton(r) {
-  if (!r || r.rd) return "";
+  if (!r || r.rd || !present("catalog")) return "";
   return cmd(
     () => {
       S.catalogId = r.id;
