@@ -119,7 +119,7 @@ export async function createDataService({
       landing = computeLanding({ dataset, viewmodel: vm });
     } catch (e) {
       // Like the prompts: an aid whose failure must not take the workbench down. The block is then absent.
-      log("data.landing_failed", { reason: e?.message ?? String(e) });
+      log("data.landing_failed", { reason: typeof e?.code === "string" ? e.code : (e?.name ?? "Error") });
     }
     const loadedAt = clock();
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
