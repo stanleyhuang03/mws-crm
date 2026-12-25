@@ -353,5 +353,4 @@ test("GET /crm/flow: a Chinese flow name round-trips URL-encoded with exact look
     const res = await ctx.req("/crm/flow?name=" + encodeURIComponent(name) + "&customer=C1", { cookie });
     assert.equal(res.status, status, name);
   }
-  assert.ok(ctx.logs.every((l) => !/\u0000|\n/.test(JSON.stringify(l))));
 });

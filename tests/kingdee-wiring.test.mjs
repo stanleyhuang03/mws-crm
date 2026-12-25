@@ -252,21 +252,34 @@ test("独立抽样只返回校验状态，无样本非成功，错组织、空�
       checks: { customers: { count, verified } },
     });
   }
+  // One bad row through the CLI for its output, the rest in this process.
+  const fail = sample([row.with(2, 1)]);
+  assert.equal(fail.status, 1);
+  assert.deepEqual(JSON.parse(fail.stderr), {
+    stage: "sample",
+    ok: false,
+    reason: "DATA",
+  });
+  assert.equal(fail.stdout, "");
   for (const [col, invalid] of [
     [0, null],
     [1, "ORG2"],
     [2, ""],
-    [2, 1],
     [3, ""],
   ]) {
-    const fail = sample([row.with(col, invalid)]);
-    assert.equal(fail.status, 1);
-    assert.deepEqual(JSON.parse(fail.stderr), {
-      stage: "sample",
-      ok: false,
-      reason: "DATA",
+    const fetchImpl = async (url) => {
+      if (url.includes("LoginByAppSecret"))
+        return Response.json({
+          LoginResultType: 1,
+          Context: context,
+          KDSVCSessionId: "example-session",
+        });
+      if (url.includes("Logout")) return Response.json(true);
+      return Response.json([row.with(col, invalid)]);
+    };
+    await assert.rejects(sampleKingdee(settings, { fetchImpl }), {
+      code: "DATA",
     });
-    assert.equal(fail.stdout, "");
   }
   const missing = sample([row], { KINGDEE_EXPECTED_DATA_CENTER_NAME: "" });
   assert.equal(missing.status, 1);

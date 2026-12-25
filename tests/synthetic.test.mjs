@@ -5,11 +5,15 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { generate, datasetHash, createSyntheticSource } from "../server/data/sources/synthetic.mjs";
 import { validateDataset } from "../server/data/schema.mjs";
+import { buildViewModel } from "../server/data/viewmodel.mjs";
+import { computeSignals } from "../server/data/signals.mjs";
 import { createDataService } from "../server/data/service.mjs";
 import { assemble } from "../scripts/build.mjs";
 
+// The slowest step of the suite: keep every full-size test in this file so it runs once.
 const full = generate(); // defaults: seed 7, 1400 customers, 36 months, asOf 2026-12-15
 const { tables, manifest } = full;
+const report = validateDataset(full);
 const asOf = manifest.options.asOf;
 const day = (iso) => Date.parse(iso + "T00:00:00Z") / 86_400_000;
 const shipmentsOf = (code) => tables.shipments.filter((s) => s.customerCode === code);
@@ -24,7 +28,6 @@ test("同一种子得到完全相同的数据，不同种子不同", async () =>
 });
 
 test("默认规模通过 validateDataset 且零错误", () => {
-  const report = validateDataset(full);
   assert.equal(report.fatal, false);
   assert.deepEqual(report.errors, []);
   assert.equal(report.dataset.customers.length, 1400);
@@ -138,16 +141,38 @@ test("80 个客户：数据服务 → 一线业务快照 → 首页渲染无 und
   }
 });
 
-test("停单的重点客户被规则识别（若 signals 模块存在）", async (t) => {
-  let computeSignals;
-  try {
-    ({ computeSignals } = await import("../server/data/signals.mjs"));
-  } catch {
-    return t.skip("server/data/signals.mjs 不存在");
+// Signal rules on the full-size dataset.
+const { dataset } = report;
+const signals = computeSignals({
+  dataset, viewmodel: buildViewModel(dataset), asOf: dataset.asOf, policy: { keyAccountWan: dataset.policy.keyAccountWan },
+});
+const codes = dataset.customers.map((c) => c.code).sort();
+const about = (event) => signals.filter((s) => s.salesId === codes.indexOf(manifest.events[event].customerCode));
+
+test("synthetic seed 7: cliff list is short and credible, the stopped key account is caught", () => {
+  const cliffs = signals.filter((s) => s.kind === "cliff");
+  const share = cliffs.length / dataset.customers.length;
+  assert.ok(share >= 0.005 && share <= 0.035, `cliff share ${(share * 100).toFixed(1)}%`);
+  for (const s of signals) {
+    const m = /惯常 (\d+) 天/.exec(s.reason);
+    if (m) assert.ok(+m[1] >= 3, s.reason);
   }
-  const { assemble: pipeline } = await import("../server/data/service.mjs");
-  const { dataset, vm } = pipeline(full);
-  const signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy.signals ?? {} });
-  const id = vm.sales.findIndex((r) => r.client === tables.customers.find((c) => c.code === manifest.events.keyAccountStop.customerCode).name);
-  assert.ok(signals.some((s) => s.kind === "cliff" && s.salesId === id && s.severity === 3));
+  const stop = about("keyAccountStop").find((s) => s.kind === "cliff");
+  assert.ok(stop, "key account silent for 40 days");
+  assert.equal(stop.severity, 3);
+  assert.match(stop.reason, /已 40 天未出库/);
+});
+
+test("synthetic seed 7: a dealer far beyond its rhythm but outside the key set still gets a card", () => {
+  const card = about("dealerLate");
+  assert.equal(card.length, 1);
+  assert.equal(card[0].kind, "replenish");
+  assert.equal(card[0].severity, 3);
+  assert.match(card[0].reason, /已 90 天未出库，已严重超期/);
+});
+
+test("synthetic seed 7: a steady ~40% decline over two quarters is caught", () => {
+  const card = about("decline").find((s) => s.kind === "cliff");
+  assert.ok(card);
+  assert.match(card.reason, /近两个季度出库 [\d.]+、[\d.]+ 万元，较再前一季度 [\d.]+ 万元 −\d+%、−\d+%/);
 });
