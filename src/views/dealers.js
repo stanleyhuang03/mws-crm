@@ -17,7 +17,6 @@ function dealerPlans() {
       a < b ? "还差 " + wan(b - a) : a > b ? "超出 " + wan(a - b) : "已达目标";
   const p = plans.find((x) => x.r.id === S.plan);
   const footer = "截至 " + shortDate;
-  if (!p) return customerList();
   const {
     policy,
     launchOutlets: launch,
