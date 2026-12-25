@@ -30,7 +30,7 @@
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步。可直接运行的脚本用 `is-main.mjs` 的 `isMain(import.meta.url)` 判断自己是否是入口，不要比较路径字符串，也不要用 `import.meta.main`（需要 Node 24.2） |
+| `scripts/` | `build.mjs` 构建、`quiet-reporter.mjs` 精简测试输出、`test-changed.mjs` 按改动选测试、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步。可直接运行的脚本用 `is-main.mjs` 的 `isMain(import.meta.url)` 判断自己是否是入口，不要比较路径字符串，也不要用 `import.meta.main`（需要 Node 24.2） |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
 | `evals/` | 编码代理的评测题，见 [说明](evals/README.md)。`npm test` 不运行，也不进构建和镜像 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
@@ -59,8 +59,10 @@
 
 ```sh
 npm test            # 全部测试（node --test tests/*.test.mjs）
+npm run test:quiet  # 同一套测试，只输出失败详情；编码代理用这个
 npm run dev         # 静态演示 http://127.0.0.1:4173/crm/
 npm run build       # 只构建 dist/crm/
+npm run test:changed  # 开发中用：只跑受改动影响的测试，通过时只输出摘要；可加 -- <文件>，--list 只列出不运行
 npm run serve:staff # 员工服务，环境变量见 docs/deploy.md
 node scripts/generate-dataset.mjs            # 打印模拟数据行数与哈希
 node scripts/bench.mjs --iterations 1        # 性能预算检查，超预算退出码 1
