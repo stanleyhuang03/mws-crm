@@ -142,7 +142,8 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
       ? `出库月汇总 ${dataset.shipments.length} 行，覆盖 ${months.length} 个月` + (months.length ? `（${months[0]} 至 ${months.at(-1)}）` : "")
       : "出库月汇总：未提供",
   );
-  say(`上年基期：${dataset.dataQuality.priorYear ? "有" : "无"}${dataset.dataQuality.baseline ? "（" + dataset.dataQuality.baseline + "）" : ""}`);
+  const dq = dataset.dataQuality, yes = (v) => (v ? "有" : "无");
+  say(`上年基期：月 ${yes(dq.priorYear)}${dq.priorYearQuarter === undefined ? "" : " · 季 " + yes(dq.priorYearQuarter) + " · 上一完整自然年 " + yes(dq.priorCalendarYear)}${dq.historyFrom ? " · 出库历史自 " + dq.historyFrom : ""}${dq.baseline ? "（" + dq.baseline + "）" : ""}`);
   say(`跟进 ${vm.portfolio.length}，样品 ${vm.samples.length}`);
 
   let signals = [];

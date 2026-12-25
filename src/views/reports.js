@@ -1073,7 +1073,9 @@ function managerFocus(rs) {
   const cards = facts([
     [amountLabel("本期订单", "本期净出库额"), rs.length ? fmtWan(a / 10) : "暂无", "同比 " + delta(a, prev(rs))],
     ["目标达成", pct(a, g), "时间进度 " + pct(pace())],
-    ["大客户", core.length + " 户", amountLabel("订单占比 ", "净出库额占比 ") + pct(total(core), a)],
+    tiersKnown()
+      ? ["大客户", core.length + " 户", amountLabel("订单占比 ", "净出库额占比 ") + pct(total(core), a)]
+      : ["大客户", "暂无", historyNote()],
   ]);
   const toggle = cmd(() => {
     S.expandSales = !S.expandSales;

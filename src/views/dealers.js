@@ -89,14 +89,14 @@ function dealerPlans() {
       ["来源", "计划增量", "同期净增", "下一步", "负责人", "截止日"],
       (p.growth ?? []).map((line) => [
         esc(line.source),
-        baseline(Number.isFinite(line.planned) ? wan(line.planned) : "暂无"),
-        baseline(Number.isFinite(line.credited) ? wan(line.credited) : "暂无"),
+        baselineAt(1, Number.isFinite(line.planned) ? wan(line.planned) : "暂无"),
+        baselineAt(1, Number.isFinite(line.credited) ? wan(line.credited) : "暂无"),
         esc(line.action),
         lead,
         esc(line.due),
       ]),
     ) +
-      '<p class="mut">'+baseline('本季同期净增 '+wan(Number.isFinite(prior)?inc:null)+' · 上年整季 '+wan(base))+'</p>',
+      '<p class="mut">'+baselineAt(1, '本季同期净增 '+wan(Number.isFinite(prior)?inc:null)+' · 上年整季 '+wan(base))+'</p>',
     openFlow("拜访记录", { customer: r.id }),
   );
   const box = (x) => (x == null ? "未报" : x + " 箱");

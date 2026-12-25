@@ -232,6 +232,6 @@ root.addEventListener("input", (e) => {
   node.innerHTML = customersTable(
     scope()
       .slice()
-      .sort((a, b) => tierOf(a) - tierOf(b) || b.priorYearWan - a.priorYearWan),
+      .sort(byTier),
   );
 });

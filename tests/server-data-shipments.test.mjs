@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { deriveFromShipments, buildShipments, elapsedShare } from "../server/data/shipments.mjs";
+import { deriveFromShipments, buildShipments, elapsedShare, historyCoverage } from "../server/data/shipments.mjs";
 import { fixtureTables } from "../server/data/sources/fixture.mjs";
 import { assemble } from "../server/data/service.mjs";
 
@@ -36,9 +36,13 @@ test("shipments: month, quarter, prior-year periods and prior calendar year", ()
     ["C", "2026-03", 8, "M07"], // catalog-only product still counts as revenue
   ]));
   assert.deepEqual(figures(d, "A"), { now: [10, 18], old: [3.387, 6.387], priorYearWan: 11.4, isNew: false });
-  assert.deepEqual(figures(d, "B"), { now: [0, 0], old: [0, 0], priorYearWan: 0, isNew: true }, "no shipments");
+  assert.deepEqual(figures(d, "B"), { now: [0, 0], old: [0, 0], priorYearWan: 0, isNew: false }, "no shipments: never bought, so not a new customer");
   assert.deepEqual(figures(d, "C"), { now: [0, 0], old: [0, 0], priorYearWan: 0, isNew: true }, "first bought this year");
   assert.equal(d.dataQuality.priorYear, true);
+  assert.deepEqual(
+    [d.dataQuality.priorYearQuarter, d.dataQuality.priorCalendarYear, d.dataQuality.historyFrom],
+    [true, true, "2024-12"],
+  );
   assert.equal(d.dataQuality.baseline, "prorated");
   assert.equal(d.customerMetrics[0].ageDays, undefined, "no order date: age stays absent");
 });
@@ -57,10 +61,73 @@ test("shipments: year boundary and leap day", () => {
 test("shipments: no shipment older than 12 months means no baseline", () => {
   const d = deriveFromShipments(dataset("2026-12-15", [["A", "2026-01", 5], ["A", "2026-12", 3], ["B", "2026-12", 2]]));
   assert.equal(d.dataQuality.priorYear, false);
-  assert.deepEqual(figures(d, "A"), { now: [3, 3], old: [0, 0], priorYearWan: 0, isNew: true });
+  // Nothing is known about last year: no amount (not 0) and nobody is "new".
+  assert.deepEqual(figures(d, "A"), { now: [3, 3], old: [0, 0], priorYearWan: undefined, isNew: false });
   assert.deepEqual(figures(d, "B").old, [0, 0]);
+  assert.deepEqual(
+    [d.dataQuality.priorYearQuarter, d.dataQuality.priorCalendarYear, d.dataQuality.historyFrom],
+    [false, false, "2026-01"],
+  );
   const edge = deriveFromShipments(dataset("2026-12-15", [["A", "2025-12", 3]]));
   assert.equal(edge.dataQuality.priorYear, true, "exactly 12 months back is a baseline");
+});
+
+// Regression: one shipment at or before the baseline month used to switch the
+// baseline on for the month, the quarter and the prior calendar year at once.
+// With history from 2025-11 the quarter was compared with two of its three
+// prior-year months, and "last year's net amount" held two months.
+test("shipments: a baseline counts only when history covers the whole comparison period", () => {
+  const rows = (from) =>
+    ["2025-01", "2025-06", "2025-09", "2025-10", "2025-11", "2025-12", "2026-10", "2026-11", "2026-12"]
+      .filter((m) => m >= from).map((m) => ["A", m, 31]);
+  const at = (from) => {
+    const d = deriveFromShipments(dataset("2026-12-15", rows(from)));
+    return { q: d.dataQuality, ...figures(d, "A") };
+  };
+  const full = at("2025-01");
+  assert.deepEqual(full.old, [15, 77], "31 × 15/31, and Oct + Nov + 15/31 of Dec");
+  assert.equal(full.priorYearWan, 18.6);
+  assert.deepEqual([full.q.priorYear, full.q.priorYearQuarter, full.q.priorCalendarYear], [true, true, true]);
+
+  // History begins in the quarter's first month last year: month and quarter hold, the year does not.
+  const fromOctober = at("2025-10");
+  assert.deepEqual(fromOctober.old, [15, 77]);
+  assert.equal(fromOctober.priorYearWan, undefined, "three months are not last year's net amount");
+  assert.equal(fromOctober.isNew, false);
+  assert.deepEqual([fromOctober.q.priorYear, fromOctober.q.priorYearQuarter, fromOctober.q.priorCalendarYear], [true, true, false]);
+
+  // History begins part-way through last year's quarter: the old code gave [15, 46] here.
+  for (const from of ["2025-11", "2025-12"]) {
+    const cut = at(from);
+    assert.deepEqual(cut.old, [15, 0], from + ": the month baseline is whole, the quarter baseline is not");
+    assert.deepEqual([cut.q.priorYear, cut.q.priorYearQuarter, cut.q.priorCalendarYear], [true, false, false], from);
+    assert.equal(cut.q.historyFrom, from);
+    assert.equal(cut.priorYearWan, undefined);
+  }
+
+  // About five months of history (the pilot): nothing to compare with.
+  const pilot = at("2026-08");
+  assert.deepEqual(pilot.old, [0, 0]);
+  assert.deepEqual([pilot.q.priorYear, pilot.q.priorYearQuarter, pilot.q.priorCalendarYear], [false, false, false]);
+  assert.equal(pilot.isNew, false, "short history must not turn every customer into a new customer");
+});
+
+test("shipments: coverage flags at period boundaries", () => {
+  const ix = (ym) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
+  // First month of a quarter: month and quarter need the same month.
+  assert.deepEqual(historyCoverage(ix("2025-10"), "2026-10-20"), { month: true, quarter: true, year: false });
+  // January: last year's January covers the month, the quarter and the calendar year.
+  assert.deepEqual(historyCoverage(ix("2026-01"), "2027-01-05"), { month: true, quarter: true, year: true });
+  assert.deepEqual(historyCoverage(ix("2026-02"), "2027-03-31"), { month: true, quarter: false, year: false });
+  assert.deepEqual(historyCoverage(Infinity, "2026-12-15"), { month: false, quarter: false, year: false });
+});
+
+test("shipments: a supplied prior-year amount is not kept when history cannot support it", () => {
+  const d = deriveFromShipments(dataset("2026-12-15", [["A", "2026-08", 5], ["A", "2026-12", 3]]));
+  assert.equal(Object.hasOwn(d.customers[0], "priorYearNetWan"), false, "the synced 999 must not survive");
+  assert.equal(Object.hasOwn(d.dataQuality, "historyFrom"), true);
+  const empty = deriveFromShipments(dataset("2026-12-15", []));
+  assert.equal(Object.hasOwn(empty.dataQuality, "historyFrom"), false, "no shipments: no start month");
 });
 
 test("shipments: absent table leaves supplied figures alone", () => {
@@ -73,6 +140,7 @@ test("shipments: end to end through validation and the view-model", () => {
   raw.tables.shipments = [
     { customerCode: "K0000", productCode: "M01", month: "2026-12", amount: 30, orders: 2, lastOrderDate: "2026-12-10" },
     { customerCode: "K0000", productCode: "M02", month: "2025-12", amount: 20, orders: 1 },
+    { customerCode: "K0000", productCode: "M02", month: "2025-01", amount: 5, orders: 1 }, // history covers all of last year
     { customerCode: "K0001", productCode: "M01", month: "2027-01", amount: 1, orders: 1 }, // after asOf
     { customerCode: "K0001", productCode: "M99", month: "2026-01", amount: 1, orders: 1 },
   ];
@@ -84,7 +152,11 @@ test("shipments: end to end through validation and the view-model", () => {
   assert.deepEqual(vm.sales[0].now, [30, 30]);
   assert.deepEqual(vm.sales[0].old, [9.677, 9.677], "20 × 15/31");
   assert.equal(vm.meta.dataQuality.baseline, "prorated");
-  assert.equal(vm.sales[0].priorYearWan, 2);
+  assert.equal(vm.sales[0].priorYearWan, 2.5);
+  assert.deepEqual(
+    [vm.meta.dataQuality.priorYearQuarter, vm.meta.dataQuality.priorCalendarYear, vm.meta.dataQuality.historyFrom],
+    [true, true, "2025-01"],
+  );
   assert.deepEqual(vm.sales[1].now, [0, 0]);
   assert.equal(vm.meta.dataQuality.priorYear, true);
 });

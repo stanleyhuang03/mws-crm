@@ -46,7 +46,11 @@
  *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.
  * @property {string[]} flowHosts  hostnames allowed in direct flow URLs
  * @property {Features} features  policy gates; a gated field is REMOVED server-side when its gate is off
- * @property {{priorYear:boolean, baseline?:"prorated"}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure.
+ * @property {{priorYear:boolean, priorYearQuarter?:boolean, priorCalendarYear?:boolean, historyFrom?:string, baseline?:"prorated"}} dataQuality
+ *   priorYear=false: history does not reach the same month last year, show 无基期 instead of a month year-over-year figure.
+ *   priorYearQuarter=false: history does not cover the whole same quarter last year (无基期 for quarter comparisons).
+ *   priorCalendarYear=false: history does not cover the whole prior calendar year (上年净额, 大客户, 本年新增 are unknown).
+ *   The last two exist only on the shipment-derived path; when absent they follow priorYear. historyFrom: earliest shipment month "YYYY-MM".
  *   baseline="prorated" (set when figures are derived from shipments, server/data/shipments.mjs): month/quarter are
  *   to-date, and the prior-year month matching the current partial month counts by days elapsed / days in that month
  * @property {string} [loadedAt]  staff only: when the server last read the sources
