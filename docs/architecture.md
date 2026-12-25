@@ -41,7 +41,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 3. 业务员在飞书表单中提交。预填值可被修改，服务端只信任 `crm_ref`。
 4. 飞书推送 `drive.file.bitable_record_changed_v1` 到 `POST /crm/feishu/events`。服务端先回 200，再异步按记录 ID 回读记录，核对 `crm_ref` 和提交人 open_id（多个流程共用一张表时由 `crm_ref` 决定所属流程），台账改为 `submitted`；非本人提交记为 `rejected_submitter`。
 5. 审批类流程通过 `approval_instance` 事件按 `uuid = crm_ref` 更新为 `approved`/`rejected`/`canceled`/`reverted`。状态只升不降，乱序到达不会回退。
-6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。
+6. 台账变化或任何相关事件都调用 `data.invalidate()`，去抖后重新读取数据源。订单与订单明细占绝大部分分页，事件未涉及这两张表时沿用上次完整读取的出库汇总，其余表照常重读。TTL 到期一律完整读取。
 7. 漏收事件时，对账任务每 `CRM_FLOW_RECONCILE_MINUTES` 分钟重读被监听的表，补上仍为 `opened` 的提交。超过 24 小时未提交记为 `expired`。
 
 `GET /crm/flows` 返回本人最近 7 天的流程记录。

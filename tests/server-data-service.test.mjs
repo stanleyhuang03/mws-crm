@@ -113,6 +113,50 @@ test("invalidate: an event during a load schedules a prompt reload", async () =>
   assert.equal(h.source.loads, 3);
 });
 
+test("invalidate: the source hears which events caused a reload; reused parts still expire with the TTL", async () => {
+  const h = harness();
+  const asked = [];
+  const load = h.source.load;
+  h.source.load = async (options) => {
+    asked.push(options?.changes ?? null);
+    return { ...(await load()), reused: Boolean(options?.changes) };
+  };
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  const full = h.now();
+  h.tick(200);
+  svc.invalidate({ type: "bitable", tableId: "tblA", recordIds: ["r1"] });
+  svc.invalidate({ type: "bitable", tableId: "tblA", recordIds: ["r2"] });
+  svc.invalidate({ type: "approval" });
+  h.plan.push(Error("飞书超时"));
+  assert.equal((await svc.snapshot(p)).meta.stale, true);
+  h.tick(11);
+  svc.invalidate({ type: "task" });
+  const snap = await svc.snapshot(p);
+  const events = [{ type: "bitable", tableId: "tblA" }, { type: "approval", tableId: undefined }];
+  assert.deepEqual(asked, [null, events, [...events, { type: "task", tableId: undefined }]], "a failed reload forgets nothing");
+  assert.equal(snap.meta.stale, false);
+  assert.equal(snap.meta.loadedAt, new Date(full).toISOString(), "as old as its oldest part");
+
+  h.tick(3);
+  svc.invalidate({ type: "task" });
+  await svc.snapshot(p);
+  assert.equal(asked.length, 3, "debounced from the last read, not from the last complete one");
+  h.tick(80);
+  await svc.snapshot(p);
+  assert.equal(asked.length, 4);
+  h.tick(7);
+  svc.invalidate({ type: "task" });
+  await svc.snapshot(p);
+  assert.equal(asked.at(-1), null, "300 s after the complete read everything is read again");
+  assert.equal((await svc.snapshot(p)).meta.loadedAt, new Date(h.now()).toISOString());
+
+  h.tick(20);
+  svc.invalidate({ type: "task" });
+  await svc.refresh();
+  assert.equal(asked.at(-1), null, "an explicit refresh is complete");
+});
+
 test("failure: stale within grace, retry backoff, 503 after grace, recovery", async () => {
   const h = harness();
   const svc = await h.make();

@@ -85,15 +85,30 @@ export async function createDataService({
   if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
-  let entry = null; // {dataset, vm, counts, errors, loadedAt}
+  let entry = null; // {dataset, vm, counts, errors, loadedAt, readAt}
   let expiresAt = 0;
   let inflight = null;
   let failedAt = -Infinity;
   let generation = 0; // bumped by invalidate(); detects events during a load
+  let changes = new Map(); // events not yet covered by a read, one per type and table
 
+  // Before the TTL ends only events ask for a reload: the source is told which,
+  // and may then reuse what they cannot have changed (raw.reused).
   async function refresh() {
+    const eventsOnly = entry && changes.size && clock() < entry.loadedAt + ttl;
+    const batch = changes;
+    changes = new Map();
+    try {
+      await read(eventsOnly ? { changes: [...batch.values()] } : undefined);
+    } catch (e) {
+      changes = new Map([...batch, ...changes]);
+      throw e;
+    }
+  }
+
+  async function read(options) {
     const started = generation;
-    const raw = await source.load();
+    const raw = await source.load(options);
     // The fixture directory carries its own (fictional) tenant for rehearsal.
     const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
     const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
@@ -113,11 +128,13 @@ export async function createDataService({
         signals = [];
       }
     }
-    const loadedAt = clock();
+    const readAt = clock();
+    // The age of the oldest part, so reuse never outlives the TTL or the grace.
+    const loadedAt = raw.reused ? entry.loadedAt : readAt;
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
-    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, readAt };
     // An event that arrived mid-load may not be reflected: reload soon.
-    expiresAt = loadedAt + (generation === started ? ttl : debounce);
+    expiresAt = generation === started ? loadedAt + ttl : Math.min(loadedAt + ttl, readAt + debounce);
     failedAt = -Infinity;
   }
 
@@ -176,7 +193,10 @@ export async function createDataService({
 
   return {
     source: kind,
-    refresh: startRefresh,
+    refresh() {
+      changes.clear(); // asked for explicitly: read everything
+      return startRefresh();
+    },
     async principal(identity) {
       return verify(identity);
     },
@@ -212,8 +232,10 @@ export async function createDataService({
     invalidate(event) {
       generation++;
       if (!entry) return;
+      const { type = "unknown", tableId } = event ?? {};
+      changes.set(type + "/" + (tableId ?? ""), { type, tableId });
       // Bursts of events collapse into one reload at most every `debounce` ms.
-      expiresAt = ["user.deleted", "user.updated"].includes(event?.type) ? 0 : Math.min(expiresAt, Math.max(clock(), entry.loadedAt + debounce));
+      expiresAt = ["user.deleted", "user.updated"].includes(event?.type) ? 0 : Math.min(expiresAt, Math.max(clock(), entry.readAt + debounce));
       log("data.invalidated", { type: String(event?.type ?? "unknown").slice(0, 64) });
     },
     async health() {

@@ -70,6 +70,8 @@ export const ORDER_TABLES = {
     },
   },
 };
+// Events that are not about a base table (feishu/events.mjs, flows.mjs).
+const NOT_A_TABLE_EVENT = new Set(["approval", "task", "user.updated", "user.deleted", "flow"]);
 const specOf = (table) => TABLES[table] ?? ORDER_TABLES[table];
 // Model tables the pilot base may lack; the source fills them.
 const SOURCE_FILLED = new Set(["settings", "regions"]);
@@ -507,6 +509,16 @@ export function sampleCohort(date, asOf) {
 export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: fixedAsOf } = {}) {
   if (fixedAsOf !== undefined && !isDate(fixedAsOf)) throw new BitableConfigError(["CRM_AS_OF 应为 YYYY-MM-DD"]);
 
+  // Orders and their lines are most of the pages of a read, and no other table
+  // feeds them. A reload caused by events elsewhere (a visit record, an
+  // approval) takes the aggregate of the last complete read; the data service
+  // still reads everything when its TTL ends.
+  let lastOrders = null; // {rows, stats, errors, excluded, skipped}
+  const touchesOrders = (e) =>
+    e.tableId
+      ? Object.keys(ORDER_TABLES).some((n) => mapping.tables[n]?.tableId === e.tableId)
+      : !NOT_A_TABLE_EVENT.has(e.type); // a table event that names no table: assume the worst
+
   async function read(where, t, columns) {
     if (!columns.length) throw new BitableConfigError([`${where} 没有可读取的列`]);
     const rows = [];
@@ -517,10 +529,13 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     return rows;
   }
 
-  async function load() {
+  /** @param {{changes?: {type:string, tableId?:string}[]}} [options]
+   *   changes: the events since the last read; absent for a complete read. */
+  async function load({ changes } = {}) {
+    const reused = changes && lastOrders && !changes.some(touchesOrders) ? lastOrders : null;
     const asOf = fixedAsOf ?? mapping.settings?.asOf ?? dateIn(clock(), mapping.timeZone);
     const ctx = { timeZone: mapping.timeZone, quarter: Math.floor((Number(asOf.slice(5, 7)) - 1) / 3) };
-    const names = Object.keys(mapping.tables);
+    const names = Object.keys(mapping.tables).filter((n) => !(reused && ORDER_TABLES[n]));
     const jobs = names.flatMap((name) => {
       const t = mapping.tables[name];
       const own = { name, where: name, run: () => read(name, t, columnsOf(t)) };
@@ -735,6 +750,17 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.shipments = built.rows;
       delete tables.orders;
       delete tables.orderLines;
+      const own = (o) => Object.fromEntries(Object.entries(o).filter(([name]) => ORDER_TABLES[name]));
+      lastOrders = {
+        rows: built.rows, stats: built.stats, errors: errors.filter((e) => ORDER_TABLES[e.table]),
+        excluded: own(excluded), skipped: own(skipped),
+      };
+    } else if (reused) {
+      stats.orders = reused.stats;
+      tables.shipments = reused.rows;
+      errors.push(...reused.errors);
+      Object.assign(excluded, reused.excluded);
+      Object.assign(skipped, reused.skipped);
     }
 
     // Samples without a mapped cohort: derive it from the sample date; older
@@ -769,7 +795,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.regions = [...codes].sort().map((code) => ({ code, name: code }));
     }
 
-    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats };
+    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats, reused: Boolean(reused) };
   }
 
   return { name: "bitable", load };
