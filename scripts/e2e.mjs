@@ -248,9 +248,11 @@ async function openCustomerAndMatrix(label, role, page, w, shot) {
     await matrix.waitFor({ timeout: 5_000 });
   } catch {}
   if (!check(`${label}: customer detail shows 成品 × 我方产品`, (await matrix.count()) > 0)) return null;
+  // Listen before clicking: a fast response would otherwise be missed and cost the full timeout.
+  const response = page.waitForResponse((r) => r.url().includes("/crm/state/matches"), { timeout: 10_000 }).catch(() => {});
   await matrix.click();
-  await page.waitForResponse((r) => r.url().includes("/crm/state/matches"), { timeout: 10_000 }).catch(() => {});
-  await page.waitForFunction(() => !document.querySelector("#productMatches")?.textContent.includes("正在打开"), null, { timeout: 10_000 }).catch(() => {});
+  await response;
+  await page.waitForFunction(() => !/正在(打开|读取)/.test(document.querySelector("#productMatches")?.textContent ?? ""), null, { timeout: 10_000 }).catch(() => {});
   await page.waitForLoadState("networkidle");
   const text = await page.locator("#productMatches").innerText().catch(() => "");
   const empty = /没有符合条件的应用/.test(text);
