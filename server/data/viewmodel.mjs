@@ -58,7 +58,7 @@ const PORTFOLIO = Object.freeze([
 const SAMPLE = shape([
   "id", "rd", "client", "p", "area", "product", "ch", "date", "group", "won", "days", "hours",
   "impact", "reason", "next", "due", "owner", "history", "done", "sampleNumber", "focusCategory",
-  "firstOrderDate", "repeatOrderDate", "firstShipment", "repeatShipment",
+  "firstOrderDate", "repeatOrderDate", "firstShipment", "repeatShipment", "baseId",
 ]);
 const LINK = shape(["product", "status", "basis", "question", "next", "branch"]);
 const CATALOG_ROW = shape(["id", "name", "source", "subject", "links"], { links: LINK });
@@ -283,7 +283,7 @@ export function buildViewModel(ds) {
     const c = customerByCode.get(s.customerCode);
     return project(
       {
-        ...s, id: sampleBase + i, rd: true, client: c.name, ...owned(c),
+        ...s, id: sampleBase + i, rd: true, client: c.name, ...owned(c), baseId: customerIx.get(c.code),
         product: productIx.get(s.productCode), owner: label(s.engineerCode), history: [],
       },
       shapes.samples,

@@ -405,3 +405,24 @@ function keyPlans() {
     accountNavigation(r),
   );
 }
+// 客户名下的样品：业务员和大区经理只收到本人、本区客户的样品（server/data/scope.mjs）。
+function customerSamples(r) {
+  const rows = samples
+    .filter((s) => s.baseId === r.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) return "";
+  const waited = (s) => Math.max(0, Math.round((Date.parse(day) - Date.parse(s.date)) / 86400000));
+  return panel(
+    "样品",
+    gridTable(
+      ["产品", "申请日期", "进展", "客户反馈"],
+      rows.map((s) => [
+        esc(prods[s.product]),
+        s.date,
+        s.won ? pill("已转订单", false, true) : s.done ? "已结束，未下单" : "申请已 " + waited(s) + " 天，未下单",
+        s.reason ? esc(s.reason) : "",
+      ]),
+    ),
+    "<small>飞书样品记录 · 截至 " + day + "</small>",
+  );
+}

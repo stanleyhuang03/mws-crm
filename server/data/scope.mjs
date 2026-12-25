@@ -78,7 +78,10 @@ export function scopeSnapshot(principal, vm, signals) {
     // A series is shown only when every customer in it is visible.
     trends: (vm.trends ?? []).filter((t) => t.salesIds.every((id) => ids.has(id))),
     portfolio: vm.portfolio.filter(see),
-    samples: role >= 2 ? vm.samples : [],
+    // A sample belongs to a customer: a rep sees those of his own customers, a
+    // region manager those of his region, nothing wider. R&D effort (hours)
+    // stays with the roles that manage it.
+    samples: role >= 2 ? vm.samples : vm.samples.filter(see).map(({ hours, ...row }) => row),
     meta: {
       ...vm.meta,
       monthlyTargets: vm.meta.monthlyTargets.map((t, i) => (targetVisible(i) ? t : null)),
