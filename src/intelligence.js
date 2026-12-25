@@ -1,7 +1,7 @@
 // Pure decision nodes. No persistence, credentials, browser globals or outbound requests.
 const registry = new Map();
 const text = (x) => (typeof x === "string" ? x.trim().slice(0, 240) : "");
-const escapeText = (x) =>
+export const escapeText = (x) =>
   String(x)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

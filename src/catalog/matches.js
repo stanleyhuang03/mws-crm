@@ -1,4 +1,4 @@
-import { runNode, purchasePaths } from "../intelligence.js";
+import { runNode, purchasePaths, escapeText as esc } from "../intelligence.js";
 // Mounted only on demand. Each instance owns its handlers and active request.
 const labels = {
   supplied: "已供货",
@@ -7,12 +7,6 @@ const labels = {
   lead: "待核实",
   hold: "暂不推进",
 };
-const esc = (value) =>
-  String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 export function mount(
   host,
   { customer, preview, close, downstreamNames, redirectUnauthorized },
@@ -83,7 +77,7 @@ export function mount(
       '</p><p class="nodeCaution">' +
       esc(answer.caution) +
       '</p><div class="match-options">' +
-      (link?.branch && link.status === "lead" && !link.conflict
+      (link?.branch && link.status === "lead"
         ? "<small>采购路径假设</small>" +
           purchasePaths
             .map((name, k) =>
