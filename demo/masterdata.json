@@ -78,7 +78,8 @@
       "monthToDateFromDay": 11,
       "sampleStallDays": 14,
       "rdReplyDays": 7,
-      "dealerMinAnnualWan": 5
+      "dealerMinAnnualWan": 5,
+      "visitQuietDays": 14
     }
   },
   "flows": {},
@@ -159,6 +160,12 @@
       0.06,
       0.09,
       0.04
+    ],
+    "visits": [
+      {
+        "salesId": 24,
+        "date": "2026-11-30"
+      }
     ],
     "flow": [
       3,

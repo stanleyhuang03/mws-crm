@@ -35,7 +35,7 @@
 
 | 表 | 稳定键 | 字段 → 来源 | 视图模型 |
 | --- | --- | --- | --- |
-| settings（一行） | — | asOf：计算（同步完成日）；keyAccountWan、features（五个策略开关）、signals（提示阈值）、priorYear：多维表格（管理层维护） | meta.asOf / periods / policy / features / dataQuality |
+| settings（一行） | — | asOf：计算（同步完成日）；dataThrough（可选）：出库数据截至日，由同步任务上报，未上报时信号规则取本次加载中最晚的出库日；keyAccountWan、features（五个策略开关）、signals（提示阈值）、priorYear：多维表格（管理层维护） | meta.asOf / periods / policy / features / dataQuality |
 | regions | 区域编码 | name：多维表格 | meta.regions；r.area |
 | staff | 员工工号 | name、role、regionCode、active、engineer、monthlyTarget：多维表格（人事）；openId：飞书人员列 | meta.staff（role=0 且非工程师，加上名下有客户的其他人员）、engineers、monthlyTargets；r.p |
 | products | 产品编码 | name、need、reported：多维表格，按金蝶物料组归并，不是 SKU | meta.products（reported）、矩阵 solutions（全部）；r.product |
@@ -71,6 +71,7 @@
 | caseTasks | 任务编号 | primary、due、bucket、title、assignee、flow、next：任务 / 审批 | portfolio.tasks[]；主任务 id 为跟进 id，其余为任务编号 |
 | samples | 试样编号 | 客户、工程师、产品、date、group、won、due、done、reason、next、sampleNumber、focusCategory：寄样审批与任务；days、hours：计算；first/repeatOrderDate、first/repeatShipment：金蝶出库 | samples，rd 恒为 true |
 | catalogLinks | 关联编号 | subject、finishedProduct、productCode、status、basis、question、next、source、branch：拜访 / 技术记录 | 矩阵 rows[].links[]；同一「主体+成品」合并为一行 |
+| visits（可选） | 记录编号 | customerCode、date：拜访记录表单落表的行（多维表格映射时 `code` 用 `{"recordId": true}`） | 不下发。只供信号规则在登记拜访后静默该客户的卡片（见 [signals.md](signals.md)）；未映射则卡片不会因拜访关闭 |
 | trendSeries / trendPoints | 序列编号；序列+期间+天 | customerCodes；每期间的 offset、now、old：计算（金蝶出库） | snapshot.trends；只返回成员全部可见的序列 |
 
 校验：每个错误报告 `{table, key, field, reason}`，原因不含单元格内容。类型或必填不符、编码重复（全部排除）、引用不存在或已排除的记录、渠道不符（经销商表挂到终端）、产品族不齐全、同一跟进多个主任务，都会排除该行并计数，不猜测、不回填。settings 无效则整次加载失败；客户、指标、跟进、试样任一表排除率超过 `CRM_DATA_MAX_REJECT_RATIO`（默认 0.2）也视为失败，继续用上一版数据。

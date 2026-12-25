@@ -24,6 +24,7 @@ export const DEFAULT_SIGNAL_POLICY = Object.freeze({
   sampleStallDays: 14,
   rdReplyDays: 7,
   dealerMinAnnualWan: 5,
+  visitQuietDays: 14,
 });
 /** Share of trailing-12-month revenue covered by the "top accounts" monitored set. */
 export const TOP_REVENUE_SHARE = 0.8;
@@ -37,6 +38,10 @@ export const RD_DATE_FIELDS = Object.freeze(["rdSince", "rdRequestedAt", "reques
 const DEALER = 1; // customers.channel: 1 经销商, 2 工业终端, 3 餐饮终端
 const LAST_STAGE = 6;
 const KIND_ORDER = { cliff: 0, replenish: 1, sampleStall: 2, rdReply: 3 };
+/** Cards the owning rep closes by visiting the customer (rdReply waits on R&D, not on a visit). */
+const QUIETED_BY_VISIT = new Set(["cliff", "replenish", "sampleStall"]);
+/** Signal -> day the condition started (last shipment / stage date), for the "followed up" note. Not part of the Signal. */
+const STARTED = new WeakMap();
 
 // ---------------------------------------------------------------- date math (UTC day numbers)
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -354,6 +359,7 @@ function buildContext(input) {
     engagements: caseIds(ds.engagements, vm.portfolio),
     samples: caseIds(ds.samples, vm.samples),
     engineers: new Set((ds.staff ?? []).filter((s) => s?.engineer).map((s) => s.code)),
+    lastVisit: lastVisits(ds.visits, salesIdOf, asOfDay),
   };
 }
 
@@ -371,6 +377,17 @@ function dataClock(day, asOfDay) {
     day, str, month: y * 12 + (m - 1), dom: d, dim: daysInMonth(y, m), lag,
     source: "金蝶出库 · 数据截至 " + str + (lag > 1 ? `（比今天早 ${lag} 天）` : ""),
   };
+}
+
+/** salesId -> day number of the customer's latest filed visit on or before asOf. */
+function lastVisits(visits, salesIdOf, asOfDay) {
+  const out = new Map();
+  for (const v of visits ?? []) {
+    const id = salesIdOf.get(v?.customerCode), day = dayNumber(v?.date);
+    if (id === undefined || day === null || day > asOfDay) continue;
+    if (!(out.get(id) >= day)) out.set(id, day);
+  }
+  return out;
 }
 
 /** Per-customer measures shared by cliff and replenish (computed once per call). */
@@ -405,6 +422,7 @@ function measure(ctx) {
 
 const signal = (o) => {
   const s = { id: o.kind + ":" + (o.caseId ?? o.salesId), kind: o.kind, salesId: o.salesId };
+  if (o.since !== undefined && o.since !== null) STARTED.set(s, o.since);
   if (o.caseId !== undefined) s.caseId = o.caseId;
   Object.assign(s, { severity: o.severity, reason: o.reason, source: o.source, action: o.action });
   if (o.flow) s.flow = o.flow;
@@ -440,6 +458,7 @@ export function cliff(ctx, measures = measure(ctx)) {
     out.push(signal({
       kind: "cliff",
       salesId: ctx.salesIdOf.get(x.code),
+      since: x.cadence?.lastDay,
       severity: parts.length >= 2 || (x.key && late) ? 3 : 2,
       reason: `${who}：${parts.join("；")}。`,
       source: ctx.data.source,
@@ -472,6 +491,7 @@ export function replenish(ctx, measures = measure(ctx)) {
     out.push(signal({
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
+      since: x.cadence.lastDay,
       severity: severe ? 3 : 2,
       reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
       source: ctx.data.source,
@@ -507,7 +527,7 @@ export function sampleStall(ctx) {
     const days = ctx.asOfDay - since.day;
     if (days <= limit) continue;
     out.push(signal({
-      kind: "sampleStall", salesId, caseId,
+      kind: "sampleStall", salesId, caseId, since: since.day,
       severity: days > 2 * limit ? 3 : 2,
       reason: `第 ${num(e.stage) + 1} 阶段已停留 ${days} 天（阈值 ${limit} 天）。`,
       source: "飞书审批 · 阶段日期 · 截至 " + ctx.asOfStr,
@@ -565,5 +585,27 @@ export function computeSignals(input) {
   const cliffCustomers = new Set(cliffs.map((s) => s.salesId));
   // One card per customer for shipment rules: a cliff supersedes "replenishment due".
   const due = replenish(ctx, measures).filter((s) => !cliffCustomers.has(s.salesId));
-  return [...cliffs, ...due, ...sampleStall(ctx), ...rdReply(ctx)].sort(compareSignals);
+  return followedUp(ctx, [...cliffs, ...due, ...sampleStall(ctx), ...rdReply(ctx)]).sort(compareSignals);
+}
+
+/**
+ * A filed 拜访记录 closes the customer's cards for visitQuietDays (measured against
+ * today: a visit is a 飞书 record, not shipment data). When the quiet period is
+ * over and the condition still holds the card returns and says it was followed up.
+ * Only visits on or after the day the condition started are mentioned.
+ */
+export function followedUp(ctx, signals) {
+  const quiet = ctx.p.visitQuietDays;
+  if (!(quiet > 0) || !ctx.lastVisit.size) return signals;
+  const out = [];
+  for (const s of signals) {
+    const visit = QUIETED_BY_VISIT.has(s.kind) ? ctx.lastVisit.get(s.salesId) : undefined;
+    if (visit === undefined) out.push(s);
+    else if (ctx.asOfDay - visit < quiet) continue;
+    else if (visit >= (STARTED.get(s) ?? ctx.asOfDay - 90)) {
+      const [, m, d] = isoDay(visit).split("-").map(Number);
+      out.push({ ...s, reason: `${s.reason}${m} 月 ${d} 日已登记拜访，${quiet} 天静默期已过，情况未恢复。` });
+    } else out.push(s);
+  }
+  return out;
 }

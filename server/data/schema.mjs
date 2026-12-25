@@ -30,7 +30,7 @@ export const ASSIGNEE_ROLES = ["区域经理", "项目负责人"];
 export const FEATURES = ["downstreamNames", "keyContacts", "walletShare", "customerStrategy", "betRanking"];
 export const SIGNAL_POLICY = [
   "minOrdersForInterval", "lateRatio", "severeRatio", "stockUpMinRatio", "stockUpCap", "declinePct", "declineWindows", "monthToDateFromDay",
-  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan",
+  "sampleStallDays", "rdReplyDays", "dealerMinAnnualWan", "visitQuietDays",
 ];
 
 const f = (type, opts = {}) => ({ type, required: true, ...opts });
@@ -362,6 +362,13 @@ export const TABLES = {
       old: f("number"),
     },
   },
+  // 拜访记录 the rep filed through the 飞书 form (a system record: one row per
+  // submitted form). Read by the signal rules only, to quieten a card that has
+  // been followed up; never sent to the browser.
+  visits: {
+    key: "code",
+    fields: { code, customerCode: ref("customers"), date: f("date") },
+  },
   // 金蝶出库 aggregated per customer × product × month, net of returns, 千元.
   shipments: {
     key: ["customerCode", "productCode", "month"],
@@ -658,6 +665,7 @@ export function validateDataset(raw) {
   keep("terminalPlans", (r) => terminal(r.customerCode));
   keep("terminalContacts", (r) => terminal(r.customerCode));
   keep("terminalMilestones", (r) => terminal(r.customerCode));
+  keep("visits", (v) => known(v.customerCode));
 
   const asOf = valid.settings[0]?.asOf;
   // Defaults for rows from bases that do not record them: the customer's owner

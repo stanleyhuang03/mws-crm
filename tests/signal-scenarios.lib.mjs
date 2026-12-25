@@ -94,7 +94,7 @@ export function run({
     engagements, samples, customerTasks,
   };
   // The visits table exists only once the rule that reads it does.
-  if (visits && TABLES.visits) tables.visits = visits.filter((v) => v.date <= asOf);
+  if (visits && TABLES.visits) tables.visits = visits.filter((v) => v.date <= asOf).map((v, i) => ({ code: "V" + i, ...v }));
   const { report, dataset, vm } = assemble({ tenantKeys: ["t"], flowHosts: [], tables });
   if (report.errors.length) throw Error(JSON.stringify(report.errors[0]));
   const list = computeSignals({ dataset, viewmodel: vm, asOf, policy: dataset.policy });

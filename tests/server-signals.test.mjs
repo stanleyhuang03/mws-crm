@@ -39,11 +39,11 @@ const STAFF = [
   { code: "E1", name: "研发甲", role: null, engineer: true },
 ];
 /** Minimal dataset + matching view-model (rows ordered by code, as buildViewModel does). */
-function world({ customers, shipments = [], engagements = [], samples = [], asOf, policy }) {
+function world({ customers, shipments = [], engagements = [], samples = [], visits = [], asOf, policy }) {
   const byCode = (a, b) => (a.code < b.code ? -1 : 1);
   const cs = customers.map((c) => ({ channel: 2, ownerCode: "S1", ...c }));
   // dataThrough = asOf: these worlds are tiny, the data is current unless a test says otherwise.
-  const dataset = { asOf, dataThrough: asOf, staff: STAFF, customers: cs, shipments, engagements, samples };
+  const dataset = { asOf, dataThrough: asOf, staff: STAFF, customers: cs, shipments, engagements, samples, visits };
   const viewmodel = {
     meta: { asOf },
     sales: [...cs].sort(byCode).map((c, id) => ({ id, client: c.name, ch: c.channel })),
@@ -603,6 +603,66 @@ test("works on the real normalized dataset + buildViewModel output (demo fixture
   const out = computeSignals({ dataset: ds, viewmodel: vm, asOf: ds.asOf, dataThrough: ds.asOf, policy: masterdata.policy });
   assert.deepEqual(kinds(out), ["cliff:0"]);
   assert.equal(vm.sales[out[0].salesId].client, first.name);
+});
+
+// ---------------------------------------------------------------- a filed visit closes the card for a while
+test("visit: a filed 拜访记录 quietens the customer's cards for visitQuietDays, then the card returns and says so", () => {
+  const last = "2026-10-01"; // key account K, 30-day rhythm: late from day 46
+  const mk = (asOf, visits, policy) => {
+    const w = keyWorld(last, asOf, { policy });
+    w.dataset.visits = visits;
+    w.dataset.engagements = [{ code: "E1", type: 3, customerCode: "K", stage: 2, assignee: "S1", done: false, stageSince: "2026-10-20" }];
+    w.dataset.samples = [{ code: "Y1", customerCode: "K", done: false, won: false, rdSince: "2026-10-20" }];
+    w.viewmodel.portfolio = [{ id: 500 }];
+    w.viewmodel.samples = [{ id: 100 }];
+    return w;
+  };
+  const visit = [{ code: "V1", customerCode: "K", date: "2026-11-20" }];
+  assert.deepEqual(kinds(computeSignals(mk("2026-11-20", []))), ["cliff:0", "sampleStall:0", "rdReply:0"]);
+  // Filed today: the rep's two cards go, R&D's card stays (a visit does not answer for R&D).
+  assert.deepEqual(kinds(computeSignals(mk("2026-11-20", visit))), ["rdReply:0"]);
+  assert.deepEqual(kinds(computeSignals(mk("2026-12-03", visit))), ["rdReply:0"], "day 13 of 14: still quiet");
+  // Day 14: back, with the follow-up on the card.
+  const back = computeSignals(mk("2026-12-04", visit));
+  assert.deepEqual(kinds(back), ["cliff:0", "sampleStall:0", "rdReply:0"]);
+  assert.match(back[0].reason, /已 64 天未出库。11 月 20 日已登记拜访，14 天静默期已过，情况未恢复。$/);
+  assert.match(back[1].reason, /阈值 14 天）。11 月 20 日已登记拜访，14 天静默期已过，情况未恢复。$/);
+  assert.doesNotMatch(back[2].reason, /拜访/);
+  // The latest visit counts; a visit dated after asOf or for another customer does not.
+  const two = [...visit, { code: "V2", customerCode: "K", date: "2026-12-01" }, { code: "V3", customerCode: "K", date: "2026-12-30" }, { code: "V4", customerCode: "X", date: "2026-12-04" }];
+  assert.deepEqual(kinds(computeSignals(mk("2026-12-04", two))), ["rdReply:0"]);
+  // A visit from before the condition started is not mentioned when the card first appears.
+  const old = computeSignals(mk("2026-11-20", [{ code: "V0", customerCode: "K", date: "2026-09-15" }]));
+  assert.doesNotMatch(old[0].reason, /拜访/);
+  // The period is a policy value; 0 switches the rule off.
+  const p = (days) => ({ keyAccountWan: 100, signals: { declinePct: 100, visitQuietDays: days } });
+  assert.equal(computeSignals(mk("2026-11-26", visit, p(7))).length, 1);
+  assert.equal(computeSignals(mk("2026-11-27", visit, p(7))).length, 3);
+  assert.deepEqual(computeSignals(mk("2026-11-21", visit, p(0))), computeSignals(mk("2026-11-21", [], p(0))));
+});
+
+test("visit: the visits table is validated and never reaches the browser", async () => {
+  const { validateDataset } = await import("../server/data/schema.mjs");
+  const { buildViewModel } = await import("../server/data/viewmodel.mjs");
+  const tables = {
+    settings: [{ asOf: "2026-12-15", keyAccountWan: 100 }],
+    regions: [{ code: "R1", name: "示例区" }],
+    staff: [{ code: "S1", name: "业务甲", role: 0, regionCode: "R1" }],
+    products: [{ code: "P1", name: "示例品" }],
+    customers: [{ code: "C1", name: "示例户", channel: 1, ownerCode: "S1" }],
+    shipments: [],
+    visits: [
+      { code: "V1", customerCode: "C1", date: "2026-12-01" },
+      { code: "V2", customerCode: "NOPE", date: "2026-12-01" },
+      { code: "V3", customerCode: "C1", date: "十二月一日" },
+    ],
+  };
+  const report = validateDataset({ tables });
+  assert.deepEqual(report.dataset.visits, [{ code: "V1", customerCode: "C1", date: "2026-12-01" }]);
+  assert.deepEqual(report.errors.map((e) => [e.table, e.key, e.field]), [["visits", "V3", "date"], ["visits", "V2", "customerCode"]]);
+  const { deriveFromShipments } = await import("../server/data/shipments.mjs").catch(() => ({}));
+  const vm = buildViewModel(deriveFromShipments ? deriveFromShipments(report.dataset) : report.dataset);
+  assert.doesNotMatch(JSON.stringify(vm), /visits|V1/);
 });
 
 // ---------------------------------------------------------------- regressions on the 3-year synthetic dataset
