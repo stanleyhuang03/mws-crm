@@ -41,7 +41,8 @@
  * @property {number[]} monthlyTargets  千元/月, indexed like staff
  * @property {{label:string, elapsed:number, days:number}[]} periods  [month, quarter]
  * @property {string[]} families  product family names, in the order of every per-family array (by family code)
- * @property {{keyAccountWan:number}} policy
+ * @property {{keyAccountWan:number, signals:Record<string,number>}} policy  signals: resolved thresholds
+ *   (docs/signals.md); pages read signals.lateRatio for the one due line (src/caseRules.js overdueDays)
  * @property {Record<string,{kind:"form"|"approval"|"task", url?:string, via?:"server"}>} flows
  *   via:"server" (staff): the browser links to GET /crm/flow?name=…&customer=…; the server authorises,
  *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.
@@ -99,8 +100,9 @@
  * @property {number} [caseId]   the portfolio/sample row, when it concerns one
  * @property {1|2|3} severity    3 = act today
  * @property {string} reason     one sentence, with the numbers that triggered it
- * @property {string} source     e.g. "金蝶出库 · 截至 2026-12-15"
- * @property {string} action     the suggested next step
+ * @property {string} source     e.g. "金蝶出库 · 数据截至 2026-12-14" (the date the data runs to, not today)
+ * @property {string} action     the suggested next step (pages may replace it for a replenish card when the
+ *                               dealer's own stock case reports an overhang: src/caseRules.js signalAction)
  * @property {string} [flow]     flow name to open (key of meta.flows)
  */
 

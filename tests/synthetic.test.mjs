@@ -170,7 +170,7 @@ test("synthetic seed 7: a dealer far beyond its rhythm but outside the key set s
   assert.equal(card.length, 1);
   assert.equal(card[0].kind, "replenish");
   assert.equal(card[0].severity, 3);
-  assert.match(card[0].reason, /已 90 天未出库，已严重超期/);
+  assert.match(card[0].reason, /已 90 天未出库，超过到期线（1\.5 倍）\d+ 天，已严重超期/);
 });
 
 test("synthetic seed 7: a steady ~40% decline over two quarters is caught", () => {

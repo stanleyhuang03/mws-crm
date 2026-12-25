@@ -11,6 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, mount } from "./support/staff-world.mjs";
+import { overdueDays } from "../src/caseRules.js";
 
 const OPTIONS = { customers: 200, asOf: "2026-12-15" };
 const SHARE = 15 / 31;
@@ -140,25 +141,29 @@ test("各岗位的户数、项数卡片与点开的列表一致（跨区客户�
 
 // ---------------------------------------------------------------- missing columns
 test("源表没有补货间隔时，补货偏晚显示暂无而不是 0 户", async () => {
-  const none = await world(OPTIONS, (t) => {
+  // 800 customers: at 200 no dealer of the seeded set is past the due line.
+  const none = await world({ ...OPTIONS, customers: 800 }, (t) => {
     for (const m of t.customerMetrics) {
       delete m.intervalDays;
       delete m.lateDays;
     }
   });
-  let who = none.first(1);
-  const withSignals = await none.snapshot(who);
-
-  // The server still raises 补货偏晚 from the shipment rhythm. The manager's tile
+  // The server still raises 补货到期 from the shipment rhythm. The manager's tile
   // counts exactly those customers: what the reps' cards show, not a zero.
-  const region = regionOf(none.tables, who);
-  const reps = none.tables.staff.filter((s) => s.role === 0 && s.regionCode === region && !s.engineer);
-  let onCards = 0;
-  for (const rep of reps) {
-    const mine = await none.snapshot(rep.code);
-    onCards += new Set(mine.signals.filter((s) => s.kind === "replenish" && mine.sales.find((r) => r.id === s.salesId)?.ch === 1).map((s) => s.salesId)).size;
+  // Cards start at the due line (1.5 × the usual interval), so they are few:
+  // take the first region that has one.
+  let who, onCards = 0;
+  for (const manager of none.tables.staff.filter((s) => s.role === 1 && s.active !== false)) {
+    const reps = none.tables.staff.filter((s) => s.role === 0 && s.regionCode === manager.regionCode && !s.engineer);
+    let n = 0;
+    for (const rep of reps) {
+      const mine = await none.snapshot(rep.code);
+      n += new Set(mine.signals.filter((s) => s.kind === "replenish" && mine.sales.find((r) => r.id === s.salesId)?.ch === 1).map((s) => s.salesId)).size;
+    }
+    if (n > 0) { who = manager.code; onCards = n; break; }
   }
   assert.ok(onCards > 0, "the case needs replenish cards");
+  const withSignals = await none.snapshot(who);
   let app = await mount(withSignals);
   board(app, 1, 0);
   let t = tile(app, "补货偏晚客户");
@@ -197,10 +202,16 @@ test("源表没有补货间隔时，补货偏晚显示暂无而不是 0 户", as
   who = half.first(1);
   const dealers = half.tables.customers.filter((c) => c.channel === 1 && c.regionCode === regionOf(half.tables, who)).map((c) => c.code);
   const metrics = half.tables.customerMetrics.filter((m) => dealers.includes(m.customerCode));
-  const timed = metrics.filter((m) => Number.isFinite(m.lateDays));
-  const late = timed.filter((m) => m.lateDays > 0);
+  const timed = metrics.filter((m) => Number.isFinite(m.intervalDays));
   assert.ok(timed.length > 0 && timed.length < dealers.length, "the case needs both kinds of dealers");
-  app = await mount(await half.snapshot(who));
+  // Late = past the due line every page shares: days since the last order
+  // beyond interval × policy.signals.lateRatio (src/caseRules.js overdueDays).
+  const snap = await half.snapshot(who);
+  const ratio = snap.meta.policy.signals.lateRatio;
+  const late = snap.sales.filter((r) => r.ch === 1 && Number.isFinite(r.interval) && overdueDays(r.age, r.interval, ratio) > 0);
+  assert.equal(snap.sales.filter((r) => r.ch === 1 && Number.isFinite(r.interval)).length, timed.length);
+  assert.ok(late.length > 0 && late.length < timed.length, "the case needs dealers on both sides of the due line");
+  app = await mount(snap);
   board(app, 1, 0);
   t = tile(app, "补货偏晚客户");
   assert.equal(t.cells[1], late.length + "户", t.label);

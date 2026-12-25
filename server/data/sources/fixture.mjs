@@ -151,6 +151,8 @@ export function fixtureTables({ fixtures, masterdata, directory }) {
       terminalPlans: terminals.map((r) => ({ customerCode: customerCode(r.id), ...pick(r.terminalPlan, Object.keys(TABLES.terminalPlans.fields)) })),
       terminalContacts: terminals.flatMap((r) => child("TC", r, r.terminalPlan.contacts, (x) => ({ ...x }))),
       terminalMilestones: terminals.flatMap((r) => child("TM", r, r.terminalPlan.milestones, (x) => ({ ...x }))),
+      // Demo follow-ups (masterdata.demo.visits): one filed 拜访记录 per entry.
+      visits: (masterdata.demo?.visits ?? []).map((v, k) => ({ code: "V" + pad(k, 4), customerCode: customerCode(v.salesId), date: v.date })),
       engagements: cases.map(({ r, code }) => ({
         code,
         ...pick(r, Object.keys(TABLES.engagements.fields)),
