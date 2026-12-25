@@ -133,7 +133,7 @@ function checkSid(sid) {
 function updateCookies(session, headers, url) {
   const { jar } = session;
   let receivedSid;
-  const lines = headers.getSetCookie?.() ?? [headers.get("set-cookie") ?? ""];
+  const lines = headers.getSetCookie();
   for (const line of lines) {
     const [pair, ...attrs] = line.split(";").map((v) => v.trim());
     const i = pair.indexOf("="),
@@ -279,8 +279,7 @@ export function createKingdeeClient({
       } catch {
         rejected();
       }
-      if (rpc !== LOGOUT)
-        updateCookies(session, res.headers, new URL(QUERY, root));
+      updateCookies(session, res.headers, new URL(QUERY, root));
       return json;
     } finally {
       clearTimeout(timer);

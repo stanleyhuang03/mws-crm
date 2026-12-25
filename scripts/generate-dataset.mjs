@@ -10,9 +10,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseArgs } from "node:util";
-import { generate, datasetHash, DEFAULTS } from "../server/data/sources/synthetic.mjs";
-
-export { generate, datasetHash, DEFAULTS };
+import { generate, datasetHash } from "../server/data/sources/synthetic.mjs";
 
 const USAGE = `用法: node scripts/generate-dataset.mjs [--seed 7] [--customers 1400] [--months 36]
        [--as-of 2026-12-15] [--scale 1] [--out 目录]

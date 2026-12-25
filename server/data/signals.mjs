@@ -233,25 +233,19 @@ function buildContext({ dataset, viewmodel, asOf, policy }) {
   const customers = [...(ds.customers ?? [])].filter((c) => c && typeof c.code === "string").sort(byCode);
   const sales = Array.isArray(vm.sales) ? vm.sales : [];
   const salesIdOf = new Map();
-  const hasCodes = sales.some((r) => r && typeof r.code === "string");
-  if (hasCodes) {
-    for (const r of sales) if (r && typeof r.code === "string" && Number.isInteger(r.id)) salesIdOf.set(r.code, r.id);
-  } else if (sales.length === customers.length) {
+  if (sales.length === customers.length) {
     customers.forEach((c, i) => {
       const r = sales[i];
       if (r && Number.isInteger(r.id) && (r.client === undefined || r.client === c.name)) salesIdOf.set(c.code, r.id);
     });
   }
   const customer = new Map(customers.filter((c) => salesIdOf.has(c.code)).map((c) => [c.code, c]));
-  const clientName = new Map([...customer].map(([code, c]) => [code, c.name]));
 
   const caseIds = (dsRows, vmRows) => {
     const rows = [...(dsRows ?? [])].filter((r) => r && typeof r.code === "string").sort(byCode);
     const list = Array.isArray(vmRows) ? vmRows : [];
     const out = new Map();
-    if (list.some((r) => r && typeof r.code === "string")) {
-      for (const r of list) if (r && typeof r.code === "string" && Number.isInteger(r.id)) out.set(r.code, r.id);
-    } else if (list.length === rows.length) rows.forEach((r, i) => Number.isInteger(list[i]?.id) && out.set(r.code, list[i].id));
+    if (list.length === rows.length) rows.forEach((r, i) => Number.isInteger(list[i]?.id) && out.set(r.code, list[i].id));
     return { rows, ids: out };
   };
 
@@ -261,7 +255,7 @@ function buildContext({ dataset, viewmodel, asOf, policy }) {
     dom: d,
     dim: daysInMonth(y, m),
     year: y,
-    customer, salesIdOf, clientName,
+    customer, salesIdOf,
     engagements: caseIds(ds.engagements, vm.portfolio),
     samples: caseIds(ds.samples, vm.samples),
     engineers: new Set((ds.staff ?? []).filter((s) => s?.engineer).map((s) => s.code)),
@@ -426,8 +420,6 @@ export function rdReply(ctx) {
   for (const s of ctx.samples.rows) if (open(s)) push(s, ctx.samples.ids.get(s.code), RD_DATE_FIELDS, "样品记录");
   return out;
 }
-
-export const RULES = Object.freeze({ cliff, replenish, sampleStall, rdReply });
 
 /** Ordering: severity desc, salesId asc, kind, caseId. */
 export function compareSignals(a, b) {

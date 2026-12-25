@@ -2,17 +2,7 @@
 
 服务端只读源系统，不建主表、不写主数据。金蝶是客户、物料、订单、出库的记录系统；飞书是审批、任务、表单、拜访记录（多维表格）的记录系统。默认采用飞书映射，按需启用[金蝶只读适配器](kingdee.md)。启用净出库源后不再叠加飞书订单明细，金额口径由 meta.amountBasis 标识。
 
-
-| 文件 | 职责 |
-| --- | --- |
-| `server/data/schema.mjs` | 规范化表定义与校验（纯函数） |
-| `server/data/shipments.mjs` | 由出库汇总推导订单数字（纯函数） |
-| `server/data/viewmodel.mjs` | 规范化 → 前端视图模型；逐层允许列表与策略开关 |
-| `server/data/scope.mjs` | 身份、岗位范围、客户/任务再鉴权 |
-| `server/data/service.mjs` | 缓存、刷新、提示信号挂接、对外接口 |
-| `server/data/sources/bitable.mjs` | 按映射读取多维表格；订单 + 明细汇总为出库月汇总；禁读列守卫 |
-| `config/bitable-mapping.example.json` | 试点底座的映射示例（`CRM_BITABLE_MAPPING` 指向实际文件） |
-| `scripts/bitable-check.mjs` | 用导出的接口响应离线跑完整管线，只打印计数 |
+各文件的职责见[架构说明](architecture.md)和 [AGENTS.md 仓库地图](../AGENTS.md#仓库地图)。
 
 字段含义、单位与界面用途见 `demo/DERIVED.md`；本文只写来源、键、范围和映射。
 
@@ -23,7 +13,7 @@
   → validateDataset（逐行校验，坏行排除并计数）
   → deriveFromShipments（仅当提供 shipments，含 orders + orderLines 汇总而来）
   → buildViewModel（稠密序号 + 允许列表 + 策略开关）
-  → computeSignals（server/data/signals.mjs，存在时）
+  → computeSignals（server/data/signals.mjs）
   → 按请求：scopeSnapshot（岗位范围）
 ```
 
@@ -184,7 +174,7 @@ dealerPlan.visitFactory 也是下游客户名称，所以一并受 downstreamNam
 | 方法 | 说明 |
 | --- | --- |
 | principal(identity) | 身份 → 岗位，或 null |
-| snapshot(principal) | 岗位快照，含 trends；有 signals 模块时含 signals；meta 另带 loadedAt、stale |
+| snapshot(principal) | 岗位快照，含 trends 和 signals；meta 另带 loadedAt、stale |
 | matches(principal, query) | 矩阵分页，形状同 filterDemo 去掉 demo |
 | customer(principal, id) | 浏览器 id → `{code, name, channel}`（code 为金蝶客户编码），越权或不存在为 null。用于流程预填 |
 | task(principal, taskId) | 任务 id → `{id, caseId, customer（客户编码）, salesId}`，按所属跟进鉴权，否则 null |

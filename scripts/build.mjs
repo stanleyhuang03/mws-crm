@@ -6,7 +6,6 @@ import {
   rename,
   mkdtemp,
 } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { Script } from "node:vm";
@@ -61,11 +60,9 @@ export async function demoData(raw, meta = masterdata) {
  * shows stay those of demo/fixtures.json.
  */
 async function demoSignals(raw, meta) {
-  const module = new URL("../server/data/signals.mjs", import.meta.url);
-  if (!existsSync(module)) return [];
   const [{ computeSignals }, { fixtureTables }, { validateDataset }, { buildViewModel }, { demoShipments }] =
     await Promise.all([
-      import(module.href),
+      import("../server/data/signals.mjs"),
       import("../server/data/sources/fixture.mjs"),
       import("../server/data/schema.mjs"),
       import("../server/data/viewmodel.mjs"),
