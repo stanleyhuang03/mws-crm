@@ -9,7 +9,7 @@ function dealValue(rows){
  return fmtWan(sum(rows,x=>x.amount));
 }
 function dealAge(row){
- return Number.isFinite(row.days) ? row.days + ' 天' : '暂无';
+ return withUnit(stageDays(row), ' 天');
 }
 function dealLink(x, label) {
   return cmd(
@@ -17,7 +17,7 @@ function dealLink(x, label) {
       S.deal = x.id;
       draw(true);
     },
-    esc(label || x.app),
+    esc(label || x.app || "暂无"),
     "link",
   );
 }
@@ -59,8 +59,8 @@ function funnelPage() {
         : x.failure === "" ? '<p class="mut">尚无未通过记录</p>' : "暂无",
     );
     return planShell(
-      esc(x.app),
-      esc(x.client) + " · " + prods[x.product] + " · " + chs[x.ch],
+      esc(x.app || "暂无"),
+      esc(x.client) + " · " + esc(prods[x.product]) + " · " + chs[x.ch],
       panel("下一步", "<p>" + esc(x.next) + "</p>", x.followUpFlow ? openFlow(x.followUpFlow, { customer: x.baseId }) : "") +
         summary +
         (feature("betRanking") && x.incrementWan && Number.isFinite(x.supportDays)
@@ -146,7 +146,7 @@ function funnelPage() {
     [
       "首单前",
       pending.length + " 项",
-      "停留超过两周 " + pending.filter((r) => r.days > 14).length + " 项",
+      "停留超过两周 " + pending.filter((r) => stageDays(r) > 14).length + " 项",
     ],
     [
       "寄样转首单率",
@@ -190,7 +190,7 @@ function funnelPage() {
         "<br><small>" +
         esc(r.app) +
         " · " +
-        prods[r.product] +
+        esc(prods[r.product]) +
         "</small>",
       esc(r.stageName) + "<br><small>" + dealAge(r) + "</small>",
       esc(r.next) + (r.failure ? '<br><small class="neg">有未通过记录</small>' : ""),
@@ -296,7 +296,7 @@ function keyPlans() {
   );
   const map = projects.map((d) => [
     dealLink(d, d.app),
-    prods[d.product],
+    esc(prods[d.product]),
     esc(d.growth),
     esc(d.stageName),
     esc(d.next) +
@@ -305,7 +305,7 @@ function keyPlans() {
   if (base)
     map.unshift([
       esc(base.app),
-      prods[base.product],
+      esc(prods[base.product]),
       "现有业务",
       "已供货",
       esc(advice(base)),
@@ -333,7 +333,7 @@ function keyPlans() {
         ["产品", "实际应用", "近 28 天", "前 28 天", "用量环比"],
         [
           [
-            prods[base.product],
+            esc(prods[base.product]),
             esc(base.app),
             base.usage + " 千克",
             base.base + " 千克",
@@ -355,7 +355,7 @@ function keyPlans() {
     !usageKnown?"":exposure ? pill("用量下降", true) : pill("常规复核"),
   );
   const projectsRows = projects.map((d) => [
-    dealLink(d, d.app + " · " + prods[d.product]),
+    dealLink(d, (d.app || "暂无") + " · " + productName(d.product)),
     esc(d.source) +
       (d.proactive && d.adopted ? "<br><small>客户已采纳</small>" : ""),
     esc(d.proposer),

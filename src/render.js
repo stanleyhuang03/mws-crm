@@ -88,14 +88,14 @@ function draw(scroll = false) {
             : detailView(S.detail)
           : S.list?.mode === "cases"
             ? '<div class="panel lines"><div class="tabletop"><h2>' +
-              S.list.title +
+              esc(S.list.title) +
               "</h2><small>" +
-              S.list.desc +
+              esc(S.list.desc) +
               "</small></div>" +
               caseRows(S.list.rs) +
               "</div>"
             : S.list
-              ? `${S.list.desc ? `<div class="ins">${S.list.desc}</div>` : ""}${table(S.list.rs, S.list.mode)}`
+              ? `${S.list.desc ? `<div class="ins">${esc(S.list.desc)}</div>` : ""}${table(S.list.rs, S.list.mode)}`
               : S.role === 0
                 ? salesPage()
                 : S.page === "growth"

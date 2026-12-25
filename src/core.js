@@ -63,7 +63,7 @@ const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;"),
-  num = (x) => (Math.round(x * 10) / 10).toFixed(1),
+  num = (x) => (Number.isFinite(x) ? (Math.round(x * 10) / 10).toFixed(1) : "暂无"),
   sign = (x) => (x > 0 ? "+" : "") + num(x),
   pct = (a, b = 1) => (b ? num((a / b) * 100) + "%" : "暂无"),
   changeRate = (a, b) =>
@@ -72,13 +72,33 @@ const sum = (rs, f) => Math.round(rs.reduce((a, r) => a + f(r), 0) * 1e6) / 1e6,
       : `<b class="${a >= b ? "pos" : "neg"}">${sign((a / b - 1) * 100)}%</b>`,
   delta = (a, b) => baseline(changeRate(a, b)),
   money = (x) => num(x / 10);
+// A source may leave any optional field out. Dates sort last when blank, and a
+// figure is shown only when every input of it is known: 暂无, never a guess.
+const known = (...xs) => xs.every(Number.isFinite),
+  withUnit = (n, unit) => (known(n) ? n + unit : "暂无"),
+  sumKnown = (rs, f) => (rs.every((r) => known(f(r))) ? sum(rs, f) : null),
+  growthRate = (now, base) =>
+    !known(now, base) ? "暂无" : base > 0 ? sign((now / base - 1) * 100) + "%" : "无基期",
+  shareOf = (part, whole) => (known(part, whole) ? pct(part, whole) : "暂无"),
+  blankLast = (n) => (known(n) ? n : Number.MAX_VALUE),
+  byDue = (a, b) => (a.due || "9999").localeCompare(b.due || "9999"),
+  dueText = (r) =>
+    !r.due
+      ? "暂无"
+      : r.due.startsWith(String(year))
+        ? r.due.slice(5).replace("-", "/")
+        : r.due,
+  productName = (i) => prods[i] ?? "暂无",
+  // Days in the current stage: the recorded count, else the server's own count
+  // from the last stage change. Supply cases have no stage to wait in.
+  stageDays = (r) => (r.type % 2 ? (r.days ?? r.age) : undefined);
 const isRD = () => S.role === 3,
   cur = (r) => r.now[S.q],
   pre = (r) => hasPriorYear() ? r.old[S.q] : null,
   total = (rs) => sum(rs, cur),
   prev = (rs) => hasPriorYear() ? sum(rs, pre) : null,
   mature = (r) => r.group < 4,
-  overdue = (r) => !r.done && r.due < day;
+  overdue = (r) => !r.done && !!r.due && r.due < day;
 function scope() {
   return (isRD() ? samples : sales).filter(
     (r) =>
@@ -232,7 +252,7 @@ function gridTable(headers, rows) {
   );
 }
 function fmtWan(n) {
-  return num(n) + " 万";
+  return known(n) ? num(n) + " 万" : "暂无";
 }
 function openFlow(name, { customer, task } = {}) {
   const { flows, flowHosts } = access.meta;
@@ -372,7 +392,7 @@ function newDealers() {
         ["经销商", "推广产品", "当前阶段", "铺货网点", "下一步", "跟进日期"],
         sortCases(rows).map((x) => [
           cmd(() => detail(x), esc(x.client), "link"),
-          prods[x.product],
+          esc(prods[x.product]),
           phase(x),
           x.stage < 3 ? "尚未铺货" : Number.isFinite(x.stores) && Number.isFinite(x.launch) ? x.stores + " / " + x.launch : "暂无",
           typeof dealerHint === "function" ? dealerHint(x, {firstOrder: 3, repeat: 6}) : advice(x),

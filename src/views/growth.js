@@ -398,7 +398,7 @@ function growthPage(rs) {
     "</div>";
   const heading =
     (chosen == null ? amountLabel("全部订单", "全部净出库额") : names[chosen]) +
-    (owner != null ? " · " + owners[owner] : "") +
+    (owner != null ? " · " + esc(owners[owner]) : "") +
     (family != null ? " · " + familyNames[family] : "");
   const key = (x) => [x.r.id, x.j, x.r.p][view],
     focus = view === 3 ? rows.filter((x) => x.cross && x.r.referringTeam[x.j]) : rows;
@@ -421,7 +421,7 @@ function growthPage(rs) {
       .map((x) => [
         cmd(() => detail(x.r), esc(x.r.client), "link"),
         familyNames[x.j],
-        owners[x.r.p],
+        esc(owners[x.r.p]),
         esc(x.r.referringTeam[x.j]),
         esc(x.r.engineer),
         wan(x.a),
@@ -459,10 +459,10 @@ function growthPage(rs) {
                 familyNames[x.j],
                 "link",
               )
-            : cmd(() => change({ gOwner: r.p, gView: 0 }), owners[r.p], "link");
+            : cmd(() => change({ gOwner: r.p, gView: 0 }), esc(owners[r.p]), "link");
       return [
         title,
-        view === 0 ? areas[r.area] + " · " + owners[r.p] : ct(l) + " 户",
+        view === 0 ? esc(areas[r.area]) + " · " + esc(owners[r.p]) : ct(l) + " 户",
         wan(a),
         baseline(wan(p)),
         net(a, p),
@@ -503,7 +503,7 @@ function growthPage(rs) {
   );
   return planShell(
     "增长分析",
-    (S.role === 1 ? areas[S.region] + "大区" : "全部区域") +
+    (S.role === 1 ? esc(areas[S.region]) + "大区" : "全部区域") +
       " · " +
       (S.track === 2 && !S.channel ? "全部终端" : chs[S.channel]) +
       ` · 截至 ${year} 年 ${shortDate}`,
