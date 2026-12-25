@@ -89,7 +89,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 | 伪造事件 | 必须加密；验签 `sha256(timestamp + nonce + encryptKey + body)`；校验 Verification Token；按事件 ID 去重；非白名单租户忽略 |
 | 表单预填被篡改 | 只信任 `crm_ref` + 提交人；预填值由服务端生成并逐个 URL 编码；网址域名受 `CRM_FLOW_HOSTS` 限制 |
 | 日志泄露 | 不记录令牌、响应正文、单元格值；校验错误只写表、键、字段、原因 |
-| 缓存泄露 | 所有响应 `Cache-Control: no-store` |
+| 缓存泄露 | 页面、接口和错误响应一律 `Cache-Control: no-store`。只有脚本和样式（不含业务数据、人人相同）为 `private, no-cache` 加 ETag：浏览器请求它们时都要带会话来核对，未变时回 304。按「后退」时浏览器会直接复用已存的脚本而不发请求，所以脚本和样式的地址带本次构建内容的标记（`?v=`），部署后页面引用新地址，不会用到旧脚本 |
 
 ## 失败行为
 

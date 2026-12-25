@@ -136,7 +136,7 @@ docker run -d --name mws-crm --restart unless-stopped \
 
 - 由代理终止 TLS，转发到 `127.0.0.1:8787`。`CRM_BASE_URL` 写对外的 https 地址。
 - 设置 `CRM_TRUST_PROXY=1`。服务取 `X-Forwarded-For` 的**最后一跳**，即直接相连的代理写入的地址。只适用于一层代理；多层代理时，最外层之外的跳数会被当作客户端，需先调整代理配置。
-- 不要在代理层缓存任何 `/crm/` 响应。服务已返回 `Cache-Control: no-store`。
+- 不要在代理层缓存任何 `/crm/` 响应。服务对页面和数据返回 `no-store`，对脚本和样式返回 `private, no-cache`。
 - 代理超时不小于 30 秒（服务端请求超时 30 秒）。请求体：事件回调最大 1 MB。
 - `/crm/feishu/events` 必须可从公网访问（飞书推送）。`/healthz` 可只对内网开放。
 

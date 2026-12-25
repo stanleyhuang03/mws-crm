@@ -1,6 +1,6 @@
 // HTTP layer of the staff BFF: routing, session gate, security headers, CSRF,
 // rate limiting, Feishu event callback and audit logging.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, gzip, gzipSync } from "node:zlib";
 import { createAuth, redirect, sendPage } from "./auth.mjs";
@@ -134,7 +134,7 @@ function createRateLimiter({ capacity, perSecond, now, max = 100_000 }) {
 
 /** Static files for staff mode: no demo/*, index.html switched to data-view="staff". */
 function prepareAssets(assets) {
-  const files = new Map();
+  const served = new Map();
   for (const [name, body] of assets) {
     if (name.startsWith("demo/") || !/^[a-z0-9-]+\.(?:html|js|css)$/.test(name)) continue;
     let content = String(body);
@@ -144,14 +144,29 @@ function prepareAssets(assets) {
         throw Error('index.html 缺少 data-view 属性，无法切换为员工模式');
       content = staff;
     }
-    const buf = Buffer.from(content);
+    served.set(name, content);
+  }
+  if (!served.has("index.html")) throw Error("构建产物缺少 index.html");
+  // On Back the browser gets the page again (no-store) but reuses a stored
+  // script or style without asking, whatever Cache-Control says. After a
+  // deployment that would run the old script in the new page, so the addresses
+  // carry a tag of this build's bytes: a new build is never found in the store.
+  const hash = createHash("sha256");
+  for (const [name, content] of served) hash.update(name + "\0" + Buffer.byteLength(content) + "\0" + content);
+  const build = hash.digest("base64url").slice(0, 12);
+  const names = [...served.keys()].filter((n) => n !== "index.html").map((n) => n.replace(".", "\\."));
+  const refs = names.length ? new RegExp(`(["'])((?:/crm/|\\./)(?:${names.join("|")}))\\1`, "g") : null;
+  const files = new Map();
+  for (const [name, text] of served) {
+    const buf = Buffer.from(refs ? text.replace(refs, `$1$2?v=${build}$1`) : text);
     files.set(name, {
       body: buf,
       type: TYPES[name.split(".").pop()],
+      // Weak: the same tag covers the plain, gzip and br bodies.
+      etag: 'W/"' + createHash("sha256").update(buf).digest("base64url").slice(0, 22) + '"',
       encoded: buf.length >= COMPRESS_MIN ? { gzip: gzipSync(buf), br: brotliCompressSync(buf, BR_OPTIONS) } : null,
     });
   }
-  if (!files.has("index.html")) throw Error("构建产物缺少 index.html");
   return files;
 }
 
@@ -273,7 +288,17 @@ export function createApp({
   const asset = (name) => async (req, res, ctx) => {
     if (!(await authenticate(req, ctx))) return expired(req, res);
     const f = files.get(name);
-    await send(res, 200, { "Content-Type": f.type }, f.body, f.encoded);
+    // Scripts and styles hold no business data and are the same for everyone.
+    // The browser may keep them but must ask every time, so the session is
+    // still checked; only the unchanged bytes are not sent again.
+    const headers = { "Content-Type": f.type, "Cache-Control": "private, no-cache", ETag: f.etag };
+    const known = String(req.headers["if-none-match"] ?? "").split(",").map((s) => s.trim());
+    if (known.includes(f.etag)) {
+      res.setHeader("Vary", "Accept-Encoding");
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    await send(res, 200, headers, f.body, f.encoded);
   };
 
   const canTest = (principal) => config.testStaffCodes?.includes(principal.staffCode) === true;
