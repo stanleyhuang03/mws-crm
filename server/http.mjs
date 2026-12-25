@@ -134,7 +134,7 @@ function createRateLimiter({ capacity, perSecond, now, max = 100_000 }) {
 
 /** Static files for staff mode: no demo/*, index.html switched to data-view="staff". */
 function prepareAssets(assets) {
-  const files = new Map();
+  const served = new Map();
   for (const [name, body] of assets) {
     if (name.startsWith("demo/") || !/^[a-z0-9-]+\.(?:html|js|css)$/.test(name)) continue;
     let content = String(body);
@@ -144,7 +144,21 @@ function prepareAssets(assets) {
         throw Error('index.html 缺少 data-view 属性，无法切换为员工模式');
       content = staff;
     }
-    const buf = Buffer.from(content);
+    served.set(name, content);
+  }
+  if (!served.has("index.html")) throw Error("构建产物缺少 index.html");
+  // On Back the browser gets the page again (no-store) but reuses a stored
+  // script or style without asking, whatever Cache-Control says. After a
+  // deployment that would run the old script in the new page, so the addresses
+  // carry a tag of this build's bytes: a new build is never found in the store.
+  const hash = createHash("sha256");
+  for (const [name, content] of served) hash.update(name + "\0" + Buffer.byteLength(content) + "\0" + content);
+  const build = hash.digest("base64url").slice(0, 12);
+  const names = [...served.keys()].filter((n) => n !== "index.html").map((n) => n.replace(".", "\\."));
+  const refs = names.length ? new RegExp(`(["'])((?:/crm/|\\./)(?:${names.join("|")}))\\1`, "g") : null;
+  const files = new Map();
+  for (const [name, text] of served) {
+    const buf = Buffer.from(refs ? text.replace(refs, `$1$2?v=${build}$1`) : text);
     files.set(name, {
       body: buf,
       type: TYPES[name.split(".").pop()],
@@ -153,7 +167,6 @@ function prepareAssets(assets) {
       encoded: buf.length >= COMPRESS_MIN ? { gzip: gzipSync(buf), br: brotliCompressSync(buf, BR_OPTIONS) } : null,
     });
   }
-  if (!files.has("index.html")) throw Error("构建产物缺少 index.html");
   return files;
 }
 

@@ -25,7 +25,7 @@ const ASSETS = new Map([
 const STAFF = { staffCode: "S001", role: 0, person: 0, region: 0, name: "测试" };
 const ORIGIN = "https://crm.example.com";
 
-async function setup({ env = {}, rate, data: overrides = {} } = {}) {
+async function setup({ env = {}, rate, data: overrides = {}, assets = ASSETS } = {}) {
   const config = loadConfig({ ...ENV, ...env });
   const clock = { t: Date.now() };
   const now = () => clock.t;
@@ -40,7 +40,7 @@ async function setup({ env = {}, rate, data: overrides = {} } = {}) {
     ...overrides,
   };
   const sessions = createSessionStore({ ttlMs: config.sessionTtlMs, now });
-  const app = createApp({ config, feishu: {}, sessions, data, assets: ASSETS, log: (e) => logs.push(e), now, rate });
+  const app = createApp({ config, feishu: {}, sessions, data, assets, log: (e) => logs.push(e), now, rate });
   const server = createServer(app).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const base = "http://127.0.0.1:" + server.address().port;
@@ -138,6 +138,46 @@ test("assets: revalidated on every use, unchanged ones answered with 304; pages 
     assert.equal(res.headers.get("cache-control"), "no-store", path);
     assert.equal(res.headers.get("etag"), null, path);
   }
+});
+
+test("assets: addresses carry a tag of the build, so a new build is never taken from the browser's store", async (t) => {
+  const build = (intelligence) =>
+    new Map([
+      ["index.html", '<html data-view="demo"><link rel="stylesheet" href="/crm/styles.css"><script src="/crm/app.js" defer></script></html>'],
+      ["app.js", 'style.href = "/crm/matches.css"; await import("/crm/matches.js"); fetch("/crm/state"); const other = "./other.js";'],
+      ["matches.js", 'import { runNode } from "./intelligence.js";'],
+      ["intelligence.js", intelligence],
+      ["styles.css", "body{}"],
+      ["matches.css", "a{}"],
+    ]);
+  const read = async (assets) => {
+    const ctx = await setup({ assets });
+    t.after(ctx.close);
+    const cookie = ctx.login();
+    const text = async (path, init = { cookie }) => {
+      const res = await ctx.req(path, init);
+      return [res.status, res.headers.get("cache-control"), await res.text()];
+    };
+    return { text, page: (await text("/crm/"))[2], app: (await text("/crm/app.js"))[2], matches: (await text("/crm/matches.js"))[2] };
+  };
+  const one = await read(build("export const runNode = 1;"));
+  const tag = one.page.match(/\/crm\/app\.js\?v=([\w-]{12})"/)?.[1];
+  assert.ok(tag, one.page);
+  assert.ok(one.page.includes(`href="/crm/styles.css?v=${tag}"`));
+  assert.equal(one.app, `style.href = "/crm/matches.css?v=${tag}"; await import("/crm/matches.js?v=${tag}"); fetch("/crm/state"); const other = "./other.js";`);
+  assert.equal(one.matches, `import { runNode } from "./intelligence.js?v=${tag}";`);
+
+  // The tagged address is the same file behind the same session check.
+  assert.deepEqual(await one.text(`/crm/intelligence.js?v=${tag}`), [200, "private, no-cache", "export const runNode = 1;"]);
+  assert.deepEqual((await one.text(`/crm/intelligence.js?v=${tag}`, {})).slice(0, 2), [401, "no-store"]);
+
+  // The same bytes give the same addresses; a change in any file, even one the page
+  // only reaches through two imports, gives every file a new address.
+  assert.equal((await read(build("export const runNode = 1;"))).page, one.page);
+  const two = await read(build("export const runNode = 2;"));
+  const next = two.page.match(/\/crm\/app\.js\?v=([\w-]{12})"/)?.[1];
+  assert.ok(next && next !== tag);
+  assert.ok(two.app.includes(`"/crm/matches.js?v=${next}"`) && two.matches.includes(`"./intelligence.js?v=${next}"`));
 });
 
 test("healthz exposes status only", async (t) => {
