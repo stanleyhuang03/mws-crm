@@ -150,6 +150,27 @@ test("无效地址、字段、顺序、条件和页长在任何请求前被拒�
   assert.equal(requests, 0);
 });
 
+// 密码登录与应用登录走不同的请求；应用登录的同类用例在 kingdee-app.test.mjs。
+test("密码登录：交互登录、错误口令或缺失会话均停止，只试一次，错误不带上游原文", async () => {
+  for (const [status, code] of [
+    [-5, "AUTH"],
+    [0, "AUTH"],
+    [1, "SESSION"],
+  ]) {
+    const urls = [];
+    const client = make(async (url) => {
+      urls.push(url);
+      return Response.json({
+        LoginResultType: status,
+        Message: "private-record",
+      });
+    });
+    await assert.rejects(client.query(spec), checkError(code));
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /AuthService\.ValidateUser\./, "密码登录接口，不是应用登录");
+  }
+});
+
 test("缺列、错误数组和原始错误响应不传递原文，网络异常与超时不泄露上下文", async () => {
   for (const body of [
     "response_error:private-record",
