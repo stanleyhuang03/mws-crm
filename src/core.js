@@ -341,7 +341,7 @@ function newDealers() {
           prods[x.product],
           phase(x),
           x.stage < 3 ? "尚未铺货" : Number.isFinite(x.stores) && Number.isFinite(x.launch) ? x.stores + " / " + x.launch : "暂无",
-          typeof dealerHint === "function" ? dealerHint(x, {firstOrder: 3, repeat: 6}) : advice(x),
+          dealerHint(x, {firstOrder: 3, repeat: 6}),
           x.due,
         ]),
       ),
@@ -399,8 +399,8 @@ function shell() {
         <div><strong>${esc(owner || roles[S.role])}</strong>${role}</div>
       </div>
       <div class="railTools">
-        <div class="spaceSlot">${typeof spaceControl === "function" ? spaceControl() : ""}</div>
-        <div class="guideSlot">${typeof guideControl === "function" ? guideControl() : ""}</div>
+        <div class="spaceSlot">${spaceControl()}</div>
+        <div class="guideSlot">${guideControl()}</div>
       </div>
       ${inbox}
     </div>
