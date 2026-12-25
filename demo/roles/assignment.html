@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>应用销售 · 工作预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#193c33;font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:1160px;margin:auto;padding:36px 24px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #d5ddd6;padding-bottom:16px}small,p{color:#526c62}h1{font-size:28px;letter-spacing:-1px;line-height:1.35;margin:24px 0 8px}h2{font-size:18px;margin:0}h3{font-size:16px;margin:0 0 8px}p{margin:4px 0 16px}button,input{cursor:pointer;accent-color:#165444}button{font:inherit;color:inherit;background:white;border:1px solid #d7e0d9;border-radius:20px;padding:8px 16px}button[aria-pressed=true]{background:#194e40;color:white;border-color:#194e40}nav{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 24px}.layout{display:grid;grid-template-columns:264px 1fr;gap:24px}aside,article,details{background:white;border:1px solid #dfe6df;border-radius:16px;padding:24px;align-self:start}label{display:block;padding:8px 0}input{height:16px;width:16px;vertical-align:-3px;margin:0 12px 0 0}hr{border:0;border-top:1px solid #dfe6df;margin:16px 0}.box{background:#ecf2ed;border-radius:12px;padding:16px;margin-top:12px}.box p{margin:4px 0}.box b{color:#13513c}article{margin:12px 0}article small{font-size:13px}details{margin-top:16px}summary{font-weight:600;cursor:pointer}li{margin:8px 0}.tag{color:#7e4f2e;font-size:13px}.hint{padding:16px 0;font-size:13px}
+@media(max-width:720px){main{padding:20px 16px}.layout{grid-template-columns:1fr;gap:16px}aside,article,details{padding:16px}label{display:inline-block;margin-right:12px}button{font-size:14px;padding:8px 12px}h1{font-size:24px}hr{margin:8px 0}}
+</style>
+<main><header><b>客户项目　/　我的工作</b><small>配置预览　·　虚构数据　·　不写入</small></header>
+<h1>同一个项目，各自处理哪一步？</h1><p>切换示例人员，或勾选职责。一个项目兼任多项工作时，只出现一次。</p>
+<nav></nav><div class="layout"><aside><h3>负责的销售渠道</h3><div id="channels"></div><hr><h3>另行指派的技术任务</h3><div id="tasks"></div><small>本例仅指派餐饮项目 P3。技术协作不授予该渠道的客户经营权。</small></aside>
+<section><div class="row"><h2 id="count"></h2><small>按约定日期排列</small></div><div id="list" aria-live="polite"></div>
+<details><summary>什么时候需要研发打样？</summary><ol><li>现有产品符合要求，销售直接走标准品寄样。</li><li>产品不变，只需调试客户应用条件，由应用人员安排复测。</li><li>需要改变产品，先明确可验证目标、约束、验收人和试验窗口，再提交研发评审。</li><li>客户通过后转商务。要求改样则保留原反馈，另开版本。批次异常走质量流程。</li></ol></details>
+<p class="hint">此处开关模拟管理员已批准的分派。员工正式页面只接收授权结果，不提供自行扩权功能。</p></section></div></main>
+<script>
+const data=/*snapshots*/[],q=s=>document.querySelector(s);
+const presets={'纯餐饮终端':4,'双渠道销售':7,'应用销售':12,'应用销售兼研发':28,'研发工程师':16,'应用支持':8};
+const labels=['经销商','工业终端','餐饮终端','客户现场验证','研发承接'];
+q('nav').innerHTML=Object.entries(presets).map(([k,v])=>'<button value="'+v+'">'+k+'</button>').join('');
+labels.forEach((k,i)=>q(i<3?'#channels':'#tasks').insertAdjacentHTML('beforeend','<label><input type="checkbox" value="'+(1<<i)+'">'+k+'</label>'));
+const boxes=[...document.querySelectorAll('input')],buttons=[...document.querySelectorAll('button')];
+function panel(name,action,evidence,source){return '<div class="box"><b>'+name+'　·　'+action+'</b><p>'+evidence+'</p><small>'+source+'</small></div>'}
+function card(r){
+ const s=r.sales,a=r.application,d=r.rd;
+ return '<article><div class="row"><h2>'+(s?s.customerName:'项目 '+(a||d).projectCode)+'</h2><span class="tag">'+r.due+'　'+r.status+'</span></div><small>'+r.id+(r.version?'　/　'+r.version:'')+'</small>'+
+ (s?panel('销售',s.customerAction,s.milestone?[s.milestone,s.promisedDate].join('，'):'核实后再约下次补货','客户跟进 · 飞书原表单'):'')+
+ (a?panel('应用',a.applicationScenario,a.trialDate+'，'+a.acceptanceCriteria,'客户试验 · 应用验证记录'):'')+
+ (d?panel('研发',d.sampleTask,d.testConditions+'，'+d.acceptanceCriteria,'研发任务 · 受控技术记录'):'')+'</article>'
+}
+function show(m){buttons.forEach(b=>b.setAttribute('aria-pressed',+b.value===m));boxes.forEach(b=>b.checked=!!(m&+b.value));q('#count').textContent='待处理　'+data[m].length+' 项';q('#list').innerHTML=data[m].map(card).join('')||'<article>当前没有已授权事项。</article>'}
+buttons.forEach(b=>b.onclick=()=>show(+b.value));boxes.forEach(b=>b.onchange=()=>show(boxes.reduce((n,b)=>b.checked?n|+b.value:n,0)));show(12);
+</script></html>
