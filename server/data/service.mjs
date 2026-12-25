@@ -6,6 +6,7 @@ import { withKingdee, readKingdeeMapping } from "../kingdee/source.mjs";
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
 import { deriveFromShipments } from "./shipments.mjs";
+import { computeLanding } from "./forecast.mjs";
 import {
   DataError, principalFor, resolvePrincipal, scopeSnapshot, authorizeCustomer, filterMatches, customerRef, taskRef,
 } from "./scope.mjs";
@@ -113,9 +114,16 @@ export async function createDataService({
         signals = [];
       }
     }
+    let landing = null;
+    try {
+      landing = computeLanding({ dataset, viewmodel: vm });
+    } catch (e) {
+      // Like the prompts: an aid whose failure must not take the workbench down. The block is then absent.
+      log("data.landing_failed", { reason: typeof e?.code === "string" ? e.code : (e?.name ?? "Error") });
+    }
     const loadedAt = clock();
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
-    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
+    entry = { dataset, vm, signals, landing, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
     failedAt = -Infinity;
@@ -186,7 +194,7 @@ export async function createDataService({
     },
     async snapshot(principal) {
       const { entry: e, stale } = await current();
-      const snap = scopeSnapshot(refreshPrincipal(principal, e.dataset), e.vm, e.signals);
+      const snap = scopeSnapshot(refreshPrincipal(principal, e.dataset), e.vm, e.signals, e.landing);
       snap.meta = { ...snap.meta, loadedAt: iso(e.loadedAt), stale };
       return snap;
     },

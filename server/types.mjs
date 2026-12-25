@@ -94,6 +94,33 @@
  */
 
 /**
+ * 本月落点 for the principal's scope (server/data/forecast.mjs, docs/forecast.md).
+ * Computed from shipments only; amounts in 千元. A front-line rep receives only
+ * month, monthEnd, asOf and orders[{salesId, due, late, every, size}].
+ * @typedef {object} Landing
+ * @property {string} month       "YYYY-MM"
+ * @property {string} monthEnd    last day of the month
+ * @property {string} asOf        data date the forecast was made on
+ * @property {"ready"|"short"|"sparse"|"festival"} state  anything but "ready": no landing number is shown
+ * @property {string|null} festival  the festival that cannot be judged, when state is "festival"
+ * @property {number} months      complete months of shipment history
+ * @property {number} needed      complete months needed before a number is shown
+ * @property {number} maxErrorPct track record worse than this hides the number for a scope
+ * @property {number} minTrack    judged months a scope needs for a number, and for the rhythm method to replace "copy last month"
+ * @property {number[]} seasonPct festival adjustment of the rest of the month per channel (1, 2, 3), in %
+ * @property {string[]} replays   past months replayed for the track record
+ * @property {boolean[]} judged   false: that replayed month could not have been shown and is not counted
+ * @property {{salesId:number, due:string, late:number, every:number, size:number, chance?:number, amount?:number, expected?:number}[]} orders
+ *   only orders whose usual date is inside the month; due = usual next order date; late = asOf − due in days; every = usual interval; size = usual order;
+ *   chance, amount, expected (= chance × amount) only in state "ready"
+ * @property {{area:number, p:number, ch:number, forecast:number[], actual:number[], last:number[], prev:number, short:number, shortRecent:number, expected:number, early:number}[]} cells
+ *   per region × owner × channel: replayed months (month-start forecast by reorder rhythm, actual, month before),
+ *   last month's actual, customers left out for lack of history and their recent monthly average,
+ *   expected for this month by reorder rhythm, and the part of it from customers whose usual date is next month.
+ *   The browser picks per channel group between the rhythm figure and "copy last month" by these records.
+ */
+
+/**
  * The response of GET /crm/state (same shape as the demo role-N.json files).
  * @typedef {object} Snapshot
  * @property {0|1|2|3} role
@@ -105,6 +132,7 @@
  * @property {object[]} samples   sample/trial rows
  * @property {object[]} [trends]  order trend series (see demo/DERIVED.md)
  * @property {Signal[]} [signals] rule-based prompts for the principal's scope
+ * @property {Landing} [landing]  本月落点 for the principal's scope; absent for R&D and without shipments
  * @property {Meta} meta
  */
 

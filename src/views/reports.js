@@ -11,7 +11,7 @@ function guideBox() {
     },
     "收起",
     "link",
-  )}</div>${(isRD() ? ["试样按记录月份分组。同一项目有多条试样记录时分别计数。", "前四个月的试样中，截至数据日标为已下单的记录占比即为转化率。本月试样单列。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货偏晚按经销商同品最近三次补货间隔的中位数判断。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。")]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
+  )}</div>${(isRD() ? ["试样按记录月份分组。同一项目有多条试样记录时分别计数。", "前四个月的试样中，截至数据日标为已下单的记录占比即为转化率。本月试样单列。", "工时为项目累计投入。未下单项目中的逾期承诺按当前约定日计算。"] : [amountLabel("订单额按有效订单计，单位为万元。同比对比去年相同日期区间", "净出库额按金蝶销售出库金额扣除退货汇总，单位为万元。同比对比去年相同日期区间") + (access.meta.dataQuality?.baseline === "prorated" ? "（上年同月按已过天数比例折算）" : "") + amountLabel("，仅本期有订单的客户单列，不能据此认定为新客户。", "，仅本期净出库额为正的客户单列，不能据此认定为新客户。"), amountLabel("达成率用合计订单额", "达成率用合计净出库额") + "除以合计目标。时间进度按自然日等比例计算，仅用于比较。目标按人员和期间设定，未分解至渠道。", "补货偏晚按经销商同品最近三次补货间隔的中位数判断。间隔从上次补货签收算起，接单和签收分开统计。", amountLabel("价格实现率以实际订单额除以按指导价计的同量金额。跟进涉及金额为估算值，不计入订单。", "价格实现率按净出库额及同量指导价金额比较。跟进估算不计入净出库额。"), "经销库存覆盖天数为可用库存加在途数量，除以近 28 天日均出货。库存、在途或出货未报时不计算覆盖天数。低于 10 天或超过 42 天提示异常。", "终端用量按连续两个 28 天比较，下降超过 20% 提醒。开发阶段停留超过 14 天提示核实。库存、阶段和用量均截至 " + shortDate + "。", amountLabel("订单趋势按接单节奏估算。期间筛选仅影响订单指标。", "净出库额按出库期间汇总。期间筛选不改变商机及审批状态。"), ...(access.landing ? ["本月落点由系统推算，没有人工填报。经销商与终端客户分开算，各用两种算法里过去记录更准的一种：一是按补货节奏，" + amountLabel("本月已接单", "本月已出库") + "加上月底前按每个客户自己的下单节奏和近几次每单金额预计还会来的单，每张单乘以把握；二是照搬上月，余下天数按上月日均。记录指过去每个月月初只用当时的数据推算、再与实际比较的平均偏差，两种算法的偏差都写在界面上。把握取自全体客户过去等到同样程度后在月底前到货的比例，拖得越久越低。订单太少看不出节奏的客户和终端新项目的首单不计入。偏差范围来自月初推算的记录；月中的推算没有记录可对照，范围不随日期收窄。偏差超过上限或历史不足时不显示落点。"] : [])]).map((t) => `<p class="rule">${t}</p>`).join("")}</div>`;
 }
 // A disclosure stays open across a filter change, independent of its neighbours.
 function boardFold(id, title, body, expanded = false) {
@@ -1070,9 +1070,14 @@ function rdReplies(rs) {
 }
 function managerFocus(rs) {
   const a = total(rs), g = target(rs), core = rs.filter(qualified);
-  const cards = facts([
-    [amountLabel("本期订单", "本期净出库额"), rs.length ? fmtWan(a / 10) : "暂无", "同比 " + delta(a, prev(rs))],
-    ["目标达成", pct(a, g), "时间进度 " + pct(pace())],
+  // The landing block already carries this month's amount, its year-on-year change, target and time:
+  // repeating them in cards right below would make the reader check the same figure twice.
+  const landing = landingPanel(rs);
+  const cards = landing + facts([
+    ...(landing ? landingLastMonth(rs) : [
+      [amountLabel("本期订单", "本期净出库额"), rs.length ? fmtWan(a / 10) : "暂无", "同比 " + delta(a, prev(rs))],
+      ["目标达成", pct(a, g), "时间进度 " + pct(pace())],
+    ]),
     ["大客户", core.length + " 户", amountLabel("订单占比 ", "净出库额占比 ") + pct(total(core), a)],
   ]);
   const toggle = cmd(() => {

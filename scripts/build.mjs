@@ -15,6 +15,7 @@ import directory from "../demo/staff-directory.json" with { type: "json" };
 import { testFixtures } from "../demo/testspace.mjs";
 import { derive } from "../demo/derive.mjs";
 import { createCatalog } from "../demo/catalog.mjs";
+import { scopeLanding } from "../server/data/scope.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const parts = [
@@ -27,6 +28,7 @@ const parts = [
   "views/commercial",
   "views/inbox",
   "views/accounts",
+  "views/landing",
   "views/today",
   "views/reports",
   "guide",
@@ -49,7 +51,7 @@ export async function assemble() {
 }
 export async function demoData(raw, meta = masterdata) {
   const data = derive(raw, meta);
-  data.signals = await demoSignals(raw, meta);
+  Object.assign(data, await demoSignals(raw, meta));
   return data;
 }
 /**
@@ -61,10 +63,11 @@ export async function demoData(raw, meta = masterdata) {
  */
 async function demoSignals(raw, meta) {
   const module = new URL("../server/data/signals.mjs", import.meta.url);
-  if (!existsSync(module)) return [];
-  const [{ computeSignals }, { fixtureTables }, { validateDataset }, { buildViewModel }, { demoShipments }] =
+  if (!existsSync(module)) return { signals: [] };
+  const [{ computeSignals }, { computeLanding }, { fixtureTables }, { validateDataset }, { buildViewModel }, { demoShipments, withOrdersTaken }] =
     await Promise.all([
       import(module.href),
+      import("../server/data/forecast.mjs"),
       import("../server/data/sources/fixture.mjs"),
       import("../server/data/schema.mjs"),
       import("../server/data/viewmodel.mjs"),
@@ -74,7 +77,15 @@ async function demoSignals(raw, meta) {
   if (report.fatal || report.errors.length) throw Error("演示数据校验失败：" + JSON.stringify(report.errors[0]));
   const viewmodel = buildViewModel(report.dataset);
   const dataset = { ...report.dataset, shipments: demoShipments(raw, meta) };
-  return computeSignals({ dataset, viewmodel, asOf: meta.asOf, policy: meta.policy });
+  return {
+    signals: computeSignals({ dataset, viewmodel, asOf: meta.asOf, policy: meta.policy }),
+    // 本月落点 through the production engine, on the same fictional shipments.
+    // Its history also holds this month's orders not shipped yet, which the demo pages already count.
+    landing: computeLanding({
+      dataset: { ...dataset, shipments: withOrdersTaken(dataset.shipments, raw, meta) },
+      viewmodel,
+    }),
+  };
 }
 export function snapshot(data, role, meta = masterdata) {
   if (![0, 1, 2, 3].includes(role)) throw RangeError("岗位不存在");
@@ -83,12 +94,14 @@ export function snapshot(data, role, meta = masterdata) {
   const { demo, ...publicMeta } = meta;
   const sales = visible(data.sales);
   const ids = new Set(sales.map((r) => r.id));
+  const landing = scopeLanding(data.landing, role, sales);
   return {
     role,
     person: 0,
     region: 0,
     preview: true,
     meta: publicMeta,
+    ...(landing && { landing }),
     sales,
     // R&D receives samples instead of sales rows and only needs reply prompts.
     signals: (data.signals ?? []).filter((s) =>
