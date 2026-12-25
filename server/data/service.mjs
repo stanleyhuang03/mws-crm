@@ -19,6 +19,9 @@ const seconds = (raw, fallback, name) => {
   if (!Number.isFinite(n) || n < 0) throw Error(name + " 必须是非负秒数");
   return n * 1000;
 };
+// A refresh ahead of the TTL starts early enough that something asks in time
+// (the image probes /healthz every 30 s) and that the read can finish.
+const AHEAD_MS = 30_000;
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
 
@@ -89,10 +92,12 @@ export async function createDataService({
   let expiresAt = 0;
   let inflight = null;
   let failedAt = -Infinity;
+  let loadMs = 0; // duration of the last successful refresh
   let generation = 0; // bumped by invalidate(); detects events during a load
 
   async function refresh() {
     const started = generation;
+    const begun = clock();
     const raw = await source.load();
     // The fixture directory carries its own (fictional) tenant for rehearsal.
     const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
@@ -114,6 +119,7 @@ export async function createDataService({
       }
     }
     const loadedAt = clock();
+    loadMs = loadedAt - begun;
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
     entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
     // An event that arrived mid-load may not be reflected: reload soon.
@@ -134,8 +140,22 @@ export async function createDataService({
     return inflight;
   }
 
+  // Reading the source takes seconds. While the data is still valid, a request
+  // near the end of the TTL starts the next read without waiting for it, so
+  // nobody has to wait at expiry. No answer is ever older than the TTL allows,
+  // and a reload asked for by an event keeps its own, earlier schedule.
+  function refreshAhead() {
+    const due = entry.loadedAt + ttl;
+    if (inflight || expiresAt !== due || clock() - failedAt < retry) return;
+    if (clock() >= due - Math.min(ttl / 4, AHEAD_MS + loadMs * 1.25)) startRefresh().catch(() => {}); // logged there
+  }
+
   async function current() {
-    if (entry && clock() < expiresAt) return { entry, stale: false };
+    if (entry && clock() < expiresAt) {
+      const fresh = { entry, stale: false };
+      refreshAhead();
+      return fresh;
+    }
     // Single flight; after a failure, wait `retry` before asking the source again.
     if (inflight || clock() - failedAt >= retry) {
       try {

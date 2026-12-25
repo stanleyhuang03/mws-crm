@@ -52,14 +52,68 @@ test("cache: serves within TTL, reloads after it", async () => {
   const svc = await h.make();
   assert.equal(h.source.loads, 1);
   const p = await svc.principal(LEAD);
-  h.tick(299);
+  h.tick(269);
   await svc.snapshot(p);
   assert.equal(h.source.loads, 1);
-  h.tick(2);
+  h.tick(32);
   const snap = await svc.snapshot(p);
   assert.equal(h.source.loads, 2);
   assert.equal(snap.meta.stale, false);
   assert.equal(snap.meta.loadedAt, new Date(h.now()).toISOString());
+});
+
+test("cache: near the end of the TTL one read runs ahead and nobody waits for it", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const first = new Date(h.now()).toISOString();
+  const p = await svc.principal(LEAD);
+  h.tick(275);
+  const gate = deferred();
+  h.plan.push(gate);
+  for (let i = 0; i < 3; i++) {
+    const snap = await svc.snapshot(p); // would hang here if it waited for the source
+    assert.deepEqual([snap.meta.loadedAt, snap.meta.stale], [first, false]);
+  }
+  assert.equal(h.source.loads, 2, "single flight");
+  h.tick(26); // expired while the read still runs: wait for it, never serve past the TTL
+  const late = svc.snapshot(p);
+  gate.resolve();
+  assert.equal((await late).meta.loadedAt, new Date(h.now()).toISOString());
+  assert.equal(h.source.loads, 2);
+});
+
+test("cache: a failed read ahead leaves valid data valid and respects the retry pause", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  const settle = () => new Promise((r) => setImmediate(r));
+  h.tick(275);
+  h.plan.push(Error("飞书超时"));
+  assert.equal((await svc.snapshot(p)).meta.stale, false);
+  await settle();
+  assert.equal((await svc.snapshot(p)).meta.stale, false, "still inside the TTL");
+  await settle();
+  assert.equal(h.source.loads, 2);
+  h.tick(11);
+  await svc.snapshot(p);
+  await settle();
+  assert.equal(h.source.loads, 3, "one more chance before the TTL ends");
+  assert.equal((await svc.health()).loadedAt, new Date(h.now()).toISOString());
+});
+
+test("cache: an event's reload keeps its debounce and is waited for", async () => {
+  const h = harness();
+  const svc = await h.make();
+  const p = await svc.principal(LEAD);
+  h.tick(1);
+  svc.invalidate({ type: "bitable" });
+  h.tick(3);
+  await svc.snapshot(p);
+  assert.equal(h.source.loads, 1, "inside the debounce nothing starts early");
+  h.tick(1);
+  const snap = await svc.snapshot(p);
+  assert.equal(h.source.loads, 2);
+  assert.equal(snap.meta.loadedAt, new Date(h.now()).toISOString(), "read after the event, not before");
 });
 
 test("cache: concurrent expired reads share one load", async () => {
