@@ -1,0 +1,9 @@
+{
+  "id": "flow-links",
+  "title": "流程链接：只放行允许的 https 域名，旧版内置浏览器也能用",
+  "source": "代理运行记录与 d145249：首版用了旧版飞书内置浏览器没有的 URL.parse，测试全绿但页面会崩",
+  "start": { "commit": "4b94cde648425bb4a5d774bde1dd2590e864cad3", "ref": "refs/pull/1/head" },
+  "reference": { "commit": "d14524925b7e18a07b1ce0e30d1a30111cee9de2", "ref": "refs/pull/1/head" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)"],
+  "minutes": 20
+}

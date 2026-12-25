@@ -24,7 +24,7 @@
 | `dataset.staff[]` | `code, engineer` | 主数据 |
 | `dataset.engagements[]` | `code, type, customerCode, stage, assignee, done` + 日期字段（见规则 3、4） | 飞书审批 |
 | `dataset.samples[]` | `code, customerCode, done, won` + 日期字段 | 样品记录 |
-| `viewmodel.sales / portfolio / samples` | `id`（有 `code` 时按 code 对应，否则按 code 排序位置对应并核对客户名） | `buildViewModel()` |
+| `viewmodel.sales / portfolio / samples` | `id`（按 code 排序位置对应并核对客户名） | `buildViewModel()` |
 | `policy` | 主数据 `policy`：`keyAccountWan` 与 `signals.*` | `demo/masterdata.json` |
 
 对不上视图模型的客户或案例一律不出信号；`asOf` 之后的出库行、无效月份/日期的行被忽略。
@@ -87,6 +87,7 @@
 - 日期：依次取 `stageSince, stageEnteredAt, stageDate, updatedAt, lastUpdate` 中第一个有效日期
   （`STAGE_DATE_FIELDS`）。**都没有则不出信号**（不使用业务员维护的 `age`）。
 - 触发：asOf − 阶段日期 > `sampleStallDays`。原因：`第 3 阶段已停留 15 天（阈值 14 天）。`
+- 结束状态由数据决定：`stage = 6` 或 `done = true`。源表的最后一个选项若只是「成交」（映射到阶段 5），映射里必须同时把它映射为 `done`（见映射示例），否则成交的商机会一直提醒。`bitable-check` 会对缺少这一项的映射给出提示。
 
 ## 规则 4 `rdReply` 等待研发答复 → 研发（研发总监视角，严重度 2；超过 2 倍阈值为 3）
 
@@ -111,6 +112,6 @@
 
 1. 在 `Signal.kind`（`server/types.mjs`）加新类型；在 `signals.mjs` 写 `export function 新规则(ctx, measures)`，
    只读取上文“输入”表中的系统记录字段，返回用 `signal({...})` 构造的数组；`reason` 必须带触发数字，`source` 写明系统和截至日期。
-2. 加入 `RULES`、`KIND_ORDER` 和 `computeSignals()` 的合并列表；需要逐客户的量放进 `measure()`，保持 O(出库行数)。
+2. 加入 `KIND_ORDER` 和 `computeSignals()` 的合并列表；需要逐客户的量放进 `measure()`，保持 O(出库行数)。
 3. 阈值放进主数据 `policy.signals` 并在 `DEFAULT_SIGNAL_POLICY` 写缺省值，更新本文件阈值表。
 4. 测试：边界值触发/不触发、历史不足不触发、污染自报字段输出不变、性能测试仍通过。

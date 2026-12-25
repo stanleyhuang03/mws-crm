@@ -8,11 +8,9 @@
 //     --as-of 2026-12-15 --out /tmp/crm-synthetic [--scale 5]
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseArgs } from "node:util";
-import { generate, datasetHash, DEFAULTS } from "../server/data/sources/synthetic.mjs";
-
-export { generate, datasetHash, DEFAULTS };
+import { generate, datasetHash } from "../server/data/sources/synthetic.mjs";
 
 const USAGE = `用法: node scripts/generate-dataset.mjs [--seed 7] [--customers 1400] [--months 36]
        [--as-of 2026-12-15] [--scale 1] [--out 目录]
@@ -61,7 +59,7 @@ export async function main(argv = process.argv.slice(2)) {
   return result;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+if (isMain(import.meta.url))
   main().catch((e) => {
     console.error(e instanceof RangeError ? e.message + "\n" + USAGE : e);
     process.exit(1);

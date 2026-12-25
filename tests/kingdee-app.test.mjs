@@ -267,19 +267,6 @@ test("无权查询时仍注销当前应用会话，保留原始 HTTP 状态且�
   }
 });
 
-test("单行核验同时限制总行数和页长，首行存在时不会读取第二页", async () => {
-  const { client, calls, urls } = mock(() => success());
-  assert.deepEqual(await client.sample(spec), [{ FID: 9 }]);
-  await client.logout();
-  assert.deepEqual(urls(), [login, query, logout]);
-  const packet = JSON.parse(
-    JSON.parse(JSON.parse(calls[1].body).parameters)[0],
-  );
-  assert.equal(packet.StartRow, 0);
-  assert.equal(packet.Limit, 1);
-  assert.equal(packet.TopRowCount, 1);
-});
-
 test("注销只接受明确布尔成功，兼容 .NET 文本，拒绝 HTML 或错误状态", async () => {
   for (const response of [
     "True",

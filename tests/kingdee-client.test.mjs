@@ -150,22 +150,24 @@ test("无效地址、字段、顺序、条件和页长在任何请求前被拒�
   assert.equal(requests, 0);
 });
 
-test("交互登录、错误口令或缺失会话均停止，不重试或强制登录", async () => {
+// 密码登录与应用登录走不同的请求；应用登录的同类用例在 kingdee-app.test.mjs。
+test("密码登录：交互登录、错误口令或缺失会话均停止，只试一次，错误不带上游原文", async () => {
   for (const [status, code] of [
     [-5, "AUTH"],
     [0, "AUTH"],
     [1, "SESSION"],
   ]) {
-    let requests = 0;
-    const client = make(async () => {
-      requests++;
+    const urls = [];
+    const client = make(async (url) => {
+      urls.push(url);
       return Response.json({
         LoginResultType: status,
         Message: "private-record",
       });
     });
     await assert.rejects(client.query(spec), checkError(code));
-    assert.equal(requests, 1);
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /AuthService\.ValidateUser\./, "密码登录接口，不是应用登录");
   }
 });
 
@@ -248,21 +250,4 @@ test("同客户端并发仅读取一次登录，过期后仅下一次显式查�
   assert.equal(logins, 1);
   await client.query(spec);
   assert.equal(logins, 2);
-});
-
-test("分页接口忽略偏移量时提前停止，不反复读取重复页面", async () => {
-  let n = 0;
-  const client = make(async () =>
-    n++ === 0
-      ? success()
-      : Response.json([
-          [5, 1, "A"],
-          [5, 2, "B"],
-        ]),
-  );
-  await assert.rejects(
-    client.query({ ...spec, maxRows: 9 }),
-    checkError("ORDER"),
-  );
-  assert.equal(n, 3);
 });

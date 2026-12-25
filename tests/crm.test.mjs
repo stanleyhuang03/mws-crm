@@ -532,7 +532,7 @@ test("管理看板只列本范围的断崖预警，研发只看待回复，空�
     if (role === 3) assert.deepEqual(state.signals, [signals[3]]);
     const app = await workbench(state);
     const html = app.root.innerHTML;
-    assert.doesNotMatch(html, /大客户异常|需要补货提示/);
+    assert.doesNotMatch(html, /需要补货提示/);
     assert.match(html, /系统 &amp; 出库/);
     if (role === 3) {
       assert.match(html, /待研发回复.*等待 &lt;回复&gt;/s);

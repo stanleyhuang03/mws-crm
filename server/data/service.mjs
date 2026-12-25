@@ -3,6 +3,7 @@
 // the previous data, flagged stale, only within a bounded grace window; after
 // that it is 503. Demo data is never substituted for a failing source.
 import { withKingdee, readKingdeeMapping } from "../kingdee/source.mjs";
+import { computeSignals as defaultSignals } from "./signals.mjs";
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
 import { deriveFromShipments } from "./shipments.mjs";
@@ -13,14 +14,26 @@ import { createFixtureSource } from "./sources/fixture.mjs";
 import { createSyntheticSource } from "./sources/synthetic.mjs";
 import { createBitableSource, readMapping } from "./sources/bitable.mjs";
 
+// A setting the operator must correct: startup stops with the message alone.
+const misconfigured = (message) => Object.assign(Error(message), { config: true });
 const seconds = (raw, fallback, name) => {
   if (raw === undefined || raw === "") return fallback;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) throw Error(name + " 必须是非负秒数");
+  if (!Number.isFinite(n) || n < 0) throw misconfigured(name + " 必须是非负秒数");
   return n * 1000;
 };
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
+
+// What the log may say about a failure. Our own errors carry text without cell
+// values, tokens or response bodies. Any other error (a parser quotes the file
+// it read, the file system names a path) is logged by name and code only.
+const SAFE_ERRORS = new Set(["DataError", "BitableConfigError", "FeishuError", "KingdeeError"]);
+const describe = (e) => ({
+  error: String(e?.name ?? "Error"),
+  ...((SAFE_ERRORS.has(e?.name) || (e?.name === "Error" && e.code === undefined)) && { reason: e.message }),
+  ...(e?.code !== undefined && { code: e.code }),
+});
 
 /**
  * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
@@ -28,18 +41,10 @@ const unavailable = () => new DataError(503, "业务数据暂时不可用，请�
  */
 export function assemble(raw, { tenantKeys } = {}) {
   const report = validateDataset({ ...raw, tenantKeys: tenantKeys?.length ? tenantKeys : (raw.tenantKeys ?? []) });
+  // Without one valid settings record there is no data date to derive from.
+  if (report.fatal) return { report, dataset: report.dataset, vm: null };
   const dataset = report.dataset.shipments ? deriveFromShipments(report.dataset) : report.dataset;
   return { report, dataset, vm: buildViewModel(dataset) };
-}
-
-// signals.mjs is owned by another module and may not exist yet.
-async function loadComputeSignals() {
-  try {
-    return (await import("./signals.mjs")).computeSignals ?? null;
-  } catch (e) {
-    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes("signals.mjs")) return null;
-    throw e;
-  }
 }
 
 /**
@@ -49,51 +54,65 @@ async function loadComputeSignals() {
  * @returns {Promise<import("../types.mjs").DataService & {refresh: () => Promise<void>}>}
  */
 export async function createDataService({
-  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
+  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals = defaultSignals,
 } = {}) {
-  if (computeSignals === undefined) computeSignals = await loadComputeSignals();
   let kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
     else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
-      if (!feishu) throw Error("bitable 数据源需要飞书客户端");
+      if (!feishu) throw misconfigured("bitable 数据源需要飞书客户端");
       const externalShipments = env.CRM_KINGDEE_MAPPING
         ? (await readKingdeeMapping(env.CRM_KINGDEE_MAPPING)).shipments?.enabled === true : false;
       source = createBitableSource({
         feishu, clock, asOf: env.CRM_AS_OF || undefined,
-        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING, { externalShipments }),
+        mapping: await readMapping(env.CRM_BITABLE_MAPPING, { externalShipments }),
       });
-    } else throw Error("未知数据源 " + kind);
+    } else throw misconfigured("未知数据源 " + kind);
   }
   if (env.CRM_KINGDEE_MAPPING) {
-    if (kind !== "bitable") throw Error("金蝶映射仅适用于员工多维表格源");
+    if (kind !== "bitable") throw misconfigured("金蝶映射仅适用于员工多维表格源");
     source = await withKingdee(source, env);
     kind = source.name;
   }
   const live = kind === "bitable" || kind === "bitable+kingdee";
   const fullScope = new Set(list(env.CRM_FULL_SCOPE_STAFF_CODES));
   const allowed = p => p && (!live || p.role !== 2 || fullScope.has(p.staffCode));
-  const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
-  const grace = seconds(config.dataGraceSeconds ?? env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
-  const retry = seconds(config.dataRetrySeconds ?? env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
-  const debounce = seconds(config.dataDebounceSeconds ?? env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
+  const ttl = seconds(env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
+  const grace = seconds(env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
+  const retry = seconds(env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
+  const debounce = seconds(env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
   // A sync job that half-failed must not silently shrink everyone's book.
   // A typo (e.g. "0,2") must not turn the guard off: NaN never compares greater.
-  const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
+  const rawReject = env.CRM_DATA_MAX_REJECT_RATIO;
   const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
-  if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+  if (!(maxReject >= 0 && maxReject <= 1)) throw misconfigured("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
-  let entry = null; // {dataset, vm, counts, errors, loadedAt}
+  let entry = null; // {dataset, vm, counts, errors, loadedAt, readAt}
   let expiresAt = 0;
   let inflight = null;
   let failedAt = -Infinity;
   let generation = 0; // bumped by invalidate(); detects events during a load
+  let changes = new Map(); // events not yet covered by a read, one per type and table
 
+  // Before the TTL ends only events ask for a reload: the source is told which,
+  // and may then reuse what they cannot have changed (raw.reused).
   async function refresh() {
+    const eventsOnly = entry && changes.size && clock() < entry.loadedAt + ttl;
+    const batch = changes;
+    changes = new Map();
+    try {
+      await read(eventsOnly ? { changes: [...batch.values()] } : undefined);
+    } catch (e) {
+      changes = new Map([...batch, ...changes]);
+      throw e;
+    }
+  }
+
+  async function read(options) {
     const started = generation;
-    const raw = await source.load();
+    const raw = await source.load(options);
     // The fixture directory carries its own (fictional) tenant for rehearsal.
     const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
     const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
@@ -109,27 +128,31 @@ export async function createDataService({
         signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];
       } catch (e) {
         // Prompts are an aid; their failure must not take the workbench down.
-        log("data.signals_failed", { reason: e?.message ?? String(e) });
+        log("data.signals_failed", describe(e));
         signals = [];
       }
     }
-    const loadedAt = clock();
+    const readAt = clock();
+    // The age of the oldest part, so reuse never outlives the TTL or the grace.
+    const loadedAt = raw.reused ? entry.loadedAt : readAt;
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
-    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, readAt };
     // An event that arrived mid-load may not be reflected: reload soon.
-    expiresAt = loadedAt + (generation === started ? ttl : debounce);
+    expiresAt = generation === started ? loadedAt + ttl : Math.min(loadedAt + ttl, readAt + debounce);
     failedAt = -Infinity;
+    failingSince = null;
   }
 
   function startRefresh() {
     inflight ??= refresh()
       .catch((e) => {
         failedAt = clock();
-        log("data.refresh_failed", { source: kind, reason: e?.message ?? String(e), code: e?.code });
+        log("data.refresh_failed", { source: kind, ...describe(e) });
         throw e;
       })
       .finally(() => {
         inflight = null;
+        if (failedAt !== -Infinity) failingSince ??= failedAt; // still failing: remember since when
       });
     return inflight;
   }
@@ -149,6 +172,25 @@ export async function createDataService({
     throw unavailable();
   }
 
+  // What /healthz reports. It is probed day and night, and every read costs API
+  // calls. While people work it behaves like their requests. After 15 minutes
+  // without one it reads hourly, and once per TTL after a failed read, so an
+  // outage is still found; the grace then runs from the first failed read.
+  // Only the probe settles for older data: a person's request goes through
+  // current() and waits for a new read.
+  const IDLE_AFTER_MS = 15 * 60_000;
+  const IDLE_READ_MS = 60 * 60_000;
+  let usedAt = clock(); // last use by a person; a start counts, someone is watching
+  let failingSince = null; // first failure since the last successful read
+  async function probe() {
+    if (clock() - usedAt < IDLE_AFTER_MS) return current();
+    if (clock() >= (failingSince === null ? entry.loadedAt + Math.max(ttl, IDLE_READ_MS) : failedAt + ttl))
+      await startRefresh().catch(() => {}); // logged there
+    if (failingSince === null) return { entry, stale: false };
+    if (entry && clock() - failingSince <= grace) return { entry, stale: true };
+    throw unavailable();
+  }
+
   // Sessions carry a principal from login; dense indexes and permissions may
   // have changed since, so every call re-derives it from the current data.
   function refreshPrincipal(principal, dataset) {
@@ -158,10 +200,32 @@ export async function createDataService({
   }
 
   async function verify(identity) {
+    usedAt = clock(); // every signed-in request passes here, also in an outage
     const { entry: e, stale } = await current();
     if (live && stale) throw new DataError(503, "人员权限暂时无法刷新");
     const p = resolvePrincipal(identity, e.dataset);
     return allowed(p) ? p : null;
+  }
+
+  // Why a signed-in identity gets no principal. The message is for that person
+  // (no config names, no one else's data); the code goes to the access log and
+  // docs/deploy.md says what to fix for each. Same checks as principalFor() and
+  // allowed(); it grants nothing.
+  const DENIALS = {
+    not_listed: "员工表中没有你的有效记录（账号未登记；或者是一线业务、大区经理但销售人员表中未填所属区域）。",
+    no_role: "你的职务不在销售工作台的开通范围内。",
+    inactive: "销售人员表中没有你的在职记录。",
+    full_scope: "你的岗位可以查看全公司数据，需要单独批准后才能登录。",
+  };
+  async function denial(identity) {
+    const { entry: e } = await current();
+    if (resolvePrincipal(identity, e.dataset) && allowed(resolvePrincipal(identity, e.dataset))) return null;
+    const s = e.dataset.staff.find((x) => x.openId && x.openId === identity?.openId);
+    const code = !s || !e.dataset.tenantKeys.includes(identity.tenantKey) ? "not_listed"
+      : ![0, 1, 2, 3].includes(s.role) ? "no_role"
+        : !s.active ? "inactive"
+          : s.role === 2 && live && !fullScope.has(s.code) ? "full_scope" : "not_listed";
+    return { code, message: DENIALS[code] };
   }
 
   const iso = (ms) => new Date(ms).toISOString();
@@ -176,10 +240,15 @@ export async function createDataService({
 
   return {
     source: kind,
-    refresh: startRefresh,
+    refresh() {
+      changes.clear(); // asked for explicitly: read everything
+      return startRefresh();
+    },
     async principal(identity) {
       return verify(identity);
     },
+    /** Reason an identity is refused ({code, message, hint}); null when it is allowed. */
+    denial,
     async verifySession(identity, previous) {
       const p = await verify(identity);
       return p && previous?.staffCode === p.staffCode ? p : null;
@@ -212,13 +281,15 @@ export async function createDataService({
     invalidate(event) {
       generation++;
       if (!entry) return;
+      const { type = "unknown", tableId } = event ?? {};
+      changes.set(type + "/" + (tableId ?? ""), { type, tableId });
       // Bursts of events collapse into one reload at most every `debounce` ms.
-      expiresAt = ["user.deleted", "user.updated"].includes(event?.type) ? 0 : Math.min(expiresAt, Math.max(clock(), entry.loadedAt + debounce));
+      expiresAt = ["user.deleted", "user.updated"].includes(event?.type) ? 0 : Math.min(expiresAt, Math.max(clock(), entry.readAt + debounce));
       log("data.invalidated", { type: String(event?.type ?? "unknown").slice(0, 64) });
     },
     async health() {
       try {
-        const { entry: e, stale } = await current();
+        const { entry: e, stale } = await probe();
         return {
           ok: true,
           source: kind,

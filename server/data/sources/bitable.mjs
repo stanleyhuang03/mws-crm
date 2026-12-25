@@ -30,7 +30,7 @@
 // columns explicitly (field_names), so such columns are never fetched.
 import { readFile } from "node:fs/promises";
 import { TABLES, TABLE_NAMES, OPTIONAL_TABLES, keyOf, isDate } from "../schema.mjs";
-import { buildShipments, ORDER_UNITS, DEFAULT_EXCLUDED_ORDER_STATUSES } from "../shipments.mjs";
+import { buildShipments, ORDER_UNITS, UNIT_TO_THOUSANDS, DEFAULT_EXCLUDED_ORDER_STATUSES } from "../shipments.mjs";
 
 export class BitableConfigError extends Error {
   constructor(problems) {
@@ -48,7 +48,6 @@ export const DENIED_COLUMN = /成本|毛利|利润|红线|cost|profit|margin/i;
 const CONFIG_CODES = new Set([1254003, 1254004, 1254005, 1254024, 1254040, 1254041, 1254042, 1254045]);
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_ROWS = 200_000;
-const UNIT = { 元: 0.001, 千元: 1, 万元: 10 };
 
 // Source-only tables: aggregated into `shipments` here, never passed on.
 export const ORDER_TABLES = {
@@ -70,6 +69,8 @@ export const ORDER_TABLES = {
     },
   },
 };
+// Events that are not about a base table (feishu/events.mjs, flows.mjs).
+const NOT_A_TABLE_EVENT = new Set(["approval", "task", "user.updated", "user.deleted", "flow"]);
 const specOf = (table) => TABLES[table] ?? ORDER_TABLES[table];
 // Model tables the pilot base may lack; the source fills them.
 const SOURCE_FILLED = new Set(["settings", "regions"]);
@@ -231,7 +232,7 @@ function fieldMapping(where, spec, m, problems, { allowFrom = true } = {}) {
   }
   if (has("unit") && !ORDER_UNITS.includes(m.unit)) problems.push(`${where}.unit 只能是 ${ORDER_UNITS.join("/")}`);
   if (has("unit") && spec.type !== "number") problems.push(`${where}.unit 只能用于数字字段`);
-  out.factor = has("unit") ? UNIT[m.unit] : undefined;
+  out.factor = has("unit") ? UNIT_TO_THOUSANDS[m.unit] : undefined;
   if (has("quarterColumns")) {
     const q = m.quarterColumns;
     if (!Array.isArray(q) || q.length !== 4 || !q.every((c) => typeof c === "string" && c.trim()))
@@ -507,6 +508,16 @@ export function sampleCohort(date, asOf) {
 export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: fixedAsOf } = {}) {
   if (fixedAsOf !== undefined && !isDate(fixedAsOf)) throw new BitableConfigError(["CRM_AS_OF 应为 YYYY-MM-DD"]);
 
+  // Orders and their lines are most of the pages of a read, and no other table
+  // feeds them. A reload caused by events elsewhere (a visit record, an
+  // approval) takes the aggregate of the last complete read; the data service
+  // still reads everything when its TTL ends.
+  let lastOrders = null; // {rows, stats, errors, excluded, skipped}
+  const touchesOrders = (e) =>
+    e.tableId
+      ? Object.keys(ORDER_TABLES).some((n) => mapping.tables[n]?.tableId === e.tableId)
+      : !NOT_A_TABLE_EVENT.has(e.type); // a table event that names no table: assume the worst
+
   async function read(where, t, columns) {
     if (!columns.length) throw new BitableConfigError([`${where} 没有可读取的列`]);
     const rows = [];
@@ -517,10 +528,13 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     return rows;
   }
 
-  async function load() {
+  /** @param {{changes?: {type:string, tableId?:string}[]}} [options]
+   *   changes: the events since the last read; absent for a complete read. */
+  async function load({ changes } = {}) {
+    const reused = changes && lastOrders && !changes.some(touchesOrders) ? lastOrders : null;
     const asOf = fixedAsOf ?? mapping.settings?.asOf ?? dateIn(clock(), mapping.timeZone);
     const ctx = { timeZone: mapping.timeZone, quarter: Math.floor((Number(asOf.slice(5, 7)) - 1) / 3) };
-    const names = Object.keys(mapping.tables);
+    const names = Object.keys(mapping.tables).filter((n) => !(reused && ORDER_TABLES[n]));
     const jobs = names.flatMap((name) => {
       const t = mapping.tables[name];
       const own = { name, where: name, run: () => read(name, t, columnsOf(t)) };
@@ -540,6 +554,25 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     if (problems.length) throw new BitableConfigError(problems);
     if (transient) throw transient;
     const rawOf = (name, join = false) => settled[jobs.findIndex((j) => j.name === name && Boolean(j.join) === join)].value;
+
+    // A settings table carries the data date. The quarter of the targets and
+    // the sample window follow it, not today, so it is read before any row is
+    // coerced. Without exactly one dated record validation rejects the load.
+    let dataDate = asOf;
+    const dated = mapping.tables.settings?.fields.asOf;
+    if (dated && !fixedAsOf) {
+      const dates = rawOf("settings").flatMap((record) => {
+        try {
+          const v = coerceField(specOf("settings").fields.asOf, dated, record, ctx);
+          return isDate(v) ? [v] : [];
+        } catch (e) {
+          if (!(e instanceof CellError)) throw e;
+          return [];
+        }
+      });
+      if (dates.length === 1) dataDate = dates[0];
+    }
+    ctx.quarter = Math.floor((Number(dataDate.slice(5, 7)) - 1) / 3);
 
     const errors = [];
     const excluded = {};
@@ -708,6 +741,10 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
         } else skip(name, "同一主键保留最新一条");
       }
       tables[name] = [...best.values(), ...keyless];
+      // The newest visit decides. One without a next date means nothing is
+      // pending for that customer: set aside, not reported as a bad row.
+      if (name === "customerTasks")
+        tables[name] = tables[name].filter((row) => row.due !== undefined || (skip(name, "最新一条未填下次跟进日期（视为没有待办）"), false));
     }
     for (const rows of Object.values(tables)) for (const row of rows) delete row.$latest;
 
@@ -735,13 +772,24 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.shipments = built.rows;
       delete tables.orders;
       delete tables.orderLines;
+      const own = (o) => Object.fromEntries(Object.entries(o).filter(([name]) => ORDER_TABLES[name]));
+      lastOrders = {
+        rows: built.rows, stats: built.stats, errors: errors.filter((e) => ORDER_TABLES[e.table]),
+        excluded: own(excluded), skipped: own(skipped),
+      };
+    } else if (reused) {
+      stats.orders = reused.stats;
+      tables.shipments = reused.rows;
+      errors.push(...reused.errors);
+      Object.assign(excluded, reused.excluded);
+      Object.assign(skipped, reused.skipped);
     }
 
     // Samples without a mapped cohort: derive it from the sample date; older
     // samples fall outside the five-month analysis window and are skipped.
     if (tables.samples && !mapping.tables.samples.fields.group) {
       tables.samples = tables.samples.filter((s) => {
-        const g = typeof s.date === "string" ? sampleCohort(s.date, asOf) : undefined;
+        const g = typeof s.date === "string" ? sampleCohort(s.date, dataDate) : undefined;
         if (g === undefined && typeof s.date === "string") {
           skip("samples", "早于寄样分析窗口（近 5 个月）或晚于数据日期");
           return false;
@@ -769,7 +817,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.regions = [...codes].sort().map((code) => ({ code, name: code }));
     }
 
-    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats };
+    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats, reused: Boolean(reused) };
   }
 
   return { name: "bitable", load };

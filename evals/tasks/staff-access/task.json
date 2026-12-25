@@ -1,0 +1,9 @@
+{
+  "id": "staff-access",
+  "title": "员工资料不全时不放行，资料齐全的人不受影响",
+  "source": "04d0fb6：在职状态缺失、无法识别或重复时，员工被当作在职，其中项目负责人能看到全部客户",
+  "start": { "commit": "512d14afd813b8cd7cb4587fe1c10365af6dfe81", "ref": "refs/pull/3/head" },
+  "reference": { "commit": "04d0fb6e98edc2191ba96834772532358712290b", "ref": "refs/pull/3/head" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)"],
+  "minutes": 30
+}

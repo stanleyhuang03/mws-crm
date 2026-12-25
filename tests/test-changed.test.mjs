@@ -17,7 +17,11 @@ test("依赖图覆盖 import 以外的读取：目录、JSON 和子进程脚本"
 });
 
 test("只改文档不跑测试；无法判断的改动跑全部", () => {
-  assert.deepEqual(testsFor("AGENTS.md", p("docs", "deploy.md")), []);
+  // 用不存在的文档路径：真实文档可能被某个测试读取（那时改它就该跑那个测试）。
+  assert.deepEqual(testsFor("AGENTS.md", p("docs", "no-test-reads-this.md")), []);
+  // 被测试读取的文档算依赖：改它要跑读它的测试，而不是全部。
+  const [reader, files] = [...deps].find(([, fs]) => [...fs].some((f) => f.endsWith(".md"))) ?? [];
+  if (reader) assert.deepEqual(testsFor([...files].find((f) => f.endsWith(".md"))).includes(reader), true);
   for (const file of ["package.json", p("server", "deleted.mjs")]) {
     const { tests, unknown } = select(["AGENTS.md", file], deps);
     assert.deepEqual(unknown, [file]);

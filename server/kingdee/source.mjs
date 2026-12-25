@@ -1,6 +1,8 @@
 // Optional overlay. Only the configured Feishu book defines which customers,
 // products, roles and scopes exist. Never pass source credentials to a browser.
 import { readFile } from "node:fs/promises";
+import { isDate as isDay } from "../data/schema.mjs";
+import { UNIT_TO_THOUSANDS } from "../data/shipments.mjs";
 import { createKingdeeClient, KingdeeError } from "./client.mjs";
 
 const masterKeys = ["id", "org", "code", "name"];
@@ -15,11 +17,7 @@ const shipmentKeys = [
   "product",
   "amount",
 ];
-const units = new Map([
-  ["元", 0.001],
-  ["千元", 1],
-  ["万元", 10],
-]);
+const units = new Map(Object.entries(UNIT_TO_THOUSANDS));
 const clean = (v) =>
   typeof v === "string" || Number.isSafeInteger(v) ? String(v).trim() : "";
 // Customer/material business codes are not numeric internal IDs. A number
@@ -40,14 +38,6 @@ function invalid(message) {
 }
 function bad(message) {
   throw new KingdeeError("DATA", message);
-}
-function isDay(s) {
-  return (
-    typeof s === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(s) &&
-    Number.isFinite(Date.parse(s)) &&
-    new Date(s).toISOString().slice(0, 10) === s
-  );
 }
 function checkSource(src, keys) {
   if (
@@ -183,7 +173,7 @@ async function names(client, mapping, src, base, stats) {
       bad("金蝶同一编码存在冲突名称");
     updates.set(code, name);
   }
-  if (known.size && !updates.size)
+  if (!updates.size)
     bad("金蝶主数据未命中任何授权编码，请核对组织及编码");
   stats.matched = updates.size;
   stats.unmatched = known.size - updates.size;

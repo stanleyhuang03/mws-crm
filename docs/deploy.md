@@ -43,6 +43,7 @@
 | `FEISHU_ACCOUNTS_BASE` | `https://accounts.feishu.cn` | 一般不改 |
 | `CRM_TRUST_PROXY` | `0` | 设为 `1` 时按 `X-Forwarded-For` 最后一跳识别客户端 IP（限流用）。只在可信反向代理后开启 |
 | `CRM_DATA_SOURCE` | `bitable` | `bitable`、`fixture`、`synthetic` |
+| `CRM_FULL_SCOPE_STAFF_CODES` | 空 | 允许以项目负责人（全公司范围）登录的工号，逗号分隔。数据源为多维表格时必填，否则项目负责人一律被拒绝；未经批准的人不要加入 |
 | `CRM_ALLOW_FIXTURE` | `0` | `fixture`/`synthetic` 必须设为 `1`。**生产禁止** |
 | `CRM_AS_OF` | 空 | 仅 `bitable`：固定数据日期 `YYYY-MM-DD`，用于复现。空则取设置表、映射 `settings.asOf` 或当天 |
 | `CRM_DATA_TTL_SECONDS` | `300` | 数据缓存有效期 |
@@ -54,6 +55,9 @@
 | `CRM_FLOW_HOSTS` | `feishu.cn` | 流程网址允许的域名（含子域），逗号分隔 |
 | `CRM_FLOW_RECONCILE_MINUTES` | `15` | 对账间隔，0 关闭，最大 1440 |
 | `CRM_STAFF_DIRECTORY` | `demo/staff-directory.json` | 仅 `fixture`：员工目录文件。真实账号的目录放仓库外 |
+| `CRM_FULL_SCOPE_STAFF_CODES` | 空 | 仅正式数据源：允许以项目负责人（全局销售视角）登录的工号，逗号分隔。不在名单内的项目负责人不能登录，见[权限说明](access.md) |
+| `CRM_TEST_STAFF_CODES` | 空 | 可进入员工测试空间的员工编码，逗号分隔，不允许通配符。空则全员关闭，见[站点交接](site.md) |
+| `CRM_KINGDEE_MAPPING`、`KINGDEE_*` | 空 | 金蝶只读映射文件路径和连接参数，仅配合 `bitable`。空则不连金蝶，见[金蝶接入](kingdee.md) |
 | `CRM_SYNTHETIC_SEED`、`_CUSTOMERS`、`_MONTHS`、`_AS_OF`、`_SCALE` | 7、1400、36、2026-12-15、1 | 仅 `synthetic`：模拟数据参数，见[性能基准](performance.md) |
 
 ## 3. 先用虚构数据演练
@@ -82,6 +86,17 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 
 ## 4. 接入真实多维表格和表单（不改代码）
 
+### 登录被拒时查什么
+
+被拒的人会在页面上看到原因；访问日志的 `note` 记录原因代码。
+
+| 日志 `note` | 含义 | 处理 |
+| --- | --- | --- |
+| `principal:not_listed` | 员工表没有这个飞书账号，或该行被校验排除 | 在员工表的人员列登记本人；一线业务和大区经理须在销售人员表填所属区域 |
+| `principal:no_role` | 职务没有映射到岗位 | 在映射 `staff.fields.role.map` 中加入该职务，或修正员工表的职务 |
+| `principal:inactive` | 销售人员表没有此人，或状态不是在职 | 销售人员表每个要登录的人都要有一行并标为在职，**包括项目负责人和研发总监**（没有记录即视为不在职） |
+| `principal:full_scope` | 岗位是项目负责人，但工号不在白名单 | 经批准后把工号加入 `CRM_FULL_SCOPE_STAFF_CODES` 并重启 |
+
 ### 4.1 多维表格映射
 
 1. 复制 `config/bitable-mapping.example.json` 到仓库外的受控目录。
@@ -93,6 +108,8 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://127.0.0.1:8787/c
 ```sh
 node -e "import('./server/data/sources/bitable.mjs').then(m=>m.readMapping(process.argv[1])).then(()=>console.log('映射有效'),e=>{console.error(e.message);process.exit(1)})" /安全目录/bitable-mapping.json
 ```
+
+   出库由金蝶提供时（[金蝶接入](kingdee.md)，`CRM_KINGDEE_MAPPING` 中 `shipments.enabled` 为 true），映射里不需要订单表，服务也不读它们。此时上面的命令把 `m.readMapping(process.argv[1])` 改成 `m.readMapping(process.argv[1],{externalShipments:true})`，并跳过第 6 步，改用 `npm run kingdee-check -- --live` 核对：离线脚本没有金蝶的出库，无法算出客户的期间数字。
 
 6. 用真实接口响应离线跑一遍完整管线（读取 → 校验 → 订单汇总为出库 → view-model → 信号 → 各岗位快照），只打印计数，不打印单元格值、人名或客户名；映射无效、必需表无有效行或被排除行超过 `CRM_DATA_MAX_REJECT_RATIO` 时退出码 1。导出格式见[数据契约「多维表格映射」](data-contract.md#多维表格映射试点底座)：
 
@@ -119,12 +136,12 @@ CRM_FLOW_HOSTS=feishu.cn node -e "import('./server/flows.mjs').then(m=>m.loadFlo
 > 本节命令未在仓库的 CI 环境中运行过（无 Docker 守护进程）。首次部署时在目标机器上逐条验证。
 
 ```sh
-docker build -t mws-crm:0.2.0 .
+docker build -t mws-crm:0.3.0 .
 docker run -d --name mws-crm --restart unless-stopped \
   -p 127.0.0.1:8787:8787 \
   --env-file /安全目录/crm.env \
   -v /安全目录/crm-config:/app/secrets:ro \
-  mws-crm:0.2.0
+  mws-crm:0.3.0
 ```
 
 - `crm.env` 中写 `CRM_BITABLE_MAPPING=/app/secrets/bitable-mapping.json`、`CRM_FLOWS_CONFIG=/app/secrets/flows.json`。密钥优先由部署平台注入，不写入镜像。
@@ -149,7 +166,24 @@ docker run -d --name mws-crm --restart unless-stopped \
 | 200 `{"ok":true,"source":…,"asOf":…,"loadedAt":…}` | 数据可用（可能是宽限期内的旧数据） |
 | 503 `{"ok":false,"source":…}` | 数据源不可用且超过宽限期，或从未成功加载 |
 
-日志为每行一个 JSON，写到标准输出。关注 `level:"error"`、`msg:"data.refresh_failed"`、`data.validation`、`flow.*`。
+日志为每行一个 JSON，写到标准输出。关注 `level:"error"` 和下列 `msg`：
+
+| `msg` | 级别 | 含义 |
+| --- | --- | --- |
+| `data.refresh_failed` | error | 读取数据源失败。`reason` 和 `code` 写明原因，例如飞书错误码 1254045 是列名不存在。非本服务产生的错误只记类别，不记正文 |
+| `data.signals_failed` | error | 提醒规则异常，本次没有提醒，工作台照常 |
+| `data.validation` | warn | 有行未通过校验。`excluded` 是各表被排除的行数 |
+| `data.invalidated` | info | 收到事件，稍后重读 |
+| `flow.*` | info / warn / error | 表单提交、审批结果与对账 |
+
+### 无人使用时少读
+
+完整读取一次要几十次飞书调用，而探针昼夜不停。连续 15 分钟没有已登录人员使用后，探针每小时才触发一次完整读取，失败后每个 TTL（默认 5 分钟）再试一次。有人使用时与以前相同。取舍：
+
+- 夜间故障最迟约 75 分钟后变为 503（一小时加宽限期）。日志中的 `data.refresh_failed` 在首次失败时就会出现，最迟一小时。以前约 20 分钟。
+- 夜间的 `loadedAt` 可以早于一小时。不要用它的新旧判断故障，看状态码。
+- 早上第一位使用者不会看到旧数据，也不会因为缓存过旧得到 503，但要等一次完整读取（几秒，随数据量增加）。之后恢复正常。
+- 启动后的 15 分钟按有人使用处理，便于部署时检查。
 
 ## 8. 冒烟测试
 

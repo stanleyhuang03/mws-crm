@@ -112,7 +112,7 @@ export const TABLES = {
       priorYearNetWan: maybe("number", { min: 0 }),
       isNew: opt("bool", false),
       engineerCode: maybe("ref", { table: "staff" }),
-      sponsor: opt("text", null, { nullable: true }),
+      sponsor: opt("text", null),
       mainFamilyCode: maybe("ref", { table: "families" }),
       monthTarget: maybe("number", { min: 0 }),
       quarterTarget: maybe("number", { min: 0 }),
@@ -142,7 +142,7 @@ export const TABLES = {
       familyCode: ref("families"),
       isNewFamily: opt("bool", false),
       firstPurchase: opt("bool", false),
-      referringTeam: opt("text", null, { nullable: true }),
+      referringTeam: opt("text", null),
       monthNow: nonNeg,
       monthPrior: nonNeg,
       quarterNow: nonNeg,
@@ -215,7 +215,7 @@ export const TABLES = {
     fields: {
       customerCode: ref("customers"),
       direction: note, focus: note, proposal: note, hypothesis: note, risk: note,
-      categoryPurchasesWan: opt("number", null, { min: 0, nullable: true }),
+      categoryPurchasesWan: opt("number", null, { min: 0 }),
     },
   },
   terminalContacts: {
@@ -252,8 +252,8 @@ export const TABLES = {
       done: opt("bool", false),
       shortName: note,
       norm: opt("number", null, { min: 0, only: [0], need: [0] }),
-      sold: opt("number", null, { min: 0, only: [0], nullable: true }),
-      stock: opt("number", null, { min: 0, only: [0], nullable: true }),
+      sold: opt("number", null, { min: 0, only: [0] }),
+      stock: opt("number", null, { min: 0, only: [0] }),
       transit: opt("number", null, { min: 0, only: [0], need: [0] }),
       gap: opt("int", null, { only: [0], need: [0] }),
       interval: opt("int", null, { min: 0, only: [0], need: [0] }),
@@ -322,8 +322,8 @@ export const TABLES = {
       done: opt("bool", false),
       sampleNumber: maybe("int", { min: 0 }),
       focusCategory: note,
-      firstOrderDate: opt("date", null, { nullable: true }),
-      repeatOrderDate: opt("date", null, { nullable: true }),
+      firstOrderDate: opt("date", null),
+      repeatOrderDate: opt("date", null),
       firstShipment: maybe("number", { min: 0 }),
       repeatShipment: maybe("number", { min: 0 }),
     },
@@ -496,9 +496,11 @@ function daysBetween(from, to) {
   return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
 }
 
-// Engagements without a type take it from the customer's channel:
-// dealers → 1 (经销商开发), terminals → 3 (终端项目). Done on the raw rows
-// because the type decides which fields the row must carry.
+// Engagements without a type take it from the customer: terminals → 3
+// (终端项目); dealers → 1 (经销商开发) only while the dealer has never been
+// shipped to. A dealer with shipment history is not a new dealer, so its
+// opportunity is a project (3). Done on the raw rows because the type decides
+// which fields the row must carry.
 function withDefaults(tables) {
   const rows = tables.engagements;
   if (!Array.isArray(rows) || !rows.some((e) => e && empty(e.type))) return tables;
@@ -506,10 +508,13 @@ function withDefaults(tables) {
   for (const c of Array.isArray(tables.customers) ? tables.customers : []) {
     if (c && typeof c.code === "string") channels.set(c.code.trim(), check(TABLES.customers.fields.channel, c.channel)[0]);
   }
+  const buyers = new Set();
+  for (const s of Array.isArray(tables.shipments) ? tables.shipments : [])
+    if (s && typeof s.customerCode === "string" && s.amount > 0) buyers.add(s.customerCode.trim());
   const engagements = rows.map((e) => {
     if (!e || typeof e !== "object" || !empty(e.type)) return e;
     const ch = typeof e.customerCode === "string" ? channels.get(e.customerCode.trim()) : undefined;
-    return ch === undefined ? e : { ...e, type: ch === 1 ? 1 : 3 };
+    return ch === undefined ? e : { ...e, type: ch === 1 && !buyers.has(e.customerCode.trim()) ? 1 : 3 };
   });
   return { ...tables, engagements };
 }

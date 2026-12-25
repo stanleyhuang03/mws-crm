@@ -1,0 +1,9 @@
+{
+  "id": "growth-period",
+  "title": "从看板进入增长分析时保留已选的月度或季度",
+  "source": "447622d：0.3.0 上线后发现期间被重置为月度",
+  "start": { "commit": "6e69c3a4acc569d5979e56f237651275b9902434" },
+  "reference": { "commit": "447622d92b6610aa2bd0fe6197d16df90da82e70" },
+  "allow": ["Bash(npm test)", "Bash(npm test *)", "Bash(node --test *)", "Bash(npm run build)", "Bash(UPDATE_GOLDEN=1 node --test tests/golden.test.mjs)", "Bash(git diff *)"],
+  "minutes": 20
+}

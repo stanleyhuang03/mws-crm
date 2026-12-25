@@ -9,6 +9,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain } from "./is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PATH_LITERAL = /["'`]((?:\.{1,2}|[\w-]+)\/[\w./-]*)["'`]/g;
@@ -73,7 +74,7 @@ function changedFiles() {
   ];
 }
 
-if (import.meta.main) {
+if (isMain(import.meta.url)) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { list: { type: "boolean" } } });
   const changed = positionals.length ? positionals.map((f) => relative(ROOT, resolve(f))) : changedFiles();
   const deps = testDependencies();
