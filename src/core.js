@@ -76,14 +76,7 @@ function scope() {
           : true),
   );
 }
-const task = (r) =>
-  isRD()
-    ? !r.won
-    : S.role === 0
-      ? true
-      : S.role === 1
-        ? r.priority || r.owner === "区域经理"
-        : (r.exec && cur(r) > 0) || r.owner === "项目负责人";
+const task = (r) => !r.won;
 const people = (rs) => [...new Set(rs.map((r) => r.p))],
   target = (rs) =>
     S.channel ? 0 : sum(people(rs), (p) => goal[p]) * (S.q ? 3 : 1),
