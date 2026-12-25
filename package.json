@@ -14,6 +14,7 @@
     "test:quiet": "node --test --test-reporter=./scripts/quiet-reporter.mjs tests/*.test.mjs",
     "serve:staff": "node server/main.mjs",
     "e2e": "node scripts/e2e.mjs",
+    "test:changed": "node scripts/test-changed.mjs",
     "kingdee-check": "node scripts/kingdee-check.mjs",
     "bitable-check": "node scripts/bitable-check.mjs"
   }
