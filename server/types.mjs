@@ -49,6 +49,9 @@
  * @property {{priorYear:boolean, baseline?:"prorated"}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure.
  *   baseline="prorated" (set when figures are derived from shipments, server/data/shipments.mjs): month/quarter are
  *   to-date, and the prior-year month matching the current partial month counts by days elapsed / days in that month
+ * @property {Record<string,boolean>} [has]  staff only: which optional sources the dataset really contains
+ *   (server/data/presence.mjs). false: the page, menu, panel or tile fed by that source renders nothing.
+ *   Absent (the demo): everything is present
  * @property {string} [loadedAt]  staff only: when the server last read the sources
  * @property {boolean} [stale]    staff only: sources unreachable, serving the last good read
  */

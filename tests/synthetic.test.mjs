@@ -133,7 +133,9 @@ test("80 个客户：数据服务 → 一线业务快照 → 首页渲染无 und
     };
     runInNewContext(code.replace("boot().catch", "globalThis.ready=boot().catch"), env);
     await env.ready;
-    assert.match(root.innerHTML, [/今天要办/, /区域经营概览/, /产品经营概览/, /研发项目组合/][role]);
+    // 模拟数据没有跟进任务表，首页不再出现空的「今天要办」。
+    assert.match(root.innerHTML, [/工作重点/, /区域经营概览/, /产品经营概览/, /研发项目组合/][role]);
+    if (role === 0) assert.doesNotMatch(root.innerHTML, /今天要办|待办事项/);
     assert.doesNotMatch(root.innerHTML, /未能加载工作台|undefined|NaN/);
   }
 });

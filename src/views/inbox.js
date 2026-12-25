@@ -254,6 +254,7 @@ function performance(rows) {
     '<section class="performance" aria-label="个人业绩">' +
     frontline(rows)
       .cards.map(([name, value, unit, note], i) => {
+        if (kpiHidden(i, S.track === 1)) return "";
         const selected = S.queue === 8 + i;
         return cmd(
           () => {

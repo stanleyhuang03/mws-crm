@@ -71,9 +71,12 @@ test("equivalence: role 1 is limited to the manager's own region", async () => {
 
 test("equivalence: meta equals the demo snapshot meta, plus load state", async () => {
   const { demo, ...expected } = masterdata;
-  assert.deepStrictEqual(vm.meta, expected);
+  // `has` is the one staff-only addition: which optional sources the dataset contains.
+  const { has: vmHas, ...vmMeta } = vm.meta;
+  assert.deepStrictEqual(vmMeta, expected);
   const snap = await service.snapshot(await service.principal(id("ou_demo_m201")));
-  const { loadedAt, stale, ...meta } = snap.meta;
+  const { loadedAt, stale, has, ...meta } = snap.meta;
+  assert.deepStrictEqual(has, vmHas);
   assert.deepStrictEqual(meta, snapshot(data, 2, masterdata).meta);
   assert.equal(stale, false);
   assert.ok(!Number.isNaN(Date.parse(loadedAt)));

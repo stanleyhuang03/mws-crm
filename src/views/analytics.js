@@ -72,7 +72,10 @@ function accountCross(r) {
 function channelAnalytics() {
   const d = S.track === 1,
     area = d ? "覆盖区域" : "应用场景";
-  const tabs =
+  // Each view needs its own source; with only one of them there is nothing to switch.
+  const views = [present("families"), present(d ? "dealerPlans" : "terminalUsage")];
+  if (!views[S.dimension]) S.dimension = views.indexOf(true);
+  const tabs = !views.every(Boolean) ? "" :
     '<div class="seg">' +
     ["交叉销售", area]
       .map((v, i) =>
