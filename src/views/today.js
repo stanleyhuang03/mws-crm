@@ -213,6 +213,16 @@ function frontPage() {
     "</aside></div>" +
     roll(
       "我的数据",
+      // The rep's own 指标口径: what each card below counts (reports.js metricNotes).
+      cmd(
+        () => {
+          S.info = !S.info;
+          draw(true);
+        },
+        S.info ? "收起口径" : "指标口径",
+        "quietLink",
+        'aria-expanded="' + Boolean(S.info) + '"',
+      ) +
       performance(records) +
         seg("queue", ["待跟进", "存量", "新增", "今天到期及逾期", "已处理"]) +
         '<div id="workRows">' +
