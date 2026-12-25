@@ -39,7 +39,7 @@
 | customers | 金蝶客户编码 | name、channel、ownerCode：金蝶；regionCode：金蝶，缺省取负责人区域；productCode：缺省取近 12 个月出库最多的产品；priorYearNetWan、isNew：计算；engineerCode、sponsor、mainFamilyCode、month/quarter/annualTarget：多维表格 | sales.id/client/ch/p/area/product/priorYearWan/isNew/engineer/sponsor/targets/annualTarget/mainFamily；portfolio.baseId |
 | customerMetrics（无 shipments 时每客户一行，缺失则客户排除；有 shipments 时由出库生成） | 金蝶客户编码 | monthNow/quarterNow/monthPrior/quarterPrior（千元）、ageDays、intervalDays、lateDays：计算（金蝶出库）；guidePrice：金蝶价目表；price：计算 | now、old、age、interval、late、guide、price |
 | customerFamilies（客户×产品族，须齐全） | 客户编码+产品族编码 | isNewFamily：多维表格；firstPurchase：计算；referringTeam：拜访记录；月/季 now、prior：金蝶出库；m*/q* 状态、类型、依据、行动、应用、对接人：拜访记录 + 任务 | newFamily[j]、firstPurchase[j]、referringTeam[j]、familyPeriods[q] |
-| customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf） |
+| customerTasks（每客户至多一行） | 金蝶客户编码 | reason、next、due、done、assignee：任务；priority、exec、impact：规则 | 同名字段；无行 = 无待办（done=true，due=asOf）。未完成且有 next、due 的一行进入负责业务员的「今天要办」和待办事项；该客户已有项目待办（caseTasks）时以项目待办为准，不重复 |
 | shipments（可选） | 客户编码+产品编码+月份 | amount（千元，净额不含税）、orders、lastOrderDate：金蝶出库，按客户×产品×月汇总 | 见下节 |
 
 ### 经销商与终端计划
@@ -113,7 +113,7 @@
 | orderLines | 订单明细表1 | orderId=订单内码，productCode=产品编码，amount=销售金额（unit） |
 | engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person）。未映射 type 时：终端 → 终端项目；经销商从未有过订单 → 经销商开发，已有订单 → 项目 |
 | samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
-| customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person） |
+| customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person）。最新一条的下一步会回到该客户业务员的待办；登记新的拜访记录后由新记录替换，新记录不填下一步即视为没有待办 |
 
 **试样实际承接人可缺省。** 旧配置如将 `samples.fields.engineerCode` 指向「申请人」，服务自动忽略此字段，其他样品数据继续读取。请移除该项。实际承接字段尚未核实，默认保留样品及其状态，承接人留空。请用申请人与承接人不同的原单核对后，再按真实列名配置，例如 `"engineerCode": {"column": "实际承接人", "from": "person"}`。示例列名仅作说明。该列为空时不得推定承接人，不得据申请人派单、授权或归责。多人协作需先确定本节点唯一主办人。人员身份、项目授权与研发开始等待时间分别核验。
 

@@ -741,6 +741,10 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
         } else skip(name, "同一主键保留最新一条");
       }
       tables[name] = [...best.values(), ...keyless];
+      // The newest visit decides. One without a next date means nothing is
+      // pending for that customer: set aside, not reported as a bad row.
+      if (name === "customerTasks")
+        tables[name] = tables[name].filter((row) => row.due !== undefined || (skip(name, "最新一条未填下次跟进日期（视为没有待办）"), false));
     }
     for (const rows of Object.values(tables)) for (const row of rows) delete row.$latest;
 

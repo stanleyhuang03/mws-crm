@@ -1,5 +1,8 @@
+// The customer's own follow-up (sales.next / due): in the pilot base, the next
+// step and date the rep entered in the latest visit record.
+const visitFollowUp = (row) => row.p === S.person && !row.done && !!row.next && !!row.due;
 function hasInboxData() {
-  return portfolio.some((r) => r.p === S.person && Array.isArray(r.tasks));
+  return portfolio.some((r) => r.p === S.person && Array.isArray(r.tasks)) || sales.some(visitFollowUp);
 }
 let taskIndexSnapshot, taskIndexPerson, indexedTasks;
 function inboxItems() {
@@ -17,6 +20,16 @@ function inboxItems() {
         continue;
       items.push({ ...task, r, account });
     }
+  }
+  // The customer's follow-up is a to-do as well. Where the source supplies
+  // case tasks for a customer, those are the to-do list and it is not repeated.
+  const covered = new Set(items.map((x) => x.r.baseId));
+  for (const row of sales) {
+    if (!visitFollowUp(row) || covered.has(row.id)) continue;
+    items.push({
+      id: "visit-" + row.id, visit: true, bucket: 0, title: row.reason || "客户跟进", flow: "拜访记录",
+      due: row.due, next: row.next, assignee: row.owner, r: row, account: row,
+    });
   }
   taskIndexSnapshot=access;taskIndexPerson=S.person;
   indexedTasks=items.sort((x, y) => x.due.localeCompare(y.due));
@@ -66,6 +79,29 @@ function inboxPage() {
           )
           .join("") +
         "</div>";
+  if (item?.visit) {
+    const { r, due, title, assignee, flow, next } = item;
+    return planShell(
+      esc(title),
+      esc(r.client),
+      panel(
+        labels[b],
+        facts([
+          ["当前责任人", esc(assignee), "来自客户跟进记录"],
+          ["下次跟进日期", esc(due), due < day ? "已逾期" : ""],
+          ["关联渠道", chs[r.ch], ""],
+        ]) +
+          '<p class="ins">' +
+          esc(next) +
+          '</p><div class="overviewActions">' +
+          openFlow(flow, { customer: r.id }) +
+          cmd(() => openPage("plans", r.ch === 1 ? 1 : 2, r.id), "查看客户", "link") +
+          "</div>",
+      ),
+      cmd(() => show(null), "返回待办", "act"),
+    );
+  }
+
   if (item) {
     const { r, id, due, account, title, assignee, flow, next } = item;
     return planShell(
@@ -102,9 +138,9 @@ function inboxPage() {
         labels[b],
         gridTable(
           ["事项", "客户", "当前责任人", "期限", "下一步"],
-          rows.map(({ r, id, due, title, assignee, next }) => [
+          rows.map(({ r, id, due, title, assignee, next, visit }) => [
             cmd(() => show(id), esc(title), "link"),
-            esc(r.client) +
+            visit ? esc(r.client) : esc(r.client) +
               " · " +
               esc(r.type === 3 ? r.app : prods[r.product]),
             esc(assignee),
