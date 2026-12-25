@@ -104,7 +104,8 @@ export const TABLES = {
       name: text,
       channel: enumOf([1, 2, 3], CHANNELS.slice(1)),
       // Absent or not in the staff table: the customer is kept as unassigned
-      // (null) and counted as pending; only full-scope roles see it.
+      // (null) and counted as pending. No rep sees it; a region manager sees it
+      // only when the customer row carries that manager's region.
       ownerCode: opt("ref", null, { table: "staff" }),
       // Absent: the owner's region (the pilot base has no customer region).
       regionCode: maybe("ref", { table: "regions" }),
@@ -624,7 +625,9 @@ export function validateDataset(raw) {
   // A customer whose owner is missing (a leaver's row was removed, or the cell
   // is empty) is kept as unassigned rather than excluded: one leaver must not
   // look like a broken sync. Region comes from the owner, so without its own
-  // region the customer has none and no region manager sees it.
+  // region the customer has none and only the full-scope role sees it. A
+  // customer row that carries a region stays in that region and its manager
+  // still sees it (owner decision pending: see the PR text).
   valid.customers = valid.customers.map((c) => {
     if (staff.has(c.ownerCode)) return c.regionCode !== undefined ? c : { ...c, regionCode: staff.get(c.ownerCode).regionCode ?? undefined };
     errors.push({ table: "customers", key: c.code, field: "ownerCode", reason: "负责人不存在，按未分配保留" });

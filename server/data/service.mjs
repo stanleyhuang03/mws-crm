@@ -132,7 +132,9 @@ export async function createDataService({
     const refused = refusal(report.counts, { maxReject, maxPending });
     if (refused) throw Error(`数据表 ${refused.table} ${refused.kind === "pending" ? "待处理" : "被排除"}的行过多`);
     let signals = null;
-    // Rows of unguarded tables that were dropped: told to management, not hidden.
+    // Rows of unguarded tables that were dropped are not hidden: scope.mjs sends
+    // the counts to the full-scope role and a count-free notice to everyone
+    // else affected; health() reports `partial` for operators.
     const dropped = Object.fromEntries(["engagements", "samples"].map((t) => [t, report.counts[t].excluded]).filter(([, n]) => n));
     if (Object.keys(dropped).length) vm.meta.dataQuality = { ...vm.meta.dataQuality, dropped };
     if (computeSignals) {
@@ -146,7 +148,7 @@ export async function createDataService({
     }
     const loadedAt = clock();
     if (raw.stats?.kingdee?.shipments) vm.meta.amountBasis = "net-shipments";
-    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt };
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, partial: Object.keys(dropped).length > 0 };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
     failedAt = -Infinity;
@@ -256,6 +258,8 @@ export async function createDataService({
           asOf: e.dataset.asOf,
           loadedAt: iso(e.loadedAt),
           stale,
+          // Opportunity or sample rows were dropped: serving, but not everything.
+          ...(e.partial && { partial: true }),
           rows: {
             sales: e.vm.sales.length,
             portfolio: e.vm.portfolio.length,

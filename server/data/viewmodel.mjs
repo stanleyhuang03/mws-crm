@@ -202,8 +202,10 @@ export function buildViewModel(ds) {
   const contacts = group(ds.terminalContacts, "customerCode");
   const milestones = group(ds.terminalMilestones, "customerCode");
   // Unassigned customers (schema.mjs) point at one extra "未分配" entry after
-  // the real people and regions. No principal ever has that index, so only
-  // roles that see everything see them. The entries exist only when needed.
+  // the real people and regions. No principal ever has the extra person
+  // index, so no rep sees them. The extra region index is used only when the
+  // customer row has no region of its own; with one, the customer stays in
+  // that region and its manager sees it. The entries exist only when needed.
   const noOwner = customers.some((c) => c.ownerCode === null);
   const noRegion = customers.some((c) => c.regionCode === null);
   const owned = (c) => ({
@@ -354,7 +356,7 @@ export function buildViewModel(ds) {
     flows: Object.fromEntries(flows.map((f) => [f.name, { kind: f.kind, via: "server" }])),
     flowHosts: [],
     features: { ...ds.features },
-    // unassigned: customers kept without an owner; scope.mjs keeps the count from front-line roles.
+    // unassigned: customers kept without an owner, company-wide; scope.mjs recounts it per principal.
     dataQuality: { ...ds.dataQuality, ...(noOwner && { unassigned: customers.filter((c) => c.ownerCode === null).length }) },
   };
   return {

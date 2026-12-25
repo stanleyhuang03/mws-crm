@@ -184,7 +184,7 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2, maxPe
   for (const table of ["engagements", "samples"]) {
     const c = report.counts[table];
     if (c.loaded && c.excluded / c.loaded > maxReject)
-      say(`提示：${table} 排除比例 ${((100 * c.excluded) / c.loaded).toFixed(1)}%。服务照常加载，这些行不会显示，管理岗会看到条数提示；请核对源表。`);
+      say(`提示：${table} 排除比例 ${((100 * c.excluded) / c.loaded).toFixed(1)}%。服务照常加载，这些行不会显示，项目负责人会看到条数，其他岗位看到「部分数据未能读取」；请核对源表。`);
   }
   if (report.fatal) say("失败：缺少有效设置记录");
   say(ok ? "结论：可以接入" : "结论：不能接入");

@@ -148,6 +148,7 @@ docker run -d --name mws-crm --restart unless-stopped \
 | 返回 | 含义 |
 | --- | --- |
 | 200 `{"ok":true,"source":…,"asOf":…,"loadedAt":…}` | 数据可用（可能是宽限期内的旧数据） |
+| 200 且带 `"partial":true` | 数据可用，但商机或试样表有行因填写不完整被丢弃；条数见日志 `data.validation` |
 | 503 `{"ok":false,"source":…}` | 数据源不可用且超过宽限期，或从未成功加载 |
 
 日志为每行一个 JSON，写到标准输出。关注 `level:"error"`、`msg:"data.refresh_failed"`、`data.validation`、`flow.*`。

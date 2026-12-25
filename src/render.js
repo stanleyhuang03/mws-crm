@@ -118,14 +118,16 @@ function draw(scroll = false) {
     : "";
   const waiting = access.meta.dataQuality?.unassigned;
   const unassigned = waiting > 0
-    ? `<small role="status">有 ${waiting} 个客户没有有效的业务员（未填写，或已不在员工表中），暂列为「未分配」，不计入任何区域和个人。请数据负责人在客户表中重新指定业务员。</small>`
+    ? `<small role="status">有 ${waiting} 个客户没有有效的业务员（未填写，或已不在员工表中），暂列为「未分配」，不计入任何个人；客户表填了区域的仍计入所在区域，没填的不计入任何区域。请数据负责人在客户表中重新指定业务员。</small>`
     : "";
   const lost = access.meta.dataQuality?.dropped ?? {};
   const droppedRows = [["engagements", "商机"], ["samples", "样品"]]
     .filter(([table]) => lost[table] > 0).map(([table, name]) => `${name} ${lost[table]} 条`).join("、");
   const dropped = droppedRows
     ? `<small role="status">源表中有记录因填写不完整或无法对应客户而未显示：${droppedRows}。请数据负责人核对。</small>`
-    : "";
+    : access.meta.dataQuality?.partial === true
+      ? `<small role="status">部分数据未能读取，这里显示的可能不完整；已显示的内容不受影响。</small>`
+      : "";
   root.innerHTML = `<div class="workspace">${shell()}<main class="content ${S.role === 0 ? "desk" : ""}">${stale}${unassigned}${dropped}${S.catalogId == null && S.info ? guideBox() : ""}${
     S.catalogId == null && (S.detail || S.list)
       ? `<div class="wrap">${cmd(

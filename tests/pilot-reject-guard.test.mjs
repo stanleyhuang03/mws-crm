@@ -46,7 +46,7 @@ async function service(tables, env = {}) {
   return { svc, logs, login, health: await svc.health() };
 }
 
-test("离职人员的员工行被删除：服务不中断，客户按未分配保留，只有全范围岗位可见", async () => {
+test("离职人员的员工行被删除：服务不中断，客户按未分配保留；客户表没有区域时只有全范围岗位可见", async () => {
   const { svc, login, health } = await service(base({ drop: ["S001"] }));
   assert.equal(health.ok, true, "4 个业务里走 1 个不应让所有人 503");
   assert.equal(health.rows.sales, 8, "离职人员的客户连同订单、商机、样品都保留");
@@ -64,7 +64,7 @@ test("离职人员的员工行被删除：服务不中断，客户按未分配�
   }
   assert.ok(lead.portfolio.filter((r) => r.owner === "未分配").length === 2);
   assert.equal(lead.meta.dataQuality.unassigned, 2, "管理岗被告知有多少客户待分配");
-  assert.equal((await svc.snapshot(await login("ou_m"))).meta.dataQuality.unassigned, 2);
+  assert.equal((await svc.snapshot(await login("ou_m"))).meta.dataQuality.unassigned, undefined, "经理看不到这两个客户，也不下发数字");
   assert.equal((await svc.snapshot(await login("ou_b"))).meta.dataQuality.unassigned, undefined, "一线不下发");
   assert.doesNotMatch(JSON.stringify(lead), /undefined|null,"area"/);
 
@@ -128,11 +128,14 @@ test("商机表里 30% 的行填写不完整：只丢这些行，不影响任何
   assert.equal(health.rows.portfolio, 14);
   assert.equal(health.validation.excluded.engagements, 6);
   assert.ok(logs.some((l) => l.event === "data.validation" && l.excluded.engagements === 6));
-  // 管理岗被告知丢了几条；一线不下发。
+  // 项目负责人被告知丢了几条；其他岗位只有一句不带数字的提示。
   const lead = await svc.snapshot(await login("ou_d"));
   assert.deepEqual(lead.meta.dataQuality.dropped, { engagements: 6 });
-  assert.deepEqual((await svc.snapshot(await login("ou_m"))).meta.dataQuality.dropped, { engagements: 6 });
-  assert.equal((await svc.snapshot(await login("ou_a"))).meta.dataQuality.dropped, undefined);
+  for (const id of ["ou_m", "ou_a"]) {
+    const q = (await svc.snapshot(await login(id))).meta.dataQuality;
+    assert.equal(q.dropped, undefined);
+    assert.equal(q.partial, true);
+  }
   // 样品表整张读坏也一样：只是没有样品。
   for (const s of t[m.samples.tableId]) delete s.fields.样品编号;
   const again = await service(t);
@@ -156,6 +159,26 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fixtureTables } from "../server/data/sources/fixture.mjs";
+import { createApp } from "../server/http.mjs";
+import { loadConfig } from "../server/config.mjs";
+import { createSessionStore } from "../server/sessions.mjs";
+import { createServer } from "node:http";
+
+const demo = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+const demoTables = fixtureTables({
+  fixtures: await demo("../demo/fixtures.json"),
+  masterdata: await demo("../demo/masterdata.json"),
+  directory: await demo("../demo/staff-directory.json"),
+});
+/** 演示数据（两个区域、四种岗位）经 change 改动后的服务。 */
+async function demoService(change) {
+  const raw = structuredClone(demoTables);
+  change(raw.tables);
+  const svc = await createDataService({ source: { name: "test", load: async () => structuredClone(raw) }, computeSignals, env: {}, log() {} });
+  const snap = async (code) => svc.snapshot(await svc.principal({ openId: "ou_demo_" + code, tenantKey: "demo-tenant" }));
+  return { svc, snap };
+}
 
 test("员工服务入口不把数据层的错误原文写进标准输出（接线只在 fix-observability）", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "crm-guard-"));
@@ -181,4 +204,75 @@ test("员工服务入口不把数据层的错误原文写进标准输出（接�
       });
   });
   assert.doesNotMatch(out, /虚构客户|138000|crm-guard-/);
+});
+
+test("未分配客户数按各人可见范围计：别的区域的经理收不到全公司的数字", async () => {
+  // 华南区（R01）三个客户的负责人离职；演示客户表自带区域。
+  const { svc, snap } = await demoService((t) => {
+    for (const c of t.customers.filter((c) => c.regionCode === "R01").slice(0, 3)) c.ownerCode = "S999";
+  });
+  const lead = await snap("m201");
+  const orphans = lead.sales.filter((r) => lead.meta.staff[r.p] === "未分配");
+  assert.equal(orphans.length, 3);
+  assert.equal(lead.meta.dataQuality.unassigned, 3);
+  // 客户自带区域：仍计入该区域，本区域经理看得到，数字只数他看得到的。
+  const south = await snap("m101");
+  assert.deepEqual(south.sales.filter((r) => south.meta.staff[r.p] === "未分配").map((r) => r.id), orphans.map((r) => r.id));
+  assert.equal(south.meta.dataQuality.unassigned, 3);
+  // 另一个区域的经理一个也看不到，也不该知道有几个。
+  const east = await snap("m102");
+  assert.ok(!east.sales.some((r) => orphans.some((o) => o.id === r.id)));
+  assert.equal(east.meta.dataQuality.unassigned, undefined);
+  assert.equal(await svc.customer(await svc.principal({ openId: "ou_demo_m102", tenantKey: "demo-tenant" }), orphans[0].id), null);
+  for (const code of ["s001", "s006", "m301"]) {
+    const s = await snap(code);
+    assert.equal(s.meta.dataQuality.unassigned, undefined, code);
+    assert.ok(!s.sales.some((r) => orphans.some((o) => o.id === r.id)), code);
+  }
+});
+
+test("商机或试样整表读坏：照常服务，每个受影响的岗位都看到一句提示，只有项目负责人看到条数", async (t) => {
+  const { svc, snap } = await demoService((t) => {
+    for (const e of t.engagements) e.customerCode = "K9999";
+    for (const s of t.samples) s.customerCode = "K9999";
+  });
+  const health = await svc.health();
+  assert.equal(health.ok, true);
+  assert.equal(health.rows.portfolio, 0);
+  assert.equal(health.partial, true, "运维从健康检查能看出数据不完整");
+  // 无需登录的 /healthz 只给一个布尔值，不给条数和表名。
+  const config = loadConfig({ CRM_BASE_URL: "https://crm.example.com", FEISHU_APP_ID: "cli_test", FEISHU_APP_SECRET: "secret-test", FEISHU_TENANT_KEYS: "demo-tenant", SESSION_SECRET: "s".repeat(40) });
+  const app = createApp({ config, feishu: {}, sessions: createSessionStore({ ttlMs: config.sessionTtlMs }), data: svc, assets: new Map([["index.html", '<html><body><div id="mws" data-view="static"></div></body></html>']]), log() {} });
+  const server = createServer(app).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((r) => server.once("listening", r));
+  const res = await fetch("http://127.0.0.1:" + server.address().port + "/healthz");
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.deepEqual(Object.keys(body).sort(), ["asOf", "loadedAt", "ok", "partial", "source"]);
+  assert.equal(body.partial, true);
+
+  const lead = await snap("m201");
+  assert.deepEqual(lead.meta.dataQuality.dropped, { engagements: demoTables.tables.engagements.length, samples: demoTables.tables.samples.length });
+  assert.equal(lead.meta.dataQuality.partial, true);
+  for (const code of ["s001", "m101", "m102", "m301"]) {
+    const s = await snap(code);
+    assert.equal(s.portfolio.length, 0, code);
+    assert.equal(s.meta.dataQuality.partial, true, code + " 应被告知有数据未能读取");
+    assert.equal(s.meta.dataQuality.dropped, undefined, code + " 不下发全公司的条数");
+    assert.doesNotMatch(JSON.stringify(s.meta.dataQuality), /\d/, code);
+  }
+});
+
+test("只坏了试样表：看不到试样的岗位不提示，研发提示", async () => {
+  const { snap } = await demoService((t) => {
+    for (const s of t.samples) s.customerCode = "K9999";
+  });
+  assert.equal((await snap("m301")).meta.dataQuality.partial, true);
+  assert.equal((await snap("m201")).meta.dataQuality.partial, true);
+  for (const code of ["s001", "m101"]) assert.equal((await snap(code)).meta.dataQuality.partial, undefined, code);
+  // 数据完整时谁也不提示。
+  const clean = await demoService(() => {});
+  for (const code of ["s001", "m101", "m201", "m301"]) assert.equal((await clean.snap(code)).meta.dataQuality.partial, undefined, code);
+  assert.equal((await clean.svc.health()).partial, undefined);
 });

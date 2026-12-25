@@ -397,6 +397,26 @@ test("缺少策略配置时默认关闭，单独保留应用和产品", async ()
     }
   }
 });
+test("部分数据未能读取时每个岗位看到一句提示；没有条数时不写数字", async () => {
+  for (const role of [0, 1, 2, 3]) {
+    const quiet = await workbench(snapshot(data, role, meta));
+    assert.doesNotMatch(quiet.root.innerHTML, /部分数据未能读取|未显示：/);
+    const { root } = await workbench(snapshot(data, role, { ...meta, dataQuality: { ...meta.dataQuality, partial: true } }));
+    const notice = root.innerHTML.match(/<small role="status">([^<]*部分数据未能读取[^<]*)<\/small>/);
+    assert.ok(notice, "role " + role);
+    assert.doesNotMatch(notice[1], /\d/);
+  }
+  // 项目负责人另有条数，不重复提示。
+  const lead = await workbench(snapshot(data, 2, { ...meta, dataQuality: { ...meta.dataQuality, partial: true, dropped: { engagements: 8 } } }));
+  assert.match(lead.root.innerHTML, /未显示：商机 8 条/);
+  assert.doesNotMatch(lead.root.innerHTML, /部分数据未能读取/);
+});
+test("未分配客户的提示与可见范围一致：客户表填了区域的仍计入该区域", async () => {
+  const { root } = await workbench(snapshot(data, 1, { ...meta, dataQuality: { ...meta.dataQuality, unassigned: 3 } }));
+  assert.match(root.innerHTML, /有 3 个客户没有有效的业务员/);
+  assert.doesNotMatch(root.innerHTML, /不计入任何区域和个人/);
+  assert.match(root.innerHTML, /仍计入所在区域/);
+});
 test("缺少上年基期时各页不显示同比结果，趋势保留本期", async () => {
   for (const role of [0, 1, 2]) {
     const state = structuredClone(snapshot(data, role, { ...meta, dataQuality: { priorYear: false } }));

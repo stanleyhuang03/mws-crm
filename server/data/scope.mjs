@@ -57,6 +57,10 @@ function visible(principal) {
   }
 }
 
+// Unguarded tables each role's lists are built from (reps and region managers
+// receive no samples).
+const PARTIAL_TABLES = { 0: ["engagements"], 1: ["engagements"], 2: ["engagements", "samples"], 3: ["samples"] };
+
 /**
  * @param {object} [signals] computed Signal[] for the whole dataset, if any
  * @returns {import("../types.mjs").Snapshot}
@@ -84,12 +88,22 @@ export function scopeSnapshot(principal, vm, signals) {
       monthlyTargets: vm.meta.monthlyTargets.map((t, i) => (targetVisible(i) ? t : null)),
     },
   };
-  // How many customers wait for an owner, and how many source rows were
-  // dropped, are management figures.
-  if (role !== 1 && role !== 2) {
-    const { unassigned, dropped, ...rest } = snapshot.meta.dataQuality ?? {};
-    snapshot.meta.dataQuality = rest;
+  // Data-quality notices follow the same scope as the rows. `unassigned`
+  // counts only the unassigned customers this person can see (person index
+  // past the last real seller, see viewmodel.mjs): everyone's for the lead,
+  // the own region's for a region manager, never sent to reps or R&D.
+  // `dropped` (rows lost per table) cannot be attributed to a region, so the
+  // counts go to the full-scope role only. Everyone else whose lists draw on
+  // an affected table gets `partial: true`, without a number, so that an
+  // empty list is not read as "nothing to do".
+  const { unassigned, dropped, ...quality } = vm.meta.dataQuality ?? {};
+  if (unassigned && (role === 1 || role === 2)) {
+    const n = sales.filter((r) => r.p >= vm.staffRegion.length).length;
+    if (n) quality.unassigned = n;
   }
+  if (dropped && role === 2) quality.dropped = dropped;
+  if (PARTIAL_TABLES[role]?.some((table) => dropped?.[table] > 0)) quality.partial = true;
+  snapshot.meta.dataQuality = quality;
   if (signals)
     snapshot.signals = signals.filter((x) => (role === 3 ? x.kind === "rdReply" : ids.has(x.salesId)));
   return snapshot;
