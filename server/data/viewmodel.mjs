@@ -67,10 +67,10 @@ const TREND = shape(["salesIds", "periods"], { periods: TREND_POINT });
 
 // 本月落点 (server/data/forecast.mjs). Amounts are 千元 of shipments; nothing here is entered by anyone.
 const LANDING_ORDER = shape(["salesId", "due", "late", "every", "size", "chance", "amount", "expected"]);
-const LANDING_CELL = shape(["area", "p", "ch", "forecast", "actual", "last", "short", "shortRecent", "expected"]);
+const LANDING_CELL = shape(["area", "p", "ch", "forecast", "actual", "last", "prev", "short", "shortRecent", "expected", "early"]);
 const LANDING = shape(
   [
-    "month", "monthEnd", "asOf", "state", "festival", "months", "needed", "maxErrorPct", "seasonPct",
+    "month", "monthEnd", "asOf", "state", "festival", "months", "needed", "maxErrorPct", "minTrack", "seasonPct",
     "replays", "judged", "orders", "cells",
   ],
   { orders: LANDING_ORDER, cells: LANDING_CELL },

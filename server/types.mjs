@@ -106,15 +106,18 @@
  * @property {number} months      complete months of shipment history
  * @property {number} needed      complete months needed before a number is shown
  * @property {number} maxErrorPct track record worse than this hides the number for a scope
+ * @property {number} minTrack    judged months a scope needs for a number, and for the rhythm method to replace "copy last month"
  * @property {number[]} seasonPct festival adjustment of the rest of the month per channel (1, 2, 3), in %
  * @property {string[]} replays   past months replayed for the track record
  * @property {boolean[]} judged   false: that replayed month could not have been shown and is not counted
  * @property {{salesId:number, due:string, late:number, every:number, size:number, chance?:number, amount?:number, expected?:number}[]} orders
- *   due = usual next order date; late = asOf − due in days; every = usual interval; size = usual order;
+ *   only orders whose usual date is inside the month; due = usual next order date; late = asOf − due in days; every = usual interval; size = usual order;
  *   chance, amount, expected (= chance × amount) only in state "ready"
- * @property {{area:number, p:number, ch:number, forecast:number[], actual:number[], last:number[], short:number, shortRecent:number, expected:number}[]} cells
- *   per region × owner × channel: replayed months (month-start forecast, actual, month before),
- *   customers left out for lack of history and their recent monthly average, expected for this month
+ * @property {{area:number, p:number, ch:number, forecast:number[], actual:number[], last:number[], prev:number, short:number, shortRecent:number, expected:number, early:number}[]} cells
+ *   per region × owner × channel: replayed months (month-start forecast by reorder rhythm, actual, month before),
+ *   last month's actual, customers left out for lack of history and their recent monthly average,
+ *   expected for this month by reorder rhythm, and the part of it from customers whose usual date is next month.
+ *   The browser picks per channel group between the rhythm figure and "copy last month" by these records.
  */
 
 /**

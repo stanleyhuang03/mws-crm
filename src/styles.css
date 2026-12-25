@@ -3781,21 +3781,54 @@ body {
   border-top: 1px solid var(--edge);
   color: var(--mut);
 }
-#mws .landSplit span {
+#mws .landSplit {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#mws .landSplit > div {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--s4) var(--s8);
+  min-width: 0;
 }
 #mws .landSplit b {
   color: var(--ink);
   font-weight: 550;
 }
+#mws .landSplit small {
+  font-size: 12px;
+}
+#mws .landSplit small:last-child {
+  flex-basis: 100%;
+}
 #mws .landHead {
   margin-top: var(--s8);
+  align-items: end;
 }
 #mws .landHead h3 {
   font-size: 15px;
+}
+#mws .landHead h3 span {
+  color: var(--mut);
+  font-weight: 500;
+}
+#mws .landHead small {
+  display: block;
+  margin-top: var(--s4);
+  font-size: 12px;
+  color: var(--mut);
+}
+#mws .landAlert {
+  display: inline-block;
+  margin-left: var(--s8);
+  padding: 0 var(--s4);
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--red);
+  box-shadow: inset 0 0 0 1px currentColor;
+  white-space: nowrap;
 }
 #mws .dueOrders .dueLine {
   display: grid;
@@ -3833,7 +3866,7 @@ body {
 }
 #mws .landRow {
   display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1.3fr);
   gap: var(--s16);
   align-items: start;
   padding: var(--s12) var(--s12);
@@ -3924,14 +3957,14 @@ body {
     font-size: 12px;
     color: var(--mut);
   }
-  #mws .landRow .counted b:not(.neg) {
+  #mws .landRow .counted b:before {
+    content: "把握 ";
     font-weight: 400;
   }
-  #mws .landRow .counted b:not(.neg):before {
-    content: "计入 ";
-  }
   #mws .landRow .counted small {
-    display: inline;
-    margin-left: var(--s8);
+    display: none;
+  }
+  #mws .landSplit {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

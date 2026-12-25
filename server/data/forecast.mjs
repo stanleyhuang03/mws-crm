@@ -14,13 +14,16 @@
 // O(order months) per customer and replayed month.
 // Method, evidence and limits: docs/forecast.md.
 import {
-  cadence, daysInMonth, dayNumber, indexShipments, monthIndex, resolvePolicy, CADENCE_MONTHS,
+  daysInMonth, dayNumber, indexShipments, monthIndex, resolvePolicy, CADENCE_MONTHS,
+  MIN_INTERVAL_DAYS,
 } from "./signals.mjs";
 
 /** The single place for the numbers of the method. Sent to the browser as `landing.policy` where it needs them. */
 export const FORECAST_POLICY = Object.freeze({
-  /** Past months replayed for the track record. */
-  trackMonths: 6,
+  /** Past months replayed for the track record, when the history is long enough. */
+  trackMonths: 12,
+  /** Replayed months a scope needs before any number is shown, and before the rhythm method may replace "copy last month". */
+  minTrackMonths: 6,
   /** Complete months a replayed month needs before it. */
   warmupMonths: 3,
   /** Track record worse than this (summed absolute miss ÷ summed actual, %) hides the number. */
@@ -154,15 +157,24 @@ function festivalFactor(effects, from, to) {
  * @returns {(r:number)=>number}
  */
 export function arrivalCurve(gaps) {
-  const sorted = [...gaps].sort((a, b) => a.ratio - b.ratio || Number(b.closed) - Number(a.closed));
-  const at = [], left = [];
-  let s = 1;
-  sorted.forEach((g, i) => {
-    if (!g.closed) return;
-    s *= 1 - 1 / (sorted.length - i);
-    at.push(g.ratio);
-    left.push(s);
-  });
+  return curveOf(
+    Float64Array.from(gaps.filter((g) => g.closed), (g) => g.ratio),
+    Float64Array.from(gaps.filter((g) => !g.closed), (g) => g.ratio),
+  );
+}
+/** arrivalCurve() from the two lists of ratios apart (typed arrays; sorted in place). */
+function curveOf(closed, open) {
+  closed.sort();
+  open.sort();
+  const at = new Float64Array(closed.length), left = new Float64Array(closed.length);
+  let s = 1, j = 0;
+  for (let i = 0; i < closed.length; i++) {
+    // Still waiting just before this arrival: later arrivals, and open waits at least as long.
+    while (j < open.length && open[j] < closed[i]) j++;
+    s *= 1 - 1 / (closed.length - i + open.length - j);
+    at[i] = closed[i];
+    left[i] = s;
+  }
   return (r) => {
     let lo = 0, hi = at.length;
     while (lo < hi) {
@@ -187,23 +199,62 @@ function expectedOrders({ median, lastDay: last }, curve, from, end) {
   return { chance, count: 1 + (after < 1 ? (after * after) / 2 : after - 0.5) };
 }
 
+const byValue = (a, b) => a[0] - b[0];
+/** weightedMedian() of `sorted` [value, weight] pairs without entry `skip`, whose remaining weights sum to `total`. No allocation. */
+function medianWithout(sorted, skip, total) {
+  if (!(total > 0)) return NaN;
+  const at = (k) => {
+    let acc = 0, last = NaN;
+    for (let i = 0; i < sorted.length; i++) {
+      if (i === skip) continue;
+      last = sorted[i][0];
+      if ((acc += sorted[i][1]) > k) return last;
+    }
+    return last;
+  };
+  return total % 2 ? at((total - 1) / 2) : (at(total / 2 - 1) + at(total / 2)) / 2;
+}
+
 // ---------------------------------------------------------------- history as it looked on a day
-/** Rhythm and usual order size from months ≤ `until` only. `deflate(mi)` removes a festival month's lift. */
+/**
+ * Rhythm and usual order size from months ≤ `until` only. `deflate(mi)` removes a festival month's lift.
+ * The rhythm is signals.mjs cadence() over the same order months, computed here in one pass because
+ * every replayed month asks for it per customer (a test holds the two equal). `parts` are the
+ * intervals behind the median, sorted: [days, weight].
+ */
 function historyOf(orderMonths, until, asOfDay, minOrders, deflate) {
   let n = orderMonths.length;
   while (n && orderMonths[n - 1][0] > until) n--;
   // cadence() reads the latest CADENCE_MONTHS order months; older ones are not needed.
-  const seen = orderMonths.slice(Math.max(0, n - CADENCE_MONTHS), n);
-  let amount = 0, orders = 0;
-  for (let i = seen.length - 1; i >= 0 && i >= seen.length - P.sizeMonths; i--) {
-    amount += seen[i][1].amount / deflate(seen[i][0]);
-    orders += seen[i][1].orders;
+  const from = Math.max(0, n - CADENCE_MONTHS);
+  let amount = 0, sized = 0;
+  for (let i = n - 1; i >= from && i >= n - P.sizeMonths; i--) {
+    amount += orderMonths[i][1].amount / deflate(orderMonths[i][0]);
+    sized += orderMonths[i][1].orders;
   }
-  return {
-    rhythm: cadence({ entries: () => seen }, asOfDay, minOrders),
-    // Returns can push a month below zero; an order is never forecast negative.
-    size: orders ? Math.max(0, amount / orders) : 0,
-  };
+  let rhythm = null;
+  if (n - from >= 2) {
+    let orders = orderMonths[from][1].orders, weight = 0;
+    const parts = [];
+    for (let i = from + 1; i < n; i++) {
+      const m = orderMonths[i][1], span = m.last - orderMonths[i - 1][1].last;
+      orders += m.orders;
+      if (span > 0) {
+        parts.push([span / m.orders, m.orders]);
+        weight += m.orders;
+      }
+    }
+    if (orders >= Math.max(2, minOrders) && parts.length) {
+      parts.sort(byValue);
+      const raw = medianWithout(parts, -1, weight);
+      if (raw > 0) {
+        const lastDay = orderMonths[n - 1][1].last;
+        rhythm = { median: Math.max(MIN_INTERVAL_DAYS, raw), orders, lastDay, daysSince: asOfDay - lastDay, parts, weight };
+      }
+    }
+  }
+  // Returns can push a month below zero; an order is never forecast negative.
+  return { rhythm, size: sized ? Math.max(0, amount / sized) : 0 };
 }
 
 /**
@@ -264,26 +315,29 @@ export function forecastMonth(model, month, asOfDay) {
     if (rest.unknown && (totals.get(ch).get(month - 1) ?? 0) > 0) unknown ??= rest.unknown;
   }
 
-  const state = [], gaps = [];
-  let closed = 0;
+  const state = [], closed = [], open = [];
   for (const c of customers) {
     if (c.first > (inside ? month : month - 1)) continue;
     const opening = historyOf(c.orderMonths, month - 1, start, minOrders, deflators[c.ch]);
     state.push({ c, now: inside ? historyOf(c.orderMonths, month, asOfDay, minOrders, deflators[c.ch]) : opening });
     const rhythm = opening.rhythm;
     if (!rhythm || rhythm.median < EXACT_GAP_DAYS) continue;
-    let previous = null;
-    for (const [mi, m] of c.orderMonths) {
-      if (mi >= month) break;
-      if (previous !== null && mi >= month - CADENCE_MONTHS && m.orders === 1) {
-        gaps.push({ ratio: (m.last - previous) / rhythm.median, closed: true });
-        closed++;
-      }
-      previous = m.last;
+    const { parts, weight } = rhythm;
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i][1] !== 1) continue;
+      // Each past gap is measured against the interval the customer's OTHER gaps give: that is how
+      // the next gap will be met. Measured against a median it helped to set, every gap looks more
+      // punctual than the next one will be.
+      const usual = medianWithout(parts, i, weight - 1);
+      if (!(usual > 0)) continue;
+      closed.push(parts[i][0] / Math.max(MIN_INTERVAL_DAYS, usual));
     }
-    gaps.push({ ratio: rhythm.daysSince / rhythm.median, closed: false });
+    // The wait still open counts as "not yet" only while it is as recent as the gaps above. A customer
+    // silent for longer than that window is not waiting; counting it forever drags every odd down.
+    if (monthOfDay(rhythm.lastDay) >= month - CADENCE_MONTHS)
+      open.push(rhythm.daysSince / rhythm.median);
   }
-  const curve = closed >= P.minGaps ? arrivalCurve(gaps) : null;
+  const curve = closed.length >= P.minGaps ? curveOf(Float64Array.from(closed), Float64Array.from(open)) : null;
 
   const rows = new Map();
   for (const { c, now } of state) {
@@ -314,17 +368,17 @@ export function computeLanding({ dataset, viewmodel }) {
   const model = buildModel(dataset, viewmodel);
   const { customers, month, asOfDay, firstMonth } = model;
   const complete = Math.max(0, month - firstMonth);
-  const needed = P.trackMonths + P.warmupMonths;
+  const needed = P.minTrackMonths + P.warmupMonths;
   const cells = new Map();
   const cellOf = (c) => {
     const key = c.area + "/" + c.p + "/" + c.ch;
     if (!cells.has(key))
-      cells.set(key, { area: c.area, p: c.p, ch: c.ch, forecast: [], actual: [], last: [], short: 0, shortRecent: 0, expected: 0 });
+      cells.set(key, { area: c.area, p: c.p, ch: c.ch, forecast: [], actual: [], last: [], prev: 0, short: 0, shortRecent: 0, expected: 0, early: 0 });
     return cells.get(key);
   };
 
   const replayed = [];
-  if (complete >= needed) for (let t = month - P.trackMonths; t < month; t++) replayed.push(t);
+  if (complete >= needed) for (let t = month - Math.min(P.trackMonths, complete - P.warmupMonths); t < month; t++) replayed.push(t);
   const judged = [];
   replayed.forEach((t, i) => {
     const { rows, unknown, curve } = forecastMonth(model, t, firstDay(t) - 1);
@@ -346,6 +400,9 @@ export function computeLanding({ dataset, viewmodel }) {
   const orders = [];
   for (const c of customers) {
     const x = rows.get(c.id);
+    // Last month's actual: a fact, sent in every state. It is what "copy last month" lands on.
+    const before = c.months.get(month - 1)?.amount ?? 0;
+    if (before) cellOf(c).prev += before;
     if (!x?.rhythm) {
       // Bought lately but too few orders for a rhythm: left out, and counted.
       const recent = [1, 2, 3].reduce((s, k) => s + (c.months.get(month - k)?.amount ?? 0), 0);
@@ -366,9 +423,11 @@ export function computeLanding({ dataset, viewmodel }) {
       // What is not shown is not sent: odds and amounts leave the server only in the ready state.
       Object.assign(line, { chance: Math.round(x.chance * 100) / 100, amount: round(x.amount), expected: round(x.expected) });
       cellOf(c).expected += x.expected;
-      // An overdue order stays on the list even when it counts for nothing: it is the one to chase.
-      if (line.expected > 0 || (open && line.late > 0)) orders.push(line);
-    } else if (open) orders.push(line);
+      // Usual date after month end: counted for the small chance it comes early, summed apart, not listed.
+      if (due > end) cellOf(c).early += x.expected;
+    }
+    // Listed: usual date inside the month. An overdue order stays even when it counts for nothing: it is the one to chase.
+    if (open) orders.push(line);
   }
   return {
     month: monthKey(month),
@@ -379,6 +438,7 @@ export function computeLanding({ dataset, viewmodel }) {
     months: complete,
     needed,
     maxErrorPct: P.maxErrorPct,
+    minTrack: P.minTrackMonths,
     // Share by which a festival moves the rest of this month, per channel (经销商, 工业终端, 餐饮终端); 0 in an ordinary month.
     seasonPct: CHANNEL_KEYS.map((ch) => (ready ? Math.round((factors[ch] - 1) * 100) : 0)),
     replays: replayed.map(monthKey),
@@ -388,7 +448,7 @@ export function computeLanding({ dataset, viewmodel }) {
       .sort((a, b) => a.area - b.area || a.p - b.p || a.ch - b.ch)
       .map((c) => ({
         ...c, forecast: c.forecast.map(round), actual: c.actual.map(round), last: c.last.map(round),
-        shortRecent: round(c.shortRecent), expected: round(c.expected),
+        prev: round(c.prev), shortRecent: round(c.shortRecent), expected: round(c.expected), early: round(c.early),
       })),
   };
 }

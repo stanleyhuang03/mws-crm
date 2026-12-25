@@ -57,7 +57,7 @@ function visible(principal) {
   }
 }
 
-/** Order lines a manager or lead receives per region × channel group (经销 / 终端), largest first. */
+/** Order lines a manager or lead receives per region × channel group (经销 / 终端): overdue first, then largest. */
 export const LANDING_LINES = 40;
 
 /**
@@ -77,11 +77,13 @@ export function scopeLanding(landing, role, sales) {
   if (!landing || role === 3 || ![0, 1, 2].includes(role)) return undefined;
   const rows = new Map(sales.map((r) => [r.id, r]));
   const mine = landing.orders.filter((o) => rows.has(o.salesId));
-  if (role === 0)
-    return project({ ...landing, orders: mine.filter((o) => o.due <= landing.monthEnd) }, SHAPES.landingRep);
+  if (role === 0) return project({ ...landing, orders: mine }, SHAPES.landingRep);
   const cellKeys = new Set(sales.map((r) => r.area + "/" + r.p + "/" + r.ch));
   const kept = new Map();
-  for (const o of [...mine].sort((a, b) => (b.amount ?? b.size) - (a.amount ?? a.size) || a.salesId - b.salesId)) {
+  // The same order the screen uses: what is already late comes before what is merely large.
+  const worth = (o) => o.amount ?? o.size;
+  const overdue = (o) => o.late > 0;
+  for (const o of [...mine].sort((a, b) => overdue(b) - overdue(a) || worth(b) - worth(a) || a.salesId - b.salesId)) {
     const r = rows.get(o.salesId);
     const key = r.area + "/" + (r.ch === 1 ? 1 : 2);
     const list = kept.get(key) ?? kept.set(key, []).get(key);

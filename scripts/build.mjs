@@ -64,7 +64,7 @@ export async function demoData(raw, meta = masterdata) {
 async function demoSignals(raw, meta) {
   const module = new URL("../server/data/signals.mjs", import.meta.url);
   if (!existsSync(module)) return { signals: [] };
-  const [{ computeSignals }, { computeLanding }, { fixtureTables }, { validateDataset }, { buildViewModel }, { demoShipments }] =
+  const [{ computeSignals }, { computeLanding }, { fixtureTables }, { validateDataset }, { buildViewModel }, { demoShipments, withOrdersTaken }] =
     await Promise.all([
       import(module.href),
       import("../server/data/forecast.mjs"),
@@ -80,7 +80,11 @@ async function demoSignals(raw, meta) {
   return {
     signals: computeSignals({ dataset, viewmodel, asOf: meta.asOf, policy: meta.policy }),
     // 本月落点 through the production engine, on the same fictional shipments.
-    landing: computeLanding({ dataset, viewmodel }),
+    // Its history also holds this month's orders not shipped yet, which the demo pages already count.
+    landing: computeLanding({
+      dataset: { ...dataset, shipments: withOrdersTaken(dataset.shipments, raw, meta) },
+      viewmodel,
+    }),
   };
 }
 export function snapshot(data, role, meta = masterdata) {

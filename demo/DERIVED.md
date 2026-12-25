@@ -123,14 +123,30 @@ the view-model and passes these rows to `computeSignals` only, with
 `deriveFromShipments`, so `now`, `old` and `priorYearWan` on screen stay the
 fixture values.
 
-The same rows feed `computeLanding` (`server/data/forecast.mjs`), so the demo's
-本月落点, its order list and its track record come from the production engine;
-"shipped so far" on that block is the fixture `now[0]` the rest of the page shows.
+`computeLanding` (`server/data/forecast.mjs`) reads the same rows after
+`withOrdersTaken()`, so the demo's 本月落点, its order list and its track record
+come from the production engine. The demo screens count orders taken this month
+(`now[0]`) while these rows are shipments, and most of this month's orders have
+not shipped; an engine that only sees shipments would wait for orders the page
+already counts and add them twice. `withOrdersTaken()` therefore gives every
+customer with orders this month and no shipment this month that order as this
+month's row (amount `now[0]`, dated on the customer's usual day when it has
+passed, otherwise within the last few days). The prompts keep reading
+`demoShipments()` unchanged. Known leftover: `now[0]` and `age` in the fixtures
+were written independently (79 of 80 customers have orders this month, 72 of
+them without a shipment this month), so after this step few
+orders remain to come and the demo landing sits well below target.
 
 Shapes, per sales row: a shipment every `interval` days, the last one `age`
-days before `asOf`, and one earlier shipment in four 15–60 % of an interval
-late (without late orders in the history, an order one day overdue would count
-as lost); last calendar year sums to `priorYearWan`; the current
+days before `asOf`. Before the current quarter the orders follow `PUNCTUALITY`
+(invented): 58 % on the day, 20 % late by 10–40 % of an interval, 10 % late by
+50–100 %, 8 % missed, 4 % early; a month left without a shipment is made up by
+the next order. The pattern is fixed per customer and order, and chosen so that
+the demo prompts are exactly what they were with a perfectly regular history.
+Without late and missed orders 本月落点 reads an order one day overdue as lost;
+with late orders that always arrive it reads every overdue order as certain.
+The current quarter stays regular;
+last calendar year sums to `priorYearWan`; the current
 quarter sums to `now[1]` and the current month holds `now[0]` only if a
 shipment falls in it. Dealers with `age` in (1, 1.5] × `interval` get a
 `replenish` prompt (the fixture rows whose reason is 补货晚于惯例). Rows listed in
