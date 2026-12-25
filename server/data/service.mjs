@@ -26,6 +26,7 @@ const seconds = (raw, fallback, name) => {
 // (the image probes /healthz every 30 s) and that the read can finish.
 const AHEAD_MS = 30_000;
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const pendingOf = (counts) => Object.fromEntries(Object.entries(counts).map(([t, c]) => [t, c.pending]).filter(([, n]) => n));
 const unavailable = () => new DataError(503, "业务数据暂时不可用，请稍后重试");
 
 // What the log may say about a failure. Our own errors carry text without cell
@@ -37,6 +38,30 @@ const describe = (e) => ({
   ...((SAFE_ERRORS.has(e?.name) || (e?.name === "Error" && e.code === undefined)) && { reason: e.message }),
   ...(e?.code !== undefined && { code: e.code }),
 });
+
+// Only the tables the whole book hangs on. A broken sync of these would show
+// everyone a half-empty company. Hand-kept secondary tables (opportunities,
+// samples, visits) are not guarded: a bad row there costs that row, which is
+// counted and shown to management, never the login of the whole company.
+export const GUARDED = Object.freeze(["customers", "customerMetrics"]);
+/**
+ * Why a load must be refused, or null. Two separate limits, because they mean
+ * different things: `excluded` rows are corrupt (wrong type, broken reference);
+ * `pending` rows are intact but wait for someone (a customer whose owner left,
+ * a prospect without an account code). A leaver in a four-person team is 25%
+ * of the customers and must not take the service down, while a staff table or
+ * a code column that came back half-empty still must.
+ * @returns {{table: string, kind: "excluded"|"pending", ratio: number}|null}
+ */
+export function refusal(counts, { maxReject = 0.2, maxPending = 0.5 } = {}) {
+  for (const table of GUARDED) {
+    const c = counts[table];
+    if (!c?.loaded) continue;
+    if (c.excluded / c.loaded > maxReject) return { table, kind: "excluded", ratio: c.excluded / c.loaded };
+    if ((c.pending ?? 0) / c.loaded > maxPending) return { table, kind: "pending", ratio: c.pending / c.loaded };
+  }
+  return null;
+}
 
 /**
  * Pure pipeline: raw source tables -> validated dataset -> (shipment-derived
@@ -95,6 +120,9 @@ export async function createDataService({
   const rawReject = env.CRM_DATA_MAX_REJECT_RATIO;
   const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
   if (!(maxReject >= 0 && maxReject <= 1)) throw misconfigured("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+  const rawPending = env.CRM_DATA_MAX_PENDING_RATIO;
+  const maxPending = rawPending === undefined || rawPending === "" ? 0.5 : Number(rawPending);
+  if (!(maxPending >= 0 && maxPending <= 1)) throw misconfigured("CRM_DATA_MAX_PENDING_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
   let entry = null; // {dataset, vm, counts, errors, loadedAt, readAt}
@@ -128,13 +156,18 @@ export async function createDataService({
     // The fixture directory carries its own (fictional) tenant for rehearsal.
     const { report, dataset, vm } = assemble(raw, { tenantKeys: configuredTenants });
     const summary = Object.fromEntries(Object.entries(report.counts).map(([t, c]) => [t, c.excluded]).filter(([, n]) => n));
-    if (report.errors.length) log("data.validation", { source: kind, errors: report.errors.length, excluded: summary });
+    const waiting = pendingOf(report.counts);
+    if (report.errors.length || Object.keys(waiting).length)
+      log("data.validation", { source: kind, errors: report.errors.length, excluded: summary, pending: waiting });
     if (report.fatal) throw Error("数据校验失败：缺少有效设置记录");
-    for (const table of ["customers", "customerMetrics", "engagements", "samples"]) {
-      const c = report.counts[table];
-      if (c.loaded && c.excluded / c.loaded > maxReject) throw Error(`数据表 ${table} 被排除的行过多`);
-    }
+    const refused = refusal(report.counts, { maxReject, maxPending });
+    if (refused) throw Error(`数据表 ${refused.table} ${refused.kind === "pending" ? "待处理" : "被排除"}的行过多`);
     let signals = null;
+    // Rows of unguarded tables that were dropped are not hidden: scope.mjs sends
+    // the counts to the full-scope role and a count-free notice to everyone
+    // else affected; health() reports `partial` for operators.
+    const dropped = Object.fromEntries(["engagements", "samples"].map((t) => [t, report.counts[t].excluded]).filter(([, n]) => n));
+    if (Object.keys(dropped).length) vm.meta.dataQuality = { ...vm.meta.dataQuality, dropped };
     if (computeSignals) {
       try {
         signals = computeSignals({ dataset, viewmodel: vm, asOf: dataset.asOf, policy: dataset.policy }) ?? [];
@@ -148,7 +181,7 @@ export async function createDataService({
     // The age of the oldest part, so reuse never outlives the TTL or the grace.
     const loadedAt = raw.reused ? entry.loadedAt : readAt;
     if (!raw.reused) loadMs = readAt - begun; // what the next complete read will take
-    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, readAt };
+    entry = { dataset, vm, signals, counts: report.counts, errors: report.errors, loadedAt, readAt, partial: Object.keys(dropped).length > 0 };
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = generation === started ? loadedAt + ttl : Math.min(loadedAt + ttl, readAt + debounce);
     failedAt = -Infinity;
@@ -331,6 +364,8 @@ export async function createDataService({
           asOf: e.dataset.asOf,
           loadedAt: iso(e.loadedAt),
           stale,
+          // Opportunity or sample rows were dropped: serving, but not everything.
+          ...(e.partial && { partial: true }),
           rows: {
             sales: e.vm.sales.length,
             portfolio: e.vm.portfolio.length,
@@ -341,6 +376,8 @@ export async function createDataService({
           validation: {
             errors: e.errors.length,
             excluded: Object.fromEntries(Object.entries(e.counts).map(([t, c]) => [t, c.excluded])),
+            // Unassigned customers and prospects without an account code: someone has to act.
+            pending: pendingOf(e.counts),
           },
         };
       } catch {

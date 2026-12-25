@@ -117,7 +117,7 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 
 ### 新增一个数据源
 
-1. 在 `server/data/sources/` 写一个工厂，返回 `{ name, load() }`。`load()` 返回 `{ tables, tenantKeys?, flowHosts?, errors?, excluded? }`，`tables` 的表名与字段符合 `schema.mjs`。由事件触发的重读会传入 `load({ changes })`，数据源可以忽略；若据此沿用了上次完整读取的部分数据，须返回 `reused: true`，服务才会按最旧部分计算有效期。
+1. 在 `server/data/sources/` 写一个工厂，返回 `{ name, load() }`。`load()` 返回 `{ tables, tenantKeys?, flowHosts?, errors?, excluded?, pending? }`（`pending` 是数据源单独搁置、不算坏数据的行数，如未开户的新客），`tables` 的表名与字段符合 `schema.mjs`。由事件触发的重读会传入 `load({ changes })`，数据源可以忽略；若据此沿用了上次完整读取的部分数据，须返回 `reused: true`，服务才会按最旧部分计算有效期。
 2. 在 `server/data/service.mjs` 的 `createDataService` 和 `server/config.mjs` 的 `CRM_DATA_SOURCE` 允许列表中注册。
 3. 映射或配置错误要抛带 `config: true` 的错误（启动即失败）；网络错误正常抛出（服务继续运行，请求得到 503）。
 4. 非生产数据源必须要求 `CRM_ALLOW_FIXTURE=1`。

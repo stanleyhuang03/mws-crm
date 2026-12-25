@@ -265,6 +265,8 @@ export function createApp({
     const body = { ok: !!h?.ok, source: String(h?.source ?? config.dataSource) };
     if (h?.asOf) body.asOf = String(h.asOf);
     if (h?.loadedAt) body.loadedAt = String(h.loadedAt);
+    // Healthy but some source rows were dropped. A flag only: no login is needed here.
+    if (h?.ok && h.partial === true) body.partial = true;
     json(res, body.ok ? 200 : 503, body);
   }
 

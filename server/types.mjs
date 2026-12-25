@@ -48,11 +48,13 @@
  * @property {"orders"|"net-shipments"} [amountBasis]  what the amounts are: sales orders by order date, or Kingdee outbound net of returns. Absent: undeclared (demo, aggregate table). Labels and signal wording follow it.
  * @property {string[]} flowHosts  hostnames allowed in direct flow URLs
  * @property {Features} features  policy gates; a gated field is REMOVED server-side when its gate is off
- * @property {{priorYear:boolean, priorYearQuarter?:boolean, priorCalendarYear?:boolean, historyFrom?:string, baseline?:"prorated"}} dataQuality
+ * @property {{priorYear:boolean, priorYearQuarter?:boolean, priorCalendarYear?:boolean, historyFrom?:string, baseline?:"prorated", unassigned?:number, dropped?:Record<string,number>, partial?:true}} dataQuality
  *   priorYear=false: history does not reach the same month last year, show 无基期 instead of a month year-over-year figure.
  *   priorYearQuarter=false: history does not cover the whole same quarter last year (无基期 for quarter comparisons).
  *   priorCalendarYear=false: history does not cover the whole prior calendar year (上年净额, 大客户, 本年新增 are unknown).
  *   The last two exist only on the shipment-derived path; when absent they follow priorYear. historyFrom: earliest shipment month "YYYY-MM".
+ *   unassigned: customers kept without an owner among those the principal can see (roles 1 and 2); dropped: excluded rows per unguarded table (role 2 only);
+ *   partial: some opportunity or sample rows this role's lists draw on were dropped (every role, no count).
  *   baseline="prorated" (set when figures are derived from shipments, server/data/shipments.mjs): month/quarter are
  *   to-date, and the prior-year month matching the current partial month counts by days elapsed / days in that month
  * @property {Record<string,boolean>} [has]  staff only: which optional sources the dataset really contains

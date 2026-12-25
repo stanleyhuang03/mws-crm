@@ -50,7 +50,8 @@
 | `CRM_DATA_GRACE_SECONDS` | `900` | 刷新失败后，TTL 之外继续返回旧数据（标 stale）的时长 |
 | `CRM_DATA_RETRY_SECONDS` | `15` | 刷新失败后多久再试 |
 | `CRM_DATA_DEBOUNCE_SECONDS` | `5` | 事件触发重读的去抖间隔 |
-| `CRM_DATA_MAX_REJECT_RATIO` | `0.2` | 客户、指标、跟进、试样表中被校验排除的行占比超过此值即视为刷新失败 |
+| `CRM_DATA_MAX_REJECT_RATIO` | `0.2` | 核心表（客户、期间指标）中被校验排除的行占比超过此值即视为刷新失败。商机、试样、拜访表的坏行只丢该行，不触发 |
+| `CRM_DATA_MAX_PENDING_RATIO` | `0.5` | 客户表中待处理的行（负责人缺失按未分配保留的客户、尚无金蝶客户编码的新客）占比超过此值即视为刷新失败。人员离职请在销售人员表标「离职」并改派客户，不要直接删除员工行 |
 | `CRM_FLOWS_CONFIG` | 空 | 流程注册表路径。空则所有流程显示「流程尚未接入」 |
 | `CRM_FLOW_HOSTS` | `feishu.cn` | 流程网址允许的域名（含子域），逗号分隔 |
 | `CRM_FLOW_RECONCILE_MINUTES` | `15` | 对账间隔，0 关闭，最大 1440 |
@@ -164,6 +165,7 @@ docker run -d --name mws-crm --restart unless-stopped \
 | 返回 | 含义 |
 | --- | --- |
 | 200 `{"ok":true,"source":…,"asOf":…,"loadedAt":…}` | 数据可用（可能是宽限期内的旧数据） |
+| 200 且带 `"partial":true` | 数据可用，但商机或试样表有行因填写不完整被丢弃；条数见日志 `data.validation` |
 | 503 `{"ok":false,"source":…}` | 数据源不可用且超过宽限期，或从未成功加载 |
 
 日志为每行一个 JSON，写到标准输出。关注 `level:"error"` 和下列 `msg`：
@@ -172,7 +174,7 @@ docker run -d --name mws-crm --restart unless-stopped \
 | --- | --- | --- |
 | `data.refresh_failed` | error | 读取数据源失败。`reason` 和 `code` 写明原因，例如飞书错误码 1254045 是列名不存在。非本服务产生的错误只记类别，不记正文 |
 | `data.signals_failed` | error | 提醒规则异常，本次没有提醒，工作台照常 |
-| `data.validation` | warn | 有行未通过校验。`excluded` 是各表被排除的行数 |
+| `data.validation` | warn | 有行未通过校验或待处理。`excluded` 是各表被排除的行数，`pending` 是待处理的行数（未分配负责人、尚未开户） |
 | `data.invalidated` | info | 收到事件，稍后重读 |
 | `flow.*` | info / warn / error | 表单提交、审批结果与对账 |
 

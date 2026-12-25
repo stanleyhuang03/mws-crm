@@ -82,6 +82,7 @@ const bad = (reason) => {
   throw new CellError(reason);
 };
 const SKIP = Symbol("skip");
+const PROSPECT = "尚未开户（无金蝶客户编码）";
 const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 const unwrap = (v) =>
   v && typeof v === "object" && !Array.isArray(v) && typeof v.type === "number" && Array.isArray(v.value)
@@ -599,6 +600,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
     const coerced = {};
     const keyByRecordId = {};
     const skippedIds = new Set(); // record ids are unique across a base
+    const pending = {};
     const exclude = (name) => (excluded[name] = (excluded[name] ?? 0) + 1);
     const skip = (name, reason) => {
       skipped[name] ??= {};
@@ -684,6 +686,15 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
           skippedIds.add(recordId);
           continue;
         }
+        // A customer row without an account code is a prospect that has not
+        // been opened in Kingdee yet (e.g. filed through a registration form):
+        // set aside and counted as pending, not as corrupt data.
+        if (name === "customers" && out.code === undefined && !problems.some((p) => p.field === "code")) {
+          skip(name, PROSPECT);
+          skippedIds.add(recordId);
+          pending.customers = (pending.customers ?? 0) + 1;
+          continue;
+        }
         if (problems.length) {
           for (const p of problems) errors.push({ table: name, key, ...p });
           exclude(name);
@@ -727,6 +738,10 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
           if (from === "link" && skippedIds.has(value)) {
             // Rows linked to a row the mapping skips on purpose are skipped too.
             dropped = true;
+          } else if (resolved === undefined && from === "person" && (field === "assignee" || (name === "customers" && field === "ownerCode"))) {
+            // A leaver's row was removed from the directory. The record stays:
+            // a customer becomes unassigned, a follow-up falls to the customer's owner.
+            errors.push({ table: name, key, field, reason: "人员不在员工目录，按未分配保留" });
           } else if (resolved === undefined) {
             errors.push({ table: name, key, field, reason: from === "person" ? "人员不在员工目录" : "关联记录不存在或已跳过" });
             failed = true;
@@ -841,7 +856,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.regions = [...codes].sort().map((code) => ({ code, name: code }));
     }
 
-    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats, reused: Boolean(reused) };
+    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, pending, stats, reused: Boolean(reused) };
   }
 
   return { name: "bitable", load };
