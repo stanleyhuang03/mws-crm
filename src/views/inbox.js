@@ -252,7 +252,6 @@ function performance(rows) {
         return cmd(
           () => {
             S.queue = selected ? 0 : 8 + i;
-            S.search = "";
             draw();
           },
           `<span>${name}</span><strong>${value}<em>${value === "暂无" ? "" : unit}</em></strong><small>${note}</small>`,
@@ -284,21 +283,13 @@ function quickRows(all) {
               !r.done && r.due === day && (actionable(r) || r.note),
               !r.done && (!(actionable(r) || r.note) || r.due > day),
             ][S.queue],
-        ),
-    cut = S.search.trim().toLowerCase();
+        );
   const tasks = new Map(inboxItems().map((x) => [x.id, x]));
-  const list = arr.filter((r) =>
-    [r.client, r.app, prods[r.product], r.note || "", block(r), chs[r.ch]]
-      .join(" ")
-      .toLowerCase()
-      .includes(cut),
-  );
   return `<div class="deskTable">${
     S.queue >= 5
       ? cmd(
           () => {
             S.queue = 0;
-            S.search = "";
             draw();
           },
           (metric
@@ -308,8 +299,8 @@ function quickRows(all) {
         )
       : ""
   }<div class="deskRow deskHead"><span>客户 / 产品</span><span>${metric && S.queue < 10 ? amountLabel("订单额 / 同比", "净出库额 / 同比") : d ? "库存或铺货进度" : "应用或项目阶段"}</span><span>下一步</span><span>跟进状态</span><span>操作</span></div>${
-    list.length
-      ? list
+    arr.length
+      ? arr
           .map((r) => {
             let urgent =
               !tasks.get(r.id)?.bucket &&
