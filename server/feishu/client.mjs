@@ -94,8 +94,8 @@ export function createFeishuClient({
       method: "POST",
       body: { app_id: appId, app_secret: appSecret },
     });
-    const token = json.tenant_access_token ?? json.access_token;
-    const expire = Number(json.expire ?? json.expires_in);
+    const token = json.tenant_access_token;
+    const expire = Number(json.expire);
     if (typeof token !== "string" || !token || !(expire > 0))
       throw new FeishuError("飞书返回的应用凭证无效");
     // Refresh 5 minutes early; very short-lived tokens are used once and dropped.

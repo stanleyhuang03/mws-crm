@@ -11,9 +11,9 @@ export class ConfigError extends Error {
   }
 }
 
-function origin(name, raw, problems, { required = true } = {}) {
+function origin(name, raw, problems) {
   if (!raw) {
-    if (required) problems.push(name + " 缺失");
+    problems.push(name + " 缺失");
     return null;
   }
   let url;

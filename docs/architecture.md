@@ -70,7 +70,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 1. 设置安全响应头和 `X-Request-Id`。
 2. 校验网址长度和格式，查路由表；未知路径 404，方法不符 405。
 3. 除 `/healthz` 和事件回调外，按会话（无会话按 IP）令牌桶限流：容量 120，每秒补 2。超限 429。
-4. 读取签名会话 Cookie，查服务端会话。会话每 5 分钟用当前数据重新解析一次主体；员工已停用或移出目录即撤销会话。
+4. 读取签名会话 Cookie，查服务端会话。每个请求都用当前数据重新解析主体；员工已停用或移出目录即撤销会话。
 5. 处理请求。数据层每次调用都按当前数据重新推导主体，再裁剪或鉴权。
 6. 错误映射：数据层 400/403/404/409/503 原样返回安全文案；飞书错误 502；其他 500。超出范围的客户返回 404，与不存在无法区分。
 7. 请求结束写一行 JSON 审计日志：时间、编号、方法、路由、状态、耗时，以及员工编码、客户编号、备注（如有）。
@@ -111,11 +111,11 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 前端不是 ES 模块包，而是拼接成一个闭包：
 
 - `scripts/build.mjs` 按 `parts` 数组的顺序读取 `src/*.js`，包进 `(function app(){ … })();`，生成 `dist/crm/app.js`。所有文件共享一个作用域，顶层名称不能重复。
-- 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`render`、`transport`。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
-- `caseRules.js` 是唯一带 `export` 的文件，构建时去掉 `export` 内联，测试可直接导入它。
+- 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`guide`、`render`、`transport`；`intelligence.js` 内联在 `core` 之后。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
+- `caseRules.js` 和 `intelligence.js` 带 `export`，构建时去掉 `export` 内联，测试可直接导入它们。
 - 新增视图文件要加入 `parts`。构建会用 `vm.Script` 做语法检查。
 - `src/catalog/matches.js` 是独立模块，不进闭包。
-- 静态演示：构建同时生成 `demo/role-N.json` 和 `demo/account-ID.json`，演示信号由真实规则（`signals.mjs`）在构建时计算。
+- 静态演示：构建同时生成 `demo/role-N.json` 和 `demo/account-ID.json`，以及测试空间用的 `test-data/` 同名文件，演示信号由真实规则（`signals.mjs`）在构建时计算。
 - 员工模式：`server/main.mjs` 启动时调用同一个 `build()`，`http.mjs` 丢弃 `demo/*` 文件，并把 `index.html` 的 `data-view` 改成 `staff`。
 
 ## 运行模式
@@ -123,5 +123,5 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 | 模式 | 入口 | 数据 |
 | --- | --- | --- |
 | static | `npm run dev` 或静态托管 `dist/` | `demo/role-N.json`、`demo/account-ID.json`，可切换岗位 |
-| example | 原站的 `/crm/example`（不在本仓库） | 原站后端提供，见[站点交接](site.md) |
+| example | 原站的 `/crm/example`，由 `server/public-worker.mjs` 提供，路由文件经 `site-sync` 生成到原站仓库 | 见[站点交接](site.md) |
 | staff | `npm run serve:staff` | `GET /crm/state`、`GET /crm/state/matches`，按登录身份 |

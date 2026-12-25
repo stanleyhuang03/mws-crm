@@ -164,7 +164,6 @@ export function periodsFor(asOf) {
 
 const indexMap = (rows) => new Map(rows.map((r, i) => [r.code, i]));
 const group = (rows, key) => Map.groupBy(sorted(rows), (r) => r[key]);
-const OPPORTUNITY_KEYS = ["state", "kind", "evidence", "action", "app", "owner"];
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 /**
@@ -212,7 +211,7 @@ export function buildViewModel(ds) {
       familyPeriods: ["month", "quarter"].map((p) => ({
         now: rows.map((r) => r[p + "Now"]),
         old: rows.map((r) => r[p + "Prior"]),
-        opportunities: rows.map((r) => Object.fromEntries(OPPORTUNITY_KEYS.map((k) => [k, r[p[0] + cap(k)]]))),
+        opportunities: rows.map((r) => Object.fromEntries(OPPORTUNITY.fields.map((k) => [k, r[p[0] + cap(k)]]))),
       })),
     };
   }

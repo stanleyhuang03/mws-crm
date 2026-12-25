@@ -3,6 +3,7 @@
 // the previous data, flagged stale, only within a bounded grace window; after
 // that it is 503. Demo data is never substituted for a failing source.
 import { withKingdee, readKingdeeMapping } from "../kingdee/source.mjs";
+import { computeSignals as defaultSignals } from "./signals.mjs";
 import { validateDataset } from "./schema.mjs";
 import { buildViewModel } from "./viewmodel.mjs";
 import { deriveFromShipments } from "./shipments.mjs";
@@ -32,16 +33,6 @@ export function assemble(raw, { tenantKeys } = {}) {
   return { report, dataset, vm: buildViewModel(dataset) };
 }
 
-// signals.mjs is owned by another module and may not exist yet.
-async function loadComputeSignals() {
-  try {
-    return (await import("./signals.mjs")).computeSignals ?? null;
-  } catch (e) {
-    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes("signals.mjs")) return null;
-    throw e;
-  }
-}
-
 /**
  * @param {{config?: object, feishu?: import("../types.mjs").FeishuClient, env?: Record<string,string|undefined>,
  *   source?: {name:string, load:() => Promise<object>}, clock?: () => number,
@@ -49,9 +40,8 @@ async function loadComputeSignals() {
  * @returns {Promise<import("../types.mjs").DataService & {refresh: () => Promise<void>}>}
  */
 export async function createDataService({
-  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals,
+  config = {}, feishu, env = process.env, source, clock = Date.now, log = () => {}, computeSignals = defaultSignals,
 } = {}) {
-  if (computeSignals === undefined) computeSignals = await loadComputeSignals();
   let kind = source?.name ?? config.dataSource ?? env.CRM_DATA_SOURCE ?? "bitable";
   if (!source) {
     if (kind === "fixture") source = createFixtureSource({ env });
@@ -62,7 +52,7 @@ export async function createDataService({
         ? (await readKingdeeMapping(env.CRM_KINGDEE_MAPPING)).shipments?.enabled === true : false;
       source = createBitableSource({
         feishu, clock, asOf: env.CRM_AS_OF || undefined,
-        mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING, { externalShipments }),
+        mapping: await readMapping(env.CRM_BITABLE_MAPPING, { externalShipments }),
       });
     } else throw Error("未知数据源 " + kind);
   }
@@ -74,13 +64,13 @@ export async function createDataService({
   const live = kind === "bitable" || kind === "bitable+kingdee";
   const fullScope = new Set(list(env.CRM_FULL_SCOPE_STAFF_CODES));
   const allowed = p => p && (!live || p.role !== 2 || fullScope.has(p.staffCode));
-  const ttl = seconds(config.dataTtlSeconds ?? env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
-  const grace = seconds(config.dataGraceSeconds ?? env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
-  const retry = seconds(config.dataRetrySeconds ?? env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
-  const debounce = seconds(config.dataDebounceSeconds ?? env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
+  const ttl = seconds(env.CRM_DATA_TTL_SECONDS, 300_000, "CRM_DATA_TTL_SECONDS");
+  const grace = seconds(env.CRM_DATA_GRACE_SECONDS, 900_000, "CRM_DATA_GRACE_SECONDS");
+  const retry = seconds(env.CRM_DATA_RETRY_SECONDS, 15_000, "CRM_DATA_RETRY_SECONDS");
+  const debounce = seconds(env.CRM_DATA_DEBOUNCE_SECONDS, 5_000, "CRM_DATA_DEBOUNCE_SECONDS");
   // A sync job that half-failed must not silently shrink everyone's book.
   // A typo (e.g. "0,2") must not turn the guard off: NaN never compares greater.
-  const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
+  const rawReject = env.CRM_DATA_MAX_REJECT_RATIO;
   const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
   if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);

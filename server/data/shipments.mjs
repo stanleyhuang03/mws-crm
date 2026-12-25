@@ -51,7 +51,6 @@ export function deriveFromShipments(dataset) {
   let priorYear = false;
   for (const s of shipments) {
     const m = monthIndex(s.month);
-    if (m > current) continue; // validation already rejects these
     if (m <= baseline) priorYear = true;
     let a = acc.get(s.customerCode);
     if (!a) {
@@ -69,7 +68,6 @@ export function deriveFromShipments(dataset) {
     if (s.lastOrderDate && s.lastOrderDate <= asOf && (!a.last || s.lastOrderDate > a.last)) a.last = s.lastOrderDate;
     if (m > current - 12 && reported.has(s.productCode)) a.top.set(s.productCode, (a.top.get(s.productCode) ?? 0) + s.amount);
   }
-  const of = (code) => acc.get(code);
   const topProduct = (a) => {
     let best;
     for (const [code, amount] of a?.top ?? []) {
@@ -83,7 +81,7 @@ export function deriveFromShipments(dataset) {
     ...dataset,
     dataQuality: { ...dataset.dataQuality, priorYear, baseline: "prorated" },
     customers: dataset.customers.map((c) => {
-      const a = of(c.code);
+      const a = acc.get(c.code);
       const out = { ...c, priorYearNetWan: round((a?.priorYear ?? 0) / 10), isNew: !a?.before };
       if (out.productCode === undefined) {
         const top = topProduct(a);
@@ -94,7 +92,7 @@ export function deriveFromShipments(dataset) {
     // One row per customer: supplied extras (price, interval…) are kept, the
     // period figures always come from shipments.
     customerMetrics: dataset.customers.map((c) => {
-      const a = of(c.code);
+      const a = acc.get(c.code);
       const x = supplied.get(c.code) ?? { customerCode: c.code };
       const out = {
         ...x,
@@ -110,7 +108,7 @@ export function deriveFromShipments(dataset) {
   };
 }
 
-const UNIT_TO_THOUSANDS = { 元: 0.001, 千元: 1, 万元: 10 };
+export const UNIT_TO_THOUSANDS = { 元: 0.001, 千元: 1, 万元: 10 };
 export const ORDER_UNITS = Object.keys(UNIT_TO_THOUSANDS);
 export const DEFAULT_EXCLUDED_ORDER_STATUSES = ["已取消", "待审核"];
 

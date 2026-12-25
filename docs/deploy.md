@@ -54,6 +54,9 @@
 | `CRM_FLOW_HOSTS` | `feishu.cn` | 流程网址允许的域名（含子域），逗号分隔 |
 | `CRM_FLOW_RECONCILE_MINUTES` | `15` | 对账间隔，0 关闭，最大 1440 |
 | `CRM_STAFF_DIRECTORY` | `demo/staff-directory.json` | 仅 `fixture`：员工目录文件。真实账号的目录放仓库外 |
+| `CRM_FULL_SCOPE_STAFF_CODES` | 空 | 仅正式数据源：允许以项目负责人（全局销售视角）登录的工号，逗号分隔。不在名单内的项目负责人不能登录，见[权限说明](access.md) |
+| `CRM_TEST_STAFF_CODES` | 空 | 可进入员工测试空间的员工编码，逗号分隔，不允许通配符。空则全员关闭，见[站点交接](site.md) |
+| `CRM_KINGDEE_MAPPING`、`KINGDEE_*` | 空 | 金蝶只读映射文件路径和连接参数，仅配合 `bitable`。空则不连金蝶，见[金蝶接入](kingdee.md) |
 | `CRM_SYNTHETIC_SEED`、`_CUSTOMERS`、`_MONTHS`、`_AS_OF`、`_SCALE` | 7、1400、36、2026-12-15、1 | 仅 `synthetic`：模拟数据参数，见[性能基准](performance.md) |
 
 ## 3. 先用虚构数据演练
@@ -119,12 +122,12 @@ CRM_FLOW_HOSTS=feishu.cn node -e "import('./server/flows.mjs').then(m=>m.loadFlo
 > 本节命令未在仓库的 CI 环境中运行过（无 Docker 守护进程）。首次部署时在目标机器上逐条验证。
 
 ```sh
-docker build -t mws-crm:0.2.0 .
+docker build -t mws-crm:0.3.0 .
 docker run -d --name mws-crm --restart unless-stopped \
   -p 127.0.0.1:8787:8787 \
   --env-file /安全目录/crm.env \
   -v /安全目录/crm-config:/app/secrets:ro \
-  mws-crm:0.2.0
+  mws-crm:0.3.0
 ```
 
 - `crm.env` 中写 `CRM_BITABLE_MAPPING=/app/secrets/bitable-mapping.json`、`CRM_FLOWS_CONFIG=/app/secrets/flows.json`。密钥优先由部署平台注入，不写入镜像。

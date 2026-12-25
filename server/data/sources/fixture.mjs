@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createCatalog } from "../../../demo/catalog.mjs";
+import { TABLES } from "../schema.mjs";
 import { derive } from "../../../demo/derive.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -21,23 +22,6 @@ export const DEMO_FAMILIES = ["鲜香", "鸡类", "肉香", "高弹肉弹", "卤
 const pick = (row, names) => Object.fromEntries(names.filter((k) => k in row).map((k) => [k, row[k]]));
 const OPPORTUNITY = ["state", "kind", "evidence", "action", "app", "owner"];
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const DEALER_PLAN = [
-  "area", "market", "focus", "policy", "reviewPartner", "priorQuarterTotal", "quarterlyOrders",
-  "activeOutlets", "launchOutlets", "shopGoal", "launchGoal", "activeItems", "restoredItems",
-  "itemGoal", "restoreGoal", "launchProduct", "firstBuyers", "repeatBuyers", "thirdBuyers",
-  "promotionBudget", "promotionSpend", "visitFactory", "visitAction", "visitDue", "coverageDue", "reviewDue",
-];
-const TERMINAL_PLAN = ["direction", "focus", "proposal", "hypothesis", "risk", "categoryPurchasesWan"];
-const CASE = [
-  "type", "stage", "age", "impact", "base", "usage", "cause", "launch", "stores", "app", "due", "done",
-  "norm", "sold", "stock", "transit", "gap", "interval", "elapsed", "days", "incrementWan", "supportDays",
-  "production", "amount", "shortName", "coverageArea", "growth", "source", "proposer", "proactive",
-  "adopted", "failure", "followUpFlow",
-];
-const SAMPLE = [
-  "date", "group", "won", "days", "hours", "impact", "reason", "next", "due", "done",
-  "sampleNumber", "focusCategory", "firstOrderDate", "repeatOrderDate", "firstShipment", "repeatShipment",
-];
 
 /**
  * @param {{fixtures: {sales:object[], portfolio:object[], samples:object[]},
@@ -163,14 +147,14 @@ export function fixtureTables({ fixtures, masterdata, directory }) {
         assignee: assignee(r.owner),
       })),
       downstream: dealers.flatMap((r) => child("D", r, r.downstream, (x) => ({ ...x }))),
-      dealerPlans: dealers.map((r) => ({ customerCode: customerCode(r.id), ...pick(r.dealerPlan, DEALER_PLAN) })),
+      dealerPlans: dealers.map((r) => ({ customerCode: customerCode(r.id), ...pick(r.dealerPlan, Object.keys(TABLES.dealerPlans.fields)) })),
       dealerGrowth: dealers.flatMap((r) => child("DG", r, r.dealerPlan.growth, (x) => ({ ...x }))),
-      terminalPlans: terminals.map((r) => ({ customerCode: customerCode(r.id), ...pick(r.terminalPlan, TERMINAL_PLAN) })),
+      terminalPlans: terminals.map((r) => ({ customerCode: customerCode(r.id), ...pick(r.terminalPlan, Object.keys(TABLES.terminalPlans.fields)) })),
       terminalContacts: terminals.flatMap((r) => child("TC", r, r.terminalPlan.contacts, (x) => ({ ...x }))),
       terminalMilestones: terminals.flatMap((r) => child("TM", r, r.terminalPlan.milestones, (x) => ({ ...x }))),
       engagements: cases.map(({ r, code }) => ({
         code,
-        ...pick(r, CASE),
+        ...pick(r, Object.keys(TABLES.engagements.fields)),
         customerCode: customerCode(r.baseId),
         prospectName: r.type === 1 ? r.client : undefined,
         productCode: productCode(r.product),
@@ -189,7 +173,7 @@ export function fixtureTables({ fixtures, masterdata, directory }) {
       ),
       samples: samples.map((r, i) => ({
         code: "Y" + pad(i, 4),
-        ...pick(r, SAMPLE),
+        ...pick(r, Object.keys(TABLES.samples.fields)),
         customerCode: customerByName.get(r.client),
         engineerCode: staffByName.get(r.owner),
         productCode: productCode(r.product),

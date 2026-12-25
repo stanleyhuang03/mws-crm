@@ -99,7 +99,7 @@ npm run bitable-check -- --mapping <映射> --dump <导出目录>   # 映射离�
 
 ### 新增一条信号规则
 
-按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，注册到 `RULES` 和 `KIND_ORDER`；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。
+按 [signals.md「如何新增一条规则」](docs/signals.md#如何新增一条规则) 操作。要点：规则是 `signals.mjs` 中的纯函数，加入 `KIND_ORDER` 和 `computeSignals()` 的合并列表；阈值加到 `DEFAULT_SIGNAL_POLICY` 和 `schema.mjs` 的 `SIGNAL_POLICY`；`types.mjs` 的 `Signal.kind` 加取值；只读系统记录；`reason` 写清触发数字，`source` 写清来源和截至日期；在 `tests/server-signals.test.mjs` 加正反例。
 
 ### 新增一个流程或表单
 

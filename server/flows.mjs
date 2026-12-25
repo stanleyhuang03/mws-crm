@@ -8,6 +8,7 @@
 // Opening a form is NOT completion: only a matched submission or an approval
 // outcome changes the status. Prefilled values can be edited by the user, so
 // the ref is the only thing trusted, and only together with the submitter.
+import { dateIn } from "./data/sources/bitable.mjs";
 import { randomBytes } from "node:crypto";
 
 /** Values a flow URL may carry. Never anything taken from the browser as-is. */
@@ -129,9 +130,6 @@ export function expandUrl(flow, values, hosts) {
     throw new FlowError(500, "流程网址无效");
   return url.href;
 }
-
-const shanghaiDate = (t) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
 
 /**
  * In-memory ledger. Interface: {open, get, markSubmitted, markOutcome, listFor,
@@ -281,7 +279,7 @@ export function createFlows({ registry, ledger, data, feishu, hosts, log = () =>
         staffCode: session.principal.staffCode,
         staffName: session.principal.name ?? "",
         taskId: task ?? "",
-        asOf: shanghaiDate(now()),
+        asOf: dateIn(now()),
       },
       hosts,
     );

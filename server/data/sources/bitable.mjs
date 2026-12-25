@@ -30,7 +30,7 @@
 // columns explicitly (field_names), so such columns are never fetched.
 import { readFile } from "node:fs/promises";
 import { TABLES, TABLE_NAMES, OPTIONAL_TABLES, keyOf, isDate } from "../schema.mjs";
-import { buildShipments, ORDER_UNITS, DEFAULT_EXCLUDED_ORDER_STATUSES } from "../shipments.mjs";
+import { buildShipments, ORDER_UNITS, UNIT_TO_THOUSANDS, DEFAULT_EXCLUDED_ORDER_STATUSES } from "../shipments.mjs";
 
 export class BitableConfigError extends Error {
   constructor(problems) {
@@ -48,7 +48,6 @@ export const DENIED_COLUMN = /成本|毛利|利润|红线|cost|profit|margin/i;
 const CONFIG_CODES = new Set([1254003, 1254004, 1254005, 1254024, 1254040, 1254041, 1254042, 1254045]);
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_ROWS = 200_000;
-const UNIT = { 元: 0.001, 千元: 1, 万元: 10 };
 
 // Source-only tables: aggregated into `shipments` here, never passed on.
 export const ORDER_TABLES = {
@@ -231,7 +230,7 @@ function fieldMapping(where, spec, m, problems, { allowFrom = true } = {}) {
   }
   if (has("unit") && !ORDER_UNITS.includes(m.unit)) problems.push(`${where}.unit 只能是 ${ORDER_UNITS.join("/")}`);
   if (has("unit") && spec.type !== "number") problems.push(`${where}.unit 只能用于数字字段`);
-  out.factor = has("unit") ? UNIT[m.unit] : undefined;
+  out.factor = has("unit") ? UNIT_TO_THOUSANDS[m.unit] : undefined;
   if (has("quarterColumns")) {
     const q = m.quarterColumns;
     if (!Array.isArray(q) || q.length !== 4 || !q.every((c) => typeof c === "string" && c.trim()))

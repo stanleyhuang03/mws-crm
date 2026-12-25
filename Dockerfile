@@ -9,7 +9,6 @@ COPY --chown=root:root scripts ./scripts
 COPY --chown=root:root src ./src
 COPY --chown=root:root demo ./demo
 COPY --chown=root:root server ./server
-COPY --chown=root:root config ./config
 # build() 在启动时写入 dist/，只有这个目录对运行用户可写。
 RUN mkdir -p /app/dist && chown node:node /app/dist
 USER node
