@@ -71,6 +71,8 @@
       "minOrdersForInterval": 3,
       "lateRatio": 1.5,
       "severeRatio": 2,
+      "stockUpMinRatio": 1.5,
+      "stockUpCap": 3,
       "declinePct": 20,
       "declineWindows": 2,
       "monthToDateFromDay": 11,

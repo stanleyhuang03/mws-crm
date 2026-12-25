@@ -668,7 +668,7 @@ export function generate(options) {
 // when server/data/schema.mjs declares it, so the emitted model never carries
 // anything the schema does not know, and the heaviest optional payload (all
 // policy gates on) is what the benchmark measures.
-const SIGNAL_DEFAULTS = { minOrdersForInterval: 3, lateRatio: 1.5, severeRatio: 2, declinePct: 20, declineWindows: 2, monthToDateFromDay: 11, sampleStallDays: 14, rdReplyDays: 7, dealerMinAnnualWan: 5 };
+const SIGNAL_DEFAULTS = { minOrdersForInterval: 3, lateRatio: 1.5, severeRatio: 2, stockUpMinRatio: 1.5, stockUpCap: 3, declinePct: 20, declineWindows: 2, monthToDateFromDay: 11, sampleStallDays: 14, rdReplyDays: 7, dealerMinAnnualWan: 5 };
 const FOCUS = ["口味复刻", "成本替代", "工艺适配", "新品开发", "稳定性改良"];
 const NEW_FAMILIES = new Set([6, 7]); // 锅底料, 香辛油: growth families for reporting
 function enrichForSchema(tables, ctx) {

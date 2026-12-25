@@ -1393,9 +1393,9 @@
         48,
         183
       ],
-      "age": 26,
+      "age": 42,
       "interval": 27,
-      "late": -1,
+      "late": 15,
       "impact": 36,
       "isNew": false,
       "priority": false,
@@ -1905,9 +1905,9 @@
         34,
         130
       ],
-      "age": 48,
+      "age": 38,
       "interval": 31,
-      "late": 17,
+      "late": 7,
       "impact": 27,
       "isNew": false,
       "priority": true,
@@ -4797,9 +4797,9 @@
       "sold": 188,
       "stock": 154,
       "transit": 0,
-      "gap": -1,
+      "gap": 15,
       "interval": 27,
-      "elapsed": 26
+      "elapsed": 42
     },
     {
       "id": 587,
@@ -5615,9 +5615,9 @@
       "sold": 142,
       "stock": 117,
       "transit": 0,
-      "gap": 17,
+      "gap": 7,
       "interval": 31,
-      "elapsed": 48
+      "elapsed": 38
     },
     {
       "id": 619,

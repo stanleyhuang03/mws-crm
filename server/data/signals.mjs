@@ -16,6 +16,8 @@ export const DEFAULT_SIGNAL_POLICY = Object.freeze({
   minOrdersForInterval: 3,
   lateRatio: 1.5,
   severeRatio: 2,
+  stockUpMinRatio: 1.5,
+  stockUpCap: 3,
   declinePct: 20,
   declineWindows: 2,
   monthToDateFromDay: 11,
@@ -69,7 +71,47 @@ export function resolvePolicy(policy = {}) {
     if (k in s && typeof v === "number" && Number.isFinite(v) && v >= 0) s[k] = v;
   const keyAccountWan = typeof policy?.keyAccountWan === "number" && Number.isFinite(policy.keyAccountWan)
     ? policy.keyAccountWan : 100;
-  return { keyAccountWan, ...s };
+  return { keyAccountWan, ...s, calendar: quietCalendar(policy?.calendar) };
+}
+
+/**
+ * Policy hook for a promotion / holiday calendar: policy.calendar =
+ * [{from:"YYYY-MM-DD", to:"YYYY-MM-DD", label}] lists periods in which no
+ * shipment is expected (plant closed for 春节, the weeks a promotion pulled
+ * forward). Days inside them do not count towards "days since last shipment".
+ * No source supplies it yet (it would be a new master-data table), so it is
+ * empty by default and changes nothing. Invalid entries are dropped.
+ * @returns {{from:number, to:number, label:string}[]} day numbers, sorted, non-overlapping
+ */
+export function quietCalendar(list) {
+  const spans = [];
+  for (const w of Array.isArray(list) ? list : []) {
+    const from = dayNumber(w?.from), to = dayNumber(w?.to);
+    if (from !== null && to !== null && to >= from) spans.push({ from, to, label: typeof w.label === "string" ? w.label : "" });
+  }
+  spans.sort((a, b) => a.from - b.from || a.to - b.to);
+  const out = [];
+  for (const w of spans) {
+    const prev = out[out.length - 1];
+    if (prev && w.from <= prev.to + 1) {
+      if (w.to > prev.to) prev.to = w.to;
+      if (w.label && !prev.label.split("、").includes(w.label)) prev.label = prev.label ? prev.label + "、" + w.label : w.label;
+    } else out.push({ ...w });
+  }
+  return out;
+}
+/** Calendar days in (lastDay, asOfDay] that fall inside the quiet calendar, with their labels. */
+export function quietDays(calendar, lastDay, asOfDay) {
+  let days = 0;
+  const labels = [];
+  for (const w of calendar ?? []) {
+    const n = Math.min(w.to, asOfDay) - Math.max(w.from, lastDay + 1) + 1;
+    if (n > 0) {
+      days += n;
+      if (w.label) labels.push(w.label);
+    }
+  }
+  return { days, labels };
 }
 
 // ---------------------------------------------------------------- shipment index
@@ -118,9 +160,10 @@ export function indexShipments(shipments, asOfDay, asOfMonth, known) {
  * Order cadence from monthly aggregates. Between consecutive order-months the
  * n orders of the later month are assumed evenly spaced over the gap between
  * the two lastOrderDates; the median is weighted by those n intervals.
- * @returns {{median:number, orders:number, lastDay:number, daysSince:number}|null} null = insufficient history
+ * @returns {{median:number, orders:number, lastDay:number, daysSince:number, usualOrder:number|null, lastOrderRatio:number, quiet:{days:number, labels:string[]}}|null}
+ *   null = insufficient history; daysSince excludes `quiet.days` (policy calendar)
  */
-export function cadence(months, asOfDay, minOrders) {
+export function cadence(months, asOfDay, minOrders, calendar) {
   const om = [...months.entries()].filter(([, m]) => m.orders > 0 && m.last !== null).sort((a, b) => a[0] - b[0]);
   const recent = om.slice(-CADENCE_MONTHS).map(([, m]) => m);
   if (recent.length < 2) return null;
@@ -135,9 +178,36 @@ export function cadence(months, asOfDay, minOrders) {
   const raw = weightedMedian(parts);
   if (!(raw > 0)) return null;
   const median = Math.max(MIN_INTERVAL_DAYS, raw);
-  const lastDay = recent[recent.length - 1].last;
-  return { median, orders, lastDay, daysSince: asOfDay - lastDay };
+  const last = recent[recent.length - 1];
+  // Usual order size: median over order-months of (month amount ÷ month orders), weighted by orders.
+  const usualOrder = weightedMedian(recent.filter((m) => m.amount > 0).map((m) => [m.amount / m.orders, m.orders]));
+  // Last order-month against the usual: perOrder = its average order ÷ the usual order
+  // (the test for "was this a stock-up"); lastOrderRatio = order-equivalents bought beyond
+  // its own order count (1 = nothing extra; a single order three times the usual size = 3).
+  const perOrder = usualOrder > 0 ? last.amount / last.orders / usualOrder : 1;
+  const lastOrderRatio = usualOrder > 0 ? Math.max(1, last.amount / usualOrder - last.orders + 1) : 1;
+  const quiet = quietDays(calendar, last.last, asOfDay);
+  return {
+    median, orders, lastDay: last.last, daysSince: asOfDay - last.last - quiet.days, quiet,
+    usualOrder: usualOrder > 0 ? usualOrder : null, lastOrderRatio, lastPerOrder: perOrder,
+  };
 }
+
+/**
+ * Stock-up allowance: a customer whose last order-month carried k usual orders
+ * in one go is expected to stay quiet about k times as long. A month whose
+ * average order is below stockUpMinRatio × the usual order is ordinary
+ * variation (factor 1; averaging over the month's orders keeps a frequent
+ * buyer's normal spread from reading as a stock-up); the factor is capped at
+ * stockUpCap so a final large order cannot hide a stop for long. Cap 1 = off.
+ */
+export function stockUpFactor(c, p) {
+  if (!c || !(c.lastPerOrder >= p.stockUpMinRatio) || !(p.stockUpCap > 1)) return 1;
+  return Math.min(c.lastOrderRatio, p.stockUpCap);
+}
+const stockUpNote = (c, factor) =>
+  (c.quiet.days ? `（已扣除停发期 ${c.quiet.days} 天${c.quiet.labels.length ? "：" + c.quiet.labels.join("、") : ""}）` : "") +
+  (factor > 1 ? `；上一出库月进货约为常规一单的 ${Math.round(c.lastOrderRatio * 10) / 10} 倍，到期线按 ${Math.round(factor * 10) / 10} 倍放宽` : "");
 
 /** Median of values with integer weights; mean of the two middle values when the total is even. */
 export function weightedMedian(parts) {
@@ -300,7 +370,7 @@ function measure(ctx) {
   }
   for (const x of out.values()) {
     x.key = wan(x.priorYear) >= p.keyAccountWan;
-    x.cadence = cadence(x.months, ctx.asOfDay, p.minOrdersForInterval);
+    x.cadence = cadence(x.months, ctx.asOfDay, p.minOrdersForInterval, p.calendar);
   }
   return out;
 }
@@ -322,9 +392,10 @@ export function cliff(ctx, measures = measure(ctx)) {
     if (!x.key && !x.top) continue;
     const parts = [];
     let late = false;
-    if (x.cadence && overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio) > 0) {
+    const factor = stockUpFactor(x.cadence, p);
+    if (x.cadence && overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio, factor) > 0) {
       late = true;
-      parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库`);
+      parts.push(`惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库` + stockUpNote(x.cadence, factor));
     }
     const dec = decline(x.months, ctx.asOfMonth, ctx.dom, ctx.dim, p.declineWindows, p.declinePct, p.monthToDateFromDay);
     if (dec?.fired)
@@ -363,18 +434,21 @@ export function replenish(ctx, measures = measure(ctx)) {
   for (const x of measures.values()) {
     const c = ctx.customer.get(x.code);
     if (c?.channel !== DEALER || wan(x.t12) < p.dealerMinAnnualWan || !x.cadence) continue;
-    const over = overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio);
+    const factor = stockUpFactor(x.cadence, p);
+    const over = overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio, factor);
     if (!(over > 0)) continue;
-    const severe = overdueDays(x.cadence.daysSince, x.cadence.median, Math.max(p.lateRatio, p.severeRatio)) > 0;
+    const severe = overdueDays(x.cadence.daysSince, x.cadence.median, Math.max(p.lateRatio, p.severeRatio), factor) > 0;
     const orderMonths = [...x.months.entries()].filter(([, m]) => m.orders > 0).sort((a, b) => b[0] - a[0]).slice(0, 3);
     const suggest = orderMonths.reduce((s, [, m]) => s + m.amount, 0) / orderMonths.length;
     out.push(signal({
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
       severity: severe ? 3 : 2,
-      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
+      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
       source: ctx.shipmentSource,
-      action: `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
+      action: factor > 1
+        ? "上一次是备货量：先核实经销商的动销和剩余库存，再谈下一单，不要直接催补货。"
+        : `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
       flow: "拜访记录",
     }));
   }

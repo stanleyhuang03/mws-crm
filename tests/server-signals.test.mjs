@@ -246,13 +246,98 @@ test("replenish: nothing before the due line (lateRatio × median); severity 3 b
 });
 
 test("replenish: suggested amount = mean of the last 3 order-months", () => {
-  const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 30, "2026-10": 70 }, 1); // mean(20,30,70)=40 千元 = 4 万
+  const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 60, "2026-10": 40 }, 1); // mean(20,60,40)=40 千元 = 4 万
   const big = dealer("Z", 3000, "2026-11-20");
   const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-20", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
   const out = computeSignals(w);
   assert.deepEqual(kinds(out), ["replenish:0"]);
   assert.match(out[0].action, /建议补货约 4 万元（推算）/);
   assert.match(out[0].reason, /建议量 4 万元为推算（近 3 个有出库月份的平均额）/);
+});
+
+// ---------------------------------------------------------------- stock-ups before festivals and promotions
+/** Dealer D on a steady rhythm, with `extra` documents; Z keeps D out of the top-80% set. */
+function stockWorld(step, amount, { until, extra = [], resume, asOf, channel = 1, policy = NO_DECLINE }) {
+  const usual = docs(every("2024-01-02", step, until), amount);
+  const later = resume ? docs(every(resume, step, asOf), amount) : [];
+  const all = [...usual, ...extra, ...later].filter((d) => d.date <= asOf);
+  const big = dealer("Z", 3000, asOf);
+  return world({ customers: [big.customer, { code: "D", name: "经销商D", channel }], shipments: [...big.rows, ...monthly("D", all)], asOf, policy });
+}
+const quietThrough = (mk, from, to) => {
+  for (let d = dayNumber(from); d <= dayNumber(to); d++)
+    assert.deepEqual(kinds(computeSignals(mk(ISO(d)))).filter((k) => k.endsWith(":0")), [], ISO(d));
+};
+
+test("stock-up: 3× before 春节 (29 Jan 2025 and 17 Feb 2026) keeps a fortnightly dealer quiet for five weeks", () => {
+  for (const [stock, back] of [["2025-01-13", "2025-03-05"], ["2026-02-01", "2026-03-25"]]) {
+    const mk = (asOf) => stockWorld(14, 12, { until: addDays(stock, -10), extra: [{ date: stock, amount: 40 }], resume: back, asOf });
+    quietThrough(mk, addDays(stock, 1), addDays(back, -1));
+    // Without the allowance the same history is "severely late" for weeks.
+    const off = mk(addDays(stock, 30));
+    off.policy = { keyAccountWan: 100, signals: { declinePct: 100, stockUpCap: 1 } };
+    assert.match(computeSignals(off)[0].reason, /已 30 天未出库，超过到期线（1\.5 倍）9 天，已严重超期/);
+  }
+});
+
+test("stock-up: 中秋 3× and a buy-10-get-1 double order are not late; the allowance shows on the card when it ends", () => {
+  const mid = (asOf) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 36 }], resume: "2026-10-14", asOf });
+  quietThrough(mid, "2026-09-09", "2026-10-13");
+  const promo = (asOf) => stockWorld(30, 25, { until: "2026-10-20", extra: [{ date: "2026-11-05", amount: 50 }], asOf });
+  quietThrough(promo, "2026-11-06", "2027-01-05"); // 61 days; the line is 30 × 1.5 × 2 = 90
+  // The dealer never comes back: day 91 is the first card, and it says why it waited.
+  assert.deepEqual(computeSignals(promo("2027-02-03")), []);
+  const out = computeSignals(promo("2027-02-04"));
+  assert.deepEqual(out.map((s) => [s.id, s.severity]), [["replenish:0", 2]]);
+  assert.match(out[0].reason, /已 91 天未出库，超过到期线（1\.5 倍）1 天；上一出库月进货约为常规一单的 2 倍，到期线按 2 倍放宽/);
+  assert.match(out[0].action, /先核实经销商的动销和剩余库存/);
+  assert.doesNotMatch(out[0].action, /建议补货/);
+});
+
+test("stock-up: ordinary variation gets no allowance, and the cap bounds how long a final big order can hide a stop", () => {
+  // 1.4× the usual order is below stockUpMinRatio: the plain 21-day line applies.
+  const small = (asOf) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 17 }], asOf });
+  assert.equal(computeSignals(small("2026-09-30")).length, 1);
+  // A 9× order is capped at 3×: 14 × 1.5 × 3 = 63 days, card on day 64.
+  const huge = (asOf, policy) => stockWorld(14, 12, { until: "2026-08-25", extra: [{ date: "2026-09-08", amount: 108 }], asOf, policy });
+  assert.deepEqual(computeSignals(huge("2026-11-10")), []);
+  const out = computeSignals(huge("2026-11-11"));
+  assert.match(out[0].reason, /已 64 天未出库.*约为常规一单的 9 倍，到期线按 3 倍放宽/);
+  const cap4 = { keyAccountWan: 100, signals: { declinePct: 100, stockUpCap: 4 } };
+  assert.deepEqual(computeSignals(huge("2026-11-11", cap4)), [], "the cap is a policy value");
+  // A big order next to a usual one in the same month counts the same: 12 + 36 in September.
+  const mixed = (asOf) => stockWorld(14, 12, { until: "2026-09-01", extra: [{ date: "2026-09-08", amount: 36 }], asOf });
+  assert.deepEqual(computeSignals(mixed("2026-10-13")), []);
+  // The cliff radar's late test uses the same allowance for a key terminal.
+  const key = (asOf) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", [...docs(every("2024-01-02", 14, "2026-01-20"), 45), { date: "2026-02-01", amount: 150 }]),
+    asOf, policy: NO_DECLINE,
+  });
+  assert.deepEqual(computeSignals(key("2026-03-22")), []);
+  assert.match(computeSignals(key("2026-04-06"))[0].reason, /已 64 天未出库；上一出库月进货约为常规一单的 3\.3 倍，到期线按 3 倍放宽/);
+});
+
+test("calendar hook: days inside policy.calendar do not count; empty by default", () => {
+  assert.deepEqual(resolvePolicy({}).calendar, []);
+  assert.deepEqual(resolvePolicy({ calendar: [{ from: "x", to: "2026-10-08" }, { from: "2026-10-09", to: "2026-10-01" }, null] }).calendar, []);
+  // Weekly key terminal, closed 30 Sep – 9 Oct: 20 days without a shipment against a 10.5-day line.
+  const closed = (d) => d >= "2026-09-30" && d <= "2026-10-09";
+  const mk = (asOf, calendar) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", docs(every("2024-01-02", 7, asOf).filter((d) => !closed(d)), 25)),
+    asOf, policy: { keyAccountWan: 100, signals: { declinePct: 100 }, ...(calendar && { calendar }) },
+  });
+  assert.equal(computeSignals(mk("2026-10-10")).length, 1, "without a calendar the holiday reads as a stop");
+  const holiday = [{ from: "2026-10-01", to: "2026-10-08", label: "国庆" }];
+  quietThrough((asOf) => mk(asOf, holiday), "2026-09-26", "2026-10-14");
+  // A customer that stays away after the holiday is still reported, with the deduction shown.
+  const gone = (asOf) => world({
+    customers: [{ code: "K", name: "大客户" }],
+    shipments: monthly("K", docs(every("2024-01-02", 7, "2026-09-29"), 25)),
+    asOf, policy: { keyAccountWan: 100, signals: { declinePct: 100 }, calendar: holiday },
+  });
+  assert.match(computeSignals(gone("2026-10-19"))[0].reason, /已 12 天未出库（已扣除停发期 8 天：国庆）/);
 });
 
 test("replenish: long-tail dealers (< dealerMinAnnualWan) and terminals get no card", () => {

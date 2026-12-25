@@ -174,7 +174,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
  */
 /** policy.signals with every default filled in (keyAccountWan stays at the policy top level). */
 function signalThresholds(policy) {
-  const { keyAccountWan, ...signals } = resolvePolicy(policy);
+  const { keyAccountWan, calendar, ...signals } = resolvePolicy(policy);
   return signals;
 }
 
