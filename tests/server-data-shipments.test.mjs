@@ -112,6 +112,29 @@ test("shipments: a baseline counts only when history covers the whole comparison
   assert.equal(pilot.isNew, false, "short history must not turn every customer into a new customer");
 });
 
+// Regression: a book that starts in August must not change its story overnight
+// on 1 January. The old rule made everyone new on 31 Dec and nobody new on
+// 1 Jan, and "last year" became the five months that happen to exist.
+test("shipments: the turn of the year does not create a prior year out of a partial one", () => {
+  const book = [["A", "2026-08", 300], ["A", "2026-11", 300], ["A", "2026-12", 500], ["B", "2026-12", 40]];
+  const at = (asOf, extra = []) => {
+    const d = deriveFromShipments(dataset(asOf, [...book, ...extra]));
+    return { q: d.dataQuality, a: figures(d, "A"), b: figures(d, "B") };
+  };
+  const before = at("2026-12-31");
+  const after = at("2027-01-01", [["A", "2027-01", 10]]);
+  for (const x of [before, after]) {
+    assert.deepEqual([x.q.priorYear, x.q.priorYearQuarter, x.q.priorCalendarYear, x.q.historyFrom], [false, false, false, "2026-08"]);
+    assert.deepEqual([x.a.priorYearWan, x.a.isNew, x.b.priorYearWan, x.b.isNew], [undefined, false, undefined, false]);
+    assert.deepEqual(x.a.old, [0, 0]);
+  }
+  // 2026 becomes a whole "last year" only for a book that starts by January 2026.
+  const whole = at("2027-01-01", [["A", "2026-01", 60], ["A", "2027-01", 10]]);
+  assert.equal(whole.q.priorCalendarYear, true);
+  assert.equal(whole.a.priorYearWan, 116);
+  assert.equal(whole.b.isNew, false, "B first bought in 2026: not new in 2027");
+});
+
 test("shipments: coverage flags at period boundaries", () => {
   const ix = (ym) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
   // First month of a quarter: month and quarter need the same month.

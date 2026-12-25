@@ -120,6 +120,38 @@ for (const c of CASES)
     }
   });
 
+// A five-month book on 31 December and on 1 January: the old rule flipped
+// "everyone is new" to "nobody is new" overnight and took Aug-Dec for "last
+// year". Nothing about the customers changed, so nothing on screen may.
+test("跨年当天：5 个月历史在 12 月 31 日和 1 月 1 日都不给出大客户、上年净额和新客", async () => {
+  for (const asOf of ["2026-12-31", "2027-01-01"]) {
+    const w = await world({ ...OPTIONS, asOf }, (t) => {
+      t.shipments = t.shipments.filter((s) => s.month >= "2026-08");
+    });
+    for (const role of [0, 1, 2]) {
+      const snapshot = await w.snapshot(w.first(role));
+      assert.deepEqual(
+        [snapshot.meta.dataQuality.priorYear, snapshot.meta.dataQuality.priorYearQuarter, snapshot.meta.dataQuality.priorCalendarYear],
+        [false, false, false], asOf,
+      );
+      assert.equal(snapshot.sales.filter((r) => r.isNew).length, 0, asOf + ": 新客");
+      assert.equal(snapshot.sales.filter((r) => Number.isFinite(r.priorYearWan)).length, 0, asOf + ": 上年净额");
+      const app = await mount(snapshot);
+      for (const [name, text, html] of screens(app, role, { details: 6 })) {
+        assert.doesNotMatch(text, /undefined|NaN|Infinity/, name);
+        assert.doesNotMatch(text, COMPARISON, `${asOf} ${name}`);
+        assert.doesNotMatch(text, /本年新增/, `${asOf} ${name}`);
+        assert.doesNotMatch(text, /大客户[ |]*\d+ ?户?[ |]/, `${asOf} ${name}`);
+        assert.doesNotMatch(html, /class="tier t\d"/, `${asOf} ${name}`);
+      }
+      if (role !== 0) {
+        app.openPage("home", 0);
+        assert.match(app.text(), /大客户 \| 暂无 \| 出库历史自 2026 年 8 月起，未覆盖上一完整自然年/, asOf);
+      }
+    }
+  }
+});
+
 test("历史完整时数字不变：三年历史的大客户和新客与重算一致，从未出库的客户不算新客", async () => {
   const w = await world(OPTIONS, (t) => {
     const never = t.customers[0].code; // a customer on file that has never shipped
