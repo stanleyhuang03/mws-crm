@@ -102,9 +102,17 @@ export function parseDateText(text) {
   return date;
 }
 
+const dayFormats = new Map();
 /** Calendar date of an instant in a time zone. */
 export function dateIn(ms, timeZone = "Asia/Shanghai") {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+  // Building a formatter costs far more than using it, and a refresh formats
+  // every date cell: keep one per zone (the mapping has a single zone).
+  let format = dayFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormats.set(timeZone, format);
+  }
+  return format.format(ms);
 }
 
 /** Typed coercers. Return undefined for an empty cell; throw on a wrong shape. */
