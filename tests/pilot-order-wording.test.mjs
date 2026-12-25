@@ -75,13 +75,13 @@ test("订单口径：信号的依据和来源说订单，不说出库", async ()
 test("出库口径和未声明口径的数据源：措辞保持出库", async () => {
   const loaded = await source().load();
   // 同一批数据，若来源是金蝶出库（净额），沿用出库措辞。
-  const shipped = assemble({ ...loaded, tenantKeys: ["t"], amountSource: undefined, stats: { kingdee: { shipments: {} } } });
+  const shipped = assemble({ ...loaded, tenantKeys: ["t"], stats: { ...loaded.stats, kingdee: { shipments: {} } } });
   assert.equal(shipped.vm.meta.amountBasis, "net-shipments");
   const out = computeSignals({ dataset: shipped.dataset, viewmodel: shipped.vm, asOf: "2026-12-15", policy: shipped.dataset.policy });
   assert.match(out.map((s) => s.reason).join("\n"), /已 55 天未出库/);
   assert.ok(out.every((s) => s.source === "金蝶出库 · 截至 2026-12-15"));
   // 没有声明口径（演示、聚合出库表）：不变。
-  const plain = assemble({ ...loaded, tenantKeys: ["t"], amountSource: undefined });
+  const plain = assemble({ ...loaded, tenantKeys: ["t"], stats: {} });
   assert.equal(plain.vm.meta.amountBasis, undefined);
   assert.match(computeSignals({ dataset: plain.dataset, viewmodel: plain.vm, asOf: "2026-12-15", policy: plain.dataset.policy }).map((s) => s.reason).join("\n"), /未出库/);
 });

@@ -32,7 +32,7 @@ export function assemble(raw, { tenantKeys } = {}) {
   // What the amounts are: Kingdee outbound net of returns, sales orders, or
   // undeclared (a shipment aggregate as the model defines it). Labels and
   // signal wording follow this; nothing is computed differently.
-  const amountSource = raw.stats?.kingdee?.shipments ? { basis: "net-shipments" } : raw.amountSource;
+  const amountSource = raw.stats?.kingdee?.shipments ? { basis: "net-shipments" } : raw.stats?.amountSource;
   if (amountSource) dataset.amountSource = amountSource;
   return { report, dataset, vm: buildViewModel(dataset) };
 }

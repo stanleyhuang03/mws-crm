@@ -713,7 +713,6 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
 
     // Orders + lines -> monthly shipments (千元; the unit is applied when reading).
     const stats = {};
-    let amountSource;
     if (tables.orders) {
       const req = (name) => (r) => {
         for (const [f, s] of Object.entries(ORDER_TABLES[name].fields)) {
@@ -734,7 +733,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       }
       stats.orders = built.stats;
       // The amounts are sales orders by order date, not shipments: wording follows.
-      amountSource = { basis: "orders", excludedStatuses: [...(mapping.tables.orders.excludeStatuses ?? [])].sort() };
+      stats.amountSource = { basis: "orders", excludedStatuses: [...(mapping.tables.orders.excludeStatuses ?? [])].sort() };
       tables.shipments = built.rows;
       delete tables.orders;
       delete tables.orderLines;
@@ -772,7 +771,7 @@ export function createBitableSource({ feishu, mapping, clock = Date.now, asOf: f
       tables.regions = [...codes].sort().map((code) => ({ code, name: code }));
     }
 
-    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats, ...(amountSource && { amountSource }) };
+    return { flowHosts: mapping.flowHosts, tables, errors, excluded, skipped, stats };
   }
 
   return { name: "bitable", load };

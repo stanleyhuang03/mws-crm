@@ -44,9 +44,9 @@
  * @property {Record<string,{kind:"form"|"approval"|"task", url?:string, via?:"server"}>} flows
  *   via:"server" (staff): the browser links to GET /crm/flow?name=…&customer=…; the server authorises,
  *   issues a one-time crm_ref and redirects to the prefilled Feishu form. url (static): direct link.
+ * @property {"orders"|"net-shipments"} [amountBasis]  what the amounts are: sales orders by order date, or Kingdee outbound net of returns. Absent: undeclared (demo, aggregate table). Labels and signal wording follow it.
  * @property {string[]} flowHosts  hostnames allowed in direct flow URLs
  * @property {Features} features  policy gates; a gated field is REMOVED server-side when its gate is off
- * @property {"orders"|"net-shipments"} [amountBasis]  what the amounts are: sales orders by order date, or Kingdee outbound net of returns. Absent: undeclared (demo, aggregate table). Labels and signal wording follow it.
  * @property {{priorYear:boolean, baseline?:"prorated"}} dataQuality  priorYear=false: no prior-year baseline exists, show 无基期 instead of a year-over-year figure.
  *   baseline="prorated" (set when figures are derived from shipments, server/data/shipments.mjs): month/quarter are
  *   to-date, and the prior-year month matching the current partial month counts by days elapsed / days in that month
