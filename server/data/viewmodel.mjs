@@ -7,6 +7,7 @@
 // added upstream cannot leak. Policy gates (dataset.features) are applied by
 // removing field names from the shapes, so a gated field cannot be emitted.
 import { ROLES, CHANNELS, FEATURES } from "./schema.mjs";
+import { presenceOf } from "./presence.mjs";
 import { familyBasis } from "./shipments.mjs";
 
 const shape = (fields, nested = {}) => Object.freeze({ fields: Object.freeze([...fields]), nested: Object.freeze(nested) });
@@ -348,6 +349,8 @@ export function buildViewModel(ds) {
     flowHosts: [],
     features: { ...ds.features },
     dataQuality: { ...ds.dataQuality, ...familyBasis(ds) },
+    // Booleans only: which optional sources this dataset really has (presence.mjs).
+    has: presenceOf(ds),
   };
   return {
     meta,

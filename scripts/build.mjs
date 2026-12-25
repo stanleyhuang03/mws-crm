@@ -19,6 +19,7 @@ import { createCatalog } from "../demo/catalog.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const parts = [
   "core",
+  "presence",
   "caseRules",
   "views/analytics",
   "views/dealers",

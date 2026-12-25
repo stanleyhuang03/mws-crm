@@ -351,7 +351,7 @@ function openPage(page, track = S.track, plan = null) {
 }
 function salesPage() {
   if (S.deal != null) return funnelPage();
-  switch (S.page) {
+  switch (pageAvailable(S.page) ? S.page : "home") {
     case "plans":
       return customerPage();
     case "inbox":
@@ -421,7 +421,7 @@ function shell() {
     ...(S.role !== 1 ? [["commercial", "funnel", "新品商业化"]] : []),
   ];
   const activePage = S.deal != null && my ? "funnel" : S.page;
-  const pages = (my ? menus : management).map(([page, id, label]) =>
+  const pages = (my ? menus : management).filter(([page]) => pageAvailable(page)).map(([page, id, label]) =>
     cmd(
       () => openPage(page, my ? S.track : 0),
       icon(id) + label,
@@ -436,7 +436,7 @@ function shell() {
     : "<small>" + esc(roles[S.role]) + "</small>";
   const count = my ? inboxCount() : 0;
   const inboxSummary = Number.isFinite(count) ? count + " 项待处理" : "暂无数据";
-  const inbox = my ? cmd(
+  const inbox = my && pageAvailable("inbox") ? cmd(
     () => openPage("inbox"),
     icon("tray") + '<span>待办事项</span>' + (count ? "<b>" + count + "</b>" : ""),
     "inboxNav" + (S.page === "inbox" ? " current" : ""),

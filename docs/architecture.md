@@ -114,7 +114,7 @@ view-model       viewmodel.mjs  稠密序号 + 字段白名单 + 策略开关删
 前端不是 ES 模块包，而是拼接成一个闭包：
 
 - `scripts/build.mjs` 按 `parts` 数组的顺序读取 `src/*.js`，包进 `(function app(){ … })();`，生成 `dist/crm/app.js`。所有文件共享一个作用域，顶层名称不能重复。
-- 当前顺序：`core`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`guide`、`render`、`transport`；`intelligence.js` 内联在 `core` 之后。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
+- 当前顺序：`core`、`presence`、`caseRules`、`views/analytics`、`views/dealers`、`views/terminals`、`views/growth`、`views/commercial`、`views/inbox`、`views/accounts`、`views/today`、`views/reports`、`guide`、`render`、`transport`；`intelligence.js` 内联在 `core` 之后。后面的文件可以使用前面定义的名称；`transport` 最后，负责启动。
 - `caseRules.js` 和 `intelligence.js` 带 `export`，构建时去掉 `export` 内联，测试可直接导入它们。
 - 新增视图文件要加入 `parts`。构建会用 `vm.Script` 做语法检查。
 - `src/catalog/matches.js` 是独立模块，不进闭包。
