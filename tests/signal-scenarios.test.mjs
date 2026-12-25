@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { run, anchor, replayWindow } from "./signal-scenarios.lib.mjs";
-import { scenarios, merged, cardChecks, KNOWN_GAPS, TALLY } from "./signal-scenarios.data.mjs";
+import { scenarios, merged, cardChecks, stockChecks, KNOWN_GAPS, TALLY } from "./signal-scenarios.data.mjs";
+import * as rules from "../src/caseRules.js";
 
 const results = [];
 const check = (r, label) => {
@@ -56,5 +57,17 @@ for (const c of cardChecks) {
     const got = list.map((s) => `${s.customer} ${s.kind}/${s.severity} ${s.reason}`).join(" | ") || "没有卡片";
     if (c.gap) assert.equal(c.ok(list, vm), false, `${c.id}：规则已经符合预期，请删除 gap。实际：${got}`);
     else assert.equal(c.ok(list, vm), true, `${c.id}：实际：${got}`);
+  });
+}
+
+// 同一家经销商：首页的补货信号与存量跟进页的库存判断不能给出相反的动作。
+for (const c of stockChecks) {
+  test(`${c.id} 经销商补货到期，${c.name} ｜ ${c.why}`, () => {
+    const { list, vm } = run(c.world);
+    rules.useLateRatio(vm.meta.policy.signals.lateRatio);
+    const s = list.find((x) => x.customer === "D1" && x.kind === "replenish");
+    assert.ok(s, "应有一张补货卡");
+    const row = vm.portfolio.find((x) => x.type === 0);
+    assert.equal(c.ok(s, row, rules), true, `信号：${rules.signalAction(s, row)} ｜ 存量页：${rules.block(row)} / ${rules.advice(row)}`);
   });
 }

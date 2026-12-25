@@ -26,7 +26,7 @@ function accountNext(r, fallback="") {
     const show=()=>{Object.assign(S,freshPage(),{page:'inbox',ticket:task.id});draw(true)};
     return panel('下一步','<h3>'+esc(task.next)+'</h3><p class="mut">'+esc([task.title,task.flow,task.due].join(' · '))+'</p>',cmd(show,'查看待办','link'));
   }
-  if (signal) return panel('下一步','<h3>'+esc(signal.action)+'</h3><p>'+esc(signal.reason)+'</p><small>'+esc(signal.source)+'</small>',
+  if (signal) return panel('下一步','<h3>'+esc(signalAction(signal,(related.get(r.id)||[]).find(x=>x.type===0)))+'</h3><p>'+esc(signal.reason)+'</p><small>'+esc(signal.source)+'</small>',
     signal.flow?openFlow(signal.flow,{customer:r.id}):'');
   return fallback;
 }

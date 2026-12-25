@@ -75,6 +75,16 @@ export function stockClass(r) {
           ? 3
           : 4;
 }
+/**
+ * 补货信号只看出库节奏，不读自报库存；存量跟进页读自报库存。同一家经销商两边说法相反时，
+ * 有库存数据的一方为准：库存积压时，补货卡让位，改为核实动销，不再提补货。
+ * stock = 该经销商的存量跟进行（type 0），没有就传 undefined。
+ */
+export function signalAction(signal, stock) {
+  return signal.kind === "replenish" && stock?.type === 0 && stockClass(stock) === 1
+    ? "自报库存积压：" + stockSteps[1] + "，暂不补货。"
+    : signal.action;
+}
 const kind = (r) => (r.ch === 1 ? 0 : 1);
 // 「到期」的唯一口径，信号规则（server/data/signals.mjs）和所有页面共用这一个函数：
 // 距上次出库（签收）的天数超过 惯常间隔 × 倍数 × 备货系数 才算到期，返回超出的整天数。

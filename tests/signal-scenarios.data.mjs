@@ -221,3 +221,19 @@ export const cardChecks = [
     world: { ...BOOK, samples: [{ code: "Y1", customerCode: "T1", engineerCode: "E1", productCode: "P1", date: ago(30), group: 0 }] },
     ok: (l) => l.some((s) => s.kind === "rdReply"), gap: "样品记录的寄样日期不在规则读取的日期字段里；答复期限待定" },
 ];
+
+/** K：经销商平时 14 天一单，已 28 天没进货；存量跟进页上的自报库存三种情况。 */
+const lateDealer = (o) => ({
+  customers: BOOK.customers, asOf: DAY0,
+  docs: [...steady("T1", 14, 45), ...steady("D1", 14, 12, ago(22))],
+  engagements: [{ code: "G1", customerCode: "D1", type: 0, stage: 0, impact: 0, norm: 100, transit: 0, gap: 14, interval: 14, elapsed: 28, ...o }],
+});
+/** ok(signal, stockRow, rules)：首页卡片的行动与存量跟进页的建议不能相反。 */
+export const stockChecks = [
+  { id: "K1s", name: "自报库存够卖 7 个月", why: "仓里有货就不催货，去看动销。", world: lateDealer({ sold: 40, stock: 300 }),
+    ok: (s, row, rules) => rules.block(row) === "库存积压" && /暂停追加铺货/.test(rules.signalAction(s, row)) && !/补货计划|一单约/.test(rules.signalAction(s, row)) },
+  { id: "K2s", name: "自报库存只够 5 天", why: "该催货。", world: lateDealer({ sold: 100, stock: 18 }),
+    ok: (s, row, rules) => rules.block(row) === "优先补货" && /补货计划；常规一单约 1\.2 万元（推算）/.test(rules.signalAction(s, row)) },
+  { id: "K3s", name: "库存没报", why: "没有库存数据时按出库节奏提醒。", world: lateDealer({ sold: null, stock: null }),
+    ok: (s, row, rules) => rules.block(row) === "库存未报" && rules.signalAction(s, row) === s.action && rules.advice(row) === "补货已到期，先核实订货节奏" },
+];
