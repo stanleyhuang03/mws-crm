@@ -303,7 +303,8 @@ test("同期为零或为负（净退货）时不显示百分比，其余客户�
   // The customer with a net return this month keeps its negative amount on screen.
   const row = snapshot.sales.find((r) => r.client === refunded.name);
   app.openPage("plans", row.ch === 1 ? 1 : 2, row.id);
-  assert.match(app.text(), /本月订单 \| -3\.0 万 \|/);
+  // The customer page now opens on the order book (pilot-customer-detail): the tile reads 本月至今.
+  assert.match(app.text(), /本月至今 \| -3\.0 万 \|/);
 
   // Same rule in the rep's KPI list and on a manager's customer page.
   for (const track of [1, 2]) {

@@ -601,7 +601,8 @@ function orderInfo(r) {
           "</div>",
       )
       .join("") +
-    "</div></div>"
+    "</div></div>" +
+    orderBookPanels(r)
   );
 }
 function detailView(r) {

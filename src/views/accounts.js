@@ -281,6 +281,7 @@ function customerPage() {
           openFlow("拜访记录", { customer: r.id }),
         )
       : "";
+  if (r.orderBook) return orderBookPage(r, grow + jobs + base);
   return planShell(
     esc(r.client),
     tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
