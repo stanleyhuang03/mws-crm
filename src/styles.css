@@ -3674,3 +3674,124 @@ body {
     line-height: 1.6;
   }
 }
+
+/* 客户详情 · 出库月汇总（views/orderbook.js） */
+#mws .bookScroll {
+  overflow-x: auto;
+}
+#mws .bookTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#mws .bookTable :is(th, td) {
+  padding: var(--s12) var(--s12);
+  border-bottom: 1px solid var(--edge);
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 400;
+}
+#mws .bookTable :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+#mws .bookTable :is(th, td):last-child {
+  padding-right: 0;
+}
+#mws .bookTable thead th:first-child {
+  width: 30%;
+}
+#mws .bookTable thead th {
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+#mws .bookTable tbody th {
+  font-weight: 500;
+}
+#mws .bookTable .none {
+  color: var(--prev);
+}
+#mws .bookTable .sum,
+#mws .bookTable tfoot :is(th, td) {
+  font-weight: 600;
+}
+#mws .bookTable .rest th {
+  color: var(--mut);
+  font-weight: 400;
+}
+#mws .bookTable tfoot :is(th, td) {
+  border-bottom: 0;
+}
+@media (max-width: 720px) {
+  #mws .bookTable,
+  #mws .bookTable :is(tbody, tfoot) {
+    display: block;
+  }
+  #mws .bookTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #mws .bookTable tr {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    column-gap: var(--s4);
+    padding: var(--s12) 0;
+    border-bottom: 1px solid var(--edge);
+  }
+  #mws .bookTable tfoot tr {
+    border-bottom: 0;
+  }
+  #mws .bookTable :is(th, td) {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  #mws .bookTable tr > th {
+    grid-area: 1 / 1 / 2 / -1;
+    padding-right: 6.5em;
+    padding-bottom: var(--s8);
+  }
+  #mws .bookTable tr > td.sum {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: end;
+  }
+  #mws .bookTable td.sum::before {
+    content: attr(data-m) " ";
+    color: var(--mut);
+    font-weight: 400;
+    font-size: 0.75rem;
+  }
+  #mws .bookTable td:not(.sum) {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.875rem;
+  }
+  #mws .bookTable td:not(.sum)::before {
+    content: attr(data-m);
+    color: var(--mut);
+    font-size: 0.6875rem;
+  }
+}
+#mws .bookStopped {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#mws .bookStopped li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s4) var(--s16);
+  padding: var(--s12) 0;
+  border-bottom: 1px solid var(--edge);
+}
+#mws .bookStopped strong {
+  font-weight: 500;
+}
+#mws .bookStopped span {
+  color: var(--mut);
+}

@@ -28,6 +28,7 @@
 | `server/data/presence.mjs`、`src/presence.js` | 数据集实际有哪些可选来源（`meta.has`，只有布尔值）；前端据此不显示没有来源的页面、菜单、面板和卡片 |
 | `server/data/scope.mjs` | 身份 → 岗位主体；按岗位裁剪；矩阵与客户鉴权 |
 | `server/data/signals.mjs` | 确定性信号规则（见 [signals.md](docs/signals.md)） |
+| `server/data/orderbook.mjs`、`src/views/orderbook.js` | 由出库月汇总推导每个客户的出库簿（最近一次、节奏、近 6 个月按产品、停购、常月），作为客户详情的默认主体 |
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |

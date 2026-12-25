@@ -32,14 +32,30 @@ const TERMINAL_PLAN = shape(
   ["direction", "focus", "proposal", "hypothesis", "risk", "categoryPurchasesWan", "contacts", "milestones"],
   { contacts: CONTACT, milestones: MILESTONE },
 );
+import { buildOrderBooks } from "./orderbook.mjs";
+
+// Derived from shipment aggregates only (orderbook.mjs): amounts in 千元, months "YYYY-MM".
+const ORDER_BOOK = shape(
+  ["lastDate", "rhythmDays", "rhythmOrders", "months", "rows", "rest", "totals", "usual", "stopped"],
+  {
+    rows: shape(["name", "amounts"]),
+    rest: shape(["count", "amounts"]),
+    usual: shape(["amount", "months"]),
+    stopped: shape(["name", "lastMonth", "months", "amount"]),
+  },
+);
 const SALES = shape(
   [
     "id", "client", "ch", "p", "area", "product", "guide", "price", "now", "old", "age", "interval",
     "late", "impact", "isNew", "priority", "exec", "reason", "next", "due", "owner", "history", "done",
     "priorYearWan", "engineer", "sponsor", "targets", "annualTarget", "mainFamily", "newFamily",
     "firstPurchase", "referringTeam", "familyPeriods", "downstream", "dealerPlan", "terminalPlan",
+    "orderBook",
   ],
-  { familyPeriods: FAMILY_PERIOD, downstream: DOWNSTREAM, dealerPlan: DEALER_PLAN, terminalPlan: TERMINAL_PLAN },
+  {
+    familyPeriods: FAMILY_PERIOD, downstream: DOWNSTREAM, dealerPlan: DEALER_PLAN, terminalPlan: TERMINAL_PLAN,
+    orderBook: ORDER_BOOK,
+  },
 );
 const DEALER_BET = shape(["name", "gain", "days", "proof", "next", "due"]);
 const TASK = shape(["id", "due", "bucket", "title", "assignee", "flow", "next"]);
@@ -202,6 +218,7 @@ export function buildViewModel(ds) {
   const contacts = group(ds.terminalContacts, "customerCode");
   const milestones = group(ds.terminalMilestones, "customerCode");
   const owned = (c) => ({ ch: c.channel, p: personIx.get(c.ownerCode), area: regionIx.get(c.regionCode) });
+  const orderBooks = buildOrderBooks(ds);
 
   function familyFields(code) {
     const rows = familyRows.get(code);
@@ -242,6 +259,7 @@ export function buildViewModel(ds) {
         mainFamily: familyIx.get(c.mainFamilyCode),
         ...familyFields(c.code),
         downstream: downstream.get(c.code),
+        orderBook: orderBooks.get(c.code),
         dealerPlan: dealerPlan && { ...dealerPlan, growth: dealerGrowth.get(c.code) ?? [] },
         terminalPlan: terminalPlan && {
           ...terminalPlan,
