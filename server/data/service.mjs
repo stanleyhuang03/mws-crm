@@ -119,6 +119,7 @@ export async function createDataService({
     // An event that arrived mid-load may not be reflected: reload soon.
     expiresAt = loadedAt + (generation === started ? ttl : debounce);
     failedAt = -Infinity;
+    failingSince = null;
   }
 
   function startRefresh() {
@@ -130,6 +131,7 @@ export async function createDataService({
       })
       .finally(() => {
         inflight = null;
+        if (failedAt !== -Infinity) failingSince ??= failedAt; // still failing: remember since when
       });
     return inflight;
   }
@@ -149,6 +151,25 @@ export async function createDataService({
     throw unavailable();
   }
 
+  // What /healthz reports. It is probed day and night, and every read costs API
+  // calls. While people work it behaves like their requests. After 15 minutes
+  // without one it reads hourly, and once per TTL after a failed read, so an
+  // outage is still found; the grace then runs from the first failed read.
+  // Only the probe settles for older data: a person's request goes through
+  // current() and waits for a new read.
+  const IDLE_AFTER_MS = 15 * 60_000;
+  const IDLE_READ_MS = 60 * 60_000;
+  let usedAt = clock(); // last use by a person; a start counts, someone is watching
+  let failingSince = null; // first failure since the last successful read
+  async function probe() {
+    if (clock() - usedAt < IDLE_AFTER_MS) return current();
+    if (clock() >= (failingSince === null ? entry.loadedAt + Math.max(ttl, IDLE_READ_MS) : failedAt + ttl))
+      await startRefresh().catch(() => {}); // logged there
+    if (failingSince === null) return { entry, stale: false };
+    if (entry && clock() - failingSince <= grace) return { entry, stale: true };
+    throw unavailable();
+  }
+
   // Sessions carry a principal from login; dense indexes and permissions may
   // have changed since, so every call re-derives it from the current data.
   function refreshPrincipal(principal, dataset) {
@@ -158,6 +179,7 @@ export async function createDataService({
   }
 
   async function verify(identity) {
+    usedAt = clock(); // every signed-in request passes here, also in an outage
     const { entry: e, stale } = await current();
     if (live && stale) throw new DataError(503, "人员权限暂时无法刷新");
     const p = resolvePrincipal(identity, e.dataset);
@@ -218,7 +240,7 @@ export async function createDataService({
     },
     async health() {
       try {
-        const { entry: e, stale } = await current();
+        const { entry: e, stale } = await probe();
         return {
           ok: true,
           source: kind,
