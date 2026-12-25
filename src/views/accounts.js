@@ -234,7 +234,7 @@ function customerPage() {
         openFlow("拜访记录", { customer: r.id }),
       )
     : "";
-  const jobs = projects.length
+  const jobs = customerSamples(r) + (projects.length
     ? panel(
         "关联项目",
         gridTable(
@@ -247,7 +247,7 @@ function customerPage() {
           ]),
         ),
       )
-    : "";
+    : "");
   const grow =
     r.ch === 1 && betsFor(r).length
       ? panel(

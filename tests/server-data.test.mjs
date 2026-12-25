@@ -48,7 +48,12 @@ test("equivalence: roles 0, 2, 3 match the demo snapshot, derived fields and tre
     assert.equal(principal.role, role);
     const mine = await service.snapshot(principal);
     const demo = snapshot(data, role, masterdata);
-    for (const key of ["role", "person", "region", "sales", "samples", "trends"]) assert.deepStrictEqual(mine[key], demo[key], role + key);
+    for (const key of ["role", "person", "region", "sales", "trends"]) assert.deepStrictEqual(mine[key], demo[key], role + key);
+    // 员工模式的样品行多一个所属客户的序号；一线业务只收到本人客户的样品，且不含工时。
+    const all = snapshot(data, 2, masterdata).samples;
+    const expected = role === 0 ? all.filter((r) => r.p === mine.person).map(({ hours, ...r }) => r) : demo.samples;
+    assert.deepStrictEqual(mine.samples.map(({ baseId, ...r }) => r), expected, role + "samples");
+    assert.ok(mine.samples.every((r) => mine.role === 3 || mine.sales.some((c) => c.id === r.baseId && c.client === r.client)));
     assert.deepStrictEqual(mine.portfolio, normalize(demo.portfolio), role + "portfolio");
     assert.equal(mine.preview, false);
   }
@@ -65,7 +70,8 @@ test("equivalence: role 1 is limited to the manager's own region", async () => {
     assert.deepStrictEqual(snap.trends, demo.trends.filter((t) => t.salesIds.every((i) => ids.has(i))));
     assert.ok(snap.trends.length > 0 && snap.trends.length < demo.trends.length);
     assert.ok(snap.sales.length > 0 && snap.sales.length < demo.sales.length);
-    assert.deepEqual(snap.samples, []);
+    assert.ok(snap.samples.length > 0 && snap.samples.every((r) => r.area === region && !("hours" in r)));
+    assert.equal(snap.samples.length, snapshot(data, 2, masterdata).samples.filter((r) => r.area === region).length);
   }
 });
 
@@ -163,13 +169,13 @@ test("flows: staff meta never carries URLs", () => {
   assert.doesNotMatch(JSON.stringify(v.meta), /applink/);
 });
 
-test("scope: role 0 sees only own rows, own target and no samples", async () => {
+test("scope: role 0 sees only own rows, own target and the samples of own customers", async () => {
   const principal = await service.principal(id("ou_demo_s002"));
   assert.deepEqual({ role: principal.role, person: principal.person, staffCode: principal.staffCode }, { role: 0, person: 1, staffCode: "S002" });
   const snap = await service.snapshot(principal);
   assert.ok(snap.sales.length && snap.sales.every((r) => r.p === 1));
   assert.ok(snap.portfolio.length && snap.portfolio.every((r) => r.p === 1));
-  assert.deepEqual(snap.samples, []);
+  assert.ok(snap.samples.every((r) => r.p === 1 && !("hours" in r)));
   const ids = new Set(snap.sales.map((r) => r.id));
   assert.ok(snap.trends.length && snap.trends.every((t) => t.salesIds.every((i) => ids.has(i))));
   assert.deepEqual(snap.meta.monthlyTargets.map((t, i) => (t === null ? null : i)).filter((x) => x !== null), [1]);
