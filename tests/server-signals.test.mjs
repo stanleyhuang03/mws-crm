@@ -246,14 +246,17 @@ test("replenish: nothing before the due line (lateRatio × median); severity 3 b
   assert.deepEqual(kinds(computeSignals(early)), ["replenish:0"], "the start is a policy value");
 });
 
-test("replenish: suggested amount = mean of the last 3 order-months", () => {
-  const rows = months("D", { "2026-07": 10, "2026-08": 20, "2026-09": 60, "2026-10": 40 }, 1); // mean(20,60,40)=40 千元 = 4 万
-  const big = dealer("Z", 3000, "2026-11-20");
-  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-20", policy: { keyAccountWan: 100, signals: { declinePct: 100, dealerMinAnnualWan: 5 } } });
+test("replenish: the suggested amount is the usual size of one order, not a month's volume", () => {
+  // Fortnightly dealer, 12 千元 an order: two or three orders a month, 24–36 千元 a month.
+  const last = "2026-11-03";
+  const big = dealer("Z", 3000, "2026-11-26");
+  const rows = monthly("D", docs(every("2026-01-06", 14, last), 12));
+  const w = world({ customers: [big.customer, { code: "D", name: "经销商D", channel: 1 }], shipments: [...big.rows, ...rows], asOf: "2026-11-26", policy: NO_DECLINE });
   const out = computeSignals(w);
   assert.deepEqual(kinds(out), ["replenish:0"]);
-  assert.match(out[0].action, /建议补货约 4 万元（推算）/);
-  assert.match(out[0].reason, /建议量 4 万元为推算（近 3 个有出库月份的平均额）/);
+  assert.equal(out[0].action, "联系经销商确认库存与补货计划；常规一单约 1.2 万元（推算）。");
+  assert.match(out[0].reason, /常规一单约 1\.2 万元（推算：近 10 个有出库月份单均额的中位数）。$/);
+  assert.doesNotMatch(out[0].reason + out[0].action, /建议补货|建议量/);
 });
 
 // ---------------------------------------------------------------- stock-ups before festivals and promotions

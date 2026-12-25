@@ -200,7 +200,7 @@ export function cadence(months, asOfDay, minOrders, calendar) {
   const lastOrderRatio = usualOrder > 0 ? Math.max(1, last.amount / usualOrder - last.orders + 1) : 1;
   const quiet = quietDays(calendar, last.last, asOfDay);
   return {
-    median, orders, lastDay: last.last, daysSince: asOfDay - last.last - quiet.days, quiet,
+    median, orders, months: recent.length, lastDay: last.last, daysSince: asOfDay - last.last - quiet.days, quiet,
     usualOrder: usualOrder > 0 ? usualOrder : null, lastOrderRatio, lastPerOrder: perOrder,
   };
 }
@@ -486,18 +486,19 @@ export function replenish(ctx, measures = measure(ctx)) {
     const over = overdueDays(x.cadence.daysSince, x.cadence.median, p.lateRatio, factor);
     if (!(over > 0)) continue;
     const severe = overdueDays(x.cadence.daysSince, x.cadence.median, Math.max(p.lateRatio, p.severeRatio), factor) > 0;
-    const orderMonths = [...x.months.entries()].filter(([, m]) => m.orders > 0).sort((a, b) => b[0] - a[0]).slice(0, 3);
-    const suggest = orderMonths.reduce((s, [, m]) => s + m.amount, 0) / orderMonths.length;
+    // Suggested amount = the usual size of ONE order (not a month's volume), an estimate.
+    const usual = x.cadence.usualOrder;
     out.push(signal({
       kind: "replenish",
       salesId: ctx.salesIdOf.get(x.code),
       since: x.cadence.lastDay,
       severity: severe ? 3 : 2,
-      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}；建议量 ${fmtWan(suggest)} 万元为推算（近 ${orderMonths.length} 个有出库月份的平均额）。`,
+      reason: `惯常 ${Math.round(x.cadence.median)} 天补货，已 ${x.cadence.daysSince} 天未出库，超过到期线（${p.lateRatio} 倍）${over} 天${severe ? "，已严重超期" : ""}${stockUpNote(x.cadence, factor)}` +
+        (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算：近 ${x.cadence.months} 个有出库月份单均额的中位数）。` : "。"),
       source: ctx.data.source,
       action: factor > 1
         ? "上一次是备货量：先核实经销商的动销和剩余库存，再谈下一单，不要直接催补货。"
-        : `联系经销商确认库存与补货计划，建议补货约 ${fmtWan(suggest)} 万元（推算）。`,
+        : "联系经销商确认库存与补货计划" + (usual ? `；常规一单约 ${fmtWan(usual)} 万元（推算）。` : "。"),
       flow: "拜访记录",
     }));
   }
