@@ -30,7 +30,7 @@
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
+| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步。可直接运行的脚本用 `is-main.mjs` 的 `isMain(import.meta.url)` 判断自己是否是入口，不要比较路径字符串，也不要用 `import.meta.main`（需要 Node 24.2） |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |

@@ -8,8 +8,9 @@ import {
 } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve, join } from "node:path";
+import { join } from "node:path";
 import { Script } from "node:vm";
+import { isMain } from "./is-main.mjs";
 import masterdata from "../demo/masterdata.json" with { type: "json" };
 import directory from "../demo/staff-directory.json" with { type: "json" };
 import { testFixtures } from "../demo/testspace.mjs";
@@ -148,8 +149,5 @@ export async function build() {
   }
   return assets;
 }
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-)
+if (isMain(import.meta.url))
   console.log("dist/crm/", (await build()).size, "files");

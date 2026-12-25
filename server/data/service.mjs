@@ -13,10 +13,12 @@ import { createFixtureSource } from "./sources/fixture.mjs";
 import { createSyntheticSource } from "./sources/synthetic.mjs";
 import { createBitableSource, readMapping } from "./sources/bitable.mjs";
 
+// A setting the operator must correct: startup stops with the message alone.
+const misconfigured = (message) => Object.assign(Error(message), { config: true });
 const seconds = (raw, fallback, name) => {
   if (raw === undefined || raw === "") return fallback;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) throw Error(name + " 必须是非负秒数");
+  if (!Number.isFinite(n) || n < 0) throw misconfigured(name + " 必须是非负秒数");
   return n * 1000;
 };
 const list = (raw) => String(raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -69,17 +71,17 @@ export async function createDataService({
     if (kind === "fixture") source = createFixtureSource({ env });
     else if (kind === "synthetic") source = createSyntheticSource({ env });
     else if (kind === "bitable") {
-      if (!feishu) throw Error("bitable 数据源需要飞书客户端");
+      if (!feishu) throw misconfigured("bitable 数据源需要飞书客户端");
       const externalShipments = env.CRM_KINGDEE_MAPPING
         ? (await readKingdeeMapping(env.CRM_KINGDEE_MAPPING)).shipments?.enabled === true : false;
       source = createBitableSource({
         feishu, clock, asOf: env.CRM_AS_OF || undefined,
         mapping: await readMapping(config.bitableMapping ?? env.CRM_BITABLE_MAPPING, { externalShipments }),
       });
-    } else throw Error("未知数据源 " + kind);
+    } else throw misconfigured("未知数据源 " + kind);
   }
   if (env.CRM_KINGDEE_MAPPING) {
-    if (kind !== "bitable") throw Error("金蝶映射仅适用于员工多维表格源");
+    if (kind !== "bitable") throw misconfigured("金蝶映射仅适用于员工多维表格源");
     source = await withKingdee(source, env);
     kind = source.name;
   }
@@ -94,7 +96,7 @@ export async function createDataService({
   // A typo (e.g. "0,2") must not turn the guard off: NaN never compares greater.
   const rawReject = config.dataMaxRejectRatio ?? env.CRM_DATA_MAX_REJECT_RATIO;
   const maxReject = rawReject === undefined || rawReject === "" ? 0.2 : Number(rawReject);
-  if (!(maxReject >= 0 && maxReject <= 1)) throw Error("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
+  if (!(maxReject >= 0 && maxReject <= 1)) throw misconfigured("CRM_DATA_MAX_REJECT_RATIO 必须是 0–1 之间的小数");
   const configuredTenants = config.tenantKeys?.length ? [...config.tenantKeys] : list(env.FEISHU_TENANT_KEYS);
 
   let entry = null; // {dataset, vm, counts, errors, loadedAt}

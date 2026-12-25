@@ -23,6 +23,7 @@ import { readMapping, createBitableSource } from "../server/data/sources/bitable
 import { assemble } from "../server/data/service.mjs";
 import { principalFor, scopeSnapshot } from "../server/data/scope.mjs";
 import { CHANNELS, ROLES } from "../server/data/schema.mjs";
+import { isMain } from "./is-main.mjs";
 
 const REQUIRED = ["staff", "customers", "products", "shipments"];
 // Same tables and default ratio as the service's refusal rule (service.mjs).
@@ -187,7 +188,7 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2 }) {
   return { ok, lines };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({
     options: { mapping: { type: "string" }, dump: { type: "string" }, "as-of": { type: "string" }, help: { type: "boolean" } },
   });
