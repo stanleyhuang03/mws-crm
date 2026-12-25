@@ -35,11 +35,12 @@ function commercialPage() {
     won = active.filter((x) => x.first),
     again = active.filter((x) => x.repeat),
     miss = (x) => !x.first && mature(x.r);
+  const hours = sumKnown(active, (x) => x.r.hours);
   const overview = facts([
     [
       "试样记录",
       active.length + " 项",
-      sum(active, (x) => x.r.hours) + " 小时研发投入",
+      known(hours) ? hours + " 小时研发投入" : "研发工时暂无",
     ],
     ["已获首单", won.length + " 项", buyers(active) + " 户去重买家"],
     [
@@ -54,7 +55,7 @@ function commercialPage() {
     ],
   ]);
   const link = (id) =>
-    cmd(() => select(id), prods[id], id === p ? "act" : "link");
+    cmd(() => select(id), esc(prods[id]), id === p ? "act" : "link");
   const byProduct = panel(
     "按产品看放量",
     gridTable(
@@ -141,7 +142,7 @@ function commercialPage() {
       return m;
     }, Object.create(null)),
   )
-    .map(([reason, n]) => esc(reason) + " " + n + " 项")
+    .map(([reason, n]) => esc(reason || "未记录原因") + " " + n + " 项")
     .join("　");
   const cases = panel(
     "项目复盘",
@@ -153,7 +154,7 @@ function commercialPage() {
         ["客户", "产品", "寄样", "首单", "复购", "进展与下一步", "负责人"],
         list.slice(0,limit).map(({ r, first, repeat }) => [
           cmd(() => detail(r), esc(r.client), "link"),
-          prods[r.product],
+          esc(prods[r.product]),
           r.date.slice(5),
           first?.slice(5) || "未下单",
           repeat?.slice(5) || "未复购",
@@ -168,7 +169,7 @@ function commercialPage() {
   );
   return planShell(
     title,
-    period + (p === null ? " · 全部产品" : " · " + prods[p]),
+    period + (p === null ? " · 全部产品" : " · " + esc(prods[p])),
     overview +
       byProduct +
       boardFold("commercialCases-" + (p ?? "all"), "项目复盘 · " + active.length + " 项", cases, p !== null) +

@@ -106,7 +106,7 @@ function inboxPage() {
     const { r, id, due, account, title, assignee, flow, next } = item;
     return planShell(
       esc(title),
-      esc(r.client) + " · " + prods[r.product],
+      esc(r.client) + " · " + esc(prods[r.product]),
       panel(
         labels[b],
         facts([
@@ -206,13 +206,11 @@ const mine = () =>
 function urgency(r) {
   if (r.done) return "已处理";
   if (!actionable(r) && !r.note) return "常规跟进";
+  if (!r.due) return "暂无";
   if (r.due < day)
     return `逾期 ${Math.round((Date.parse(day) - Date.parse(r.due)) / 86400000)} 天`;
   if (r.due === day) return "今天";
-  return (
-    (r.due.startsWith(String(year)) ? r.due.slice(5).replace("-", "/") : r.due) +
-    " 跟进"
-  );
+  return dueText(r) + " 跟进";
 }
 function frontline(rows) {
   const d = S.track === 1,
@@ -244,7 +242,7 @@ function frontline(rows) {
   const converted = pool.filter((x) => x.stage >= (d ? 6 : 5));
   const fresh = rows.filter((x) =>
     d
-      ? x.type === 1 && x.stage === 6 && x.days < Number(day.slice(-2))
+      ? x.type === 1 && x.stage === 6 && stageDays(x) < Number(day.slice(-2))
       : x.type === 3 &&
         x.production?.slice(0, 7) === day.slice(0, 7) &&
         x.production <= day,
@@ -412,7 +410,7 @@ function quickRows(all) {
               : "";
             return cmd(
               () => detail(r),
-              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.shortName || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${prods[r.product]} · ${d ? (stages ? (r.type === 3 ? "项目" : "新商") : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.next || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.bucket === 1 ? "等待他人" : tasks.get(r.id)?.bucket === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
+              `<span class="customerName"><span class="monogram ${d ? "blueMark" : "jadeMark"}">${esc(r.shortName || r.client.slice(0, 2))}</span><span><strong>${esc(r.client)}</strong><small>${esc(prods[r.product])} · ${d ? (stages ? (r.type === 3 ? "项目" : "新商") : "在售") : chs[r.ch]}</small></span></span><span class="signal"><strong style="color:${color}">${title}</strong>${indicator}<small>${esc(subtitle)}</small></span><span class="nextStep">${esc(tasks.get(r.id)?.next || r.note || advice(r))}</span><span class="when"><span class="${urgent ? (r.due < day ? "tag bad" : "tag today") : r.done ? "tag ok" : "mut"}">${tasks.get(r.id)?.bucket === 1 ? "等待他人" : tasks.get(r.id)?.bucket === 2 ? "需要关注" : urgency(r)}</span></span><span class="openCase">${"查看详情"}</span>`,
               "deskRow rec " + (stages ? "development" : "existing"),
             );
           })

@@ -102,7 +102,7 @@ function orderBookPanels(r) {
 function orderBookPage(r, more) {
   return planShell(
     esc(r.client),
-    tierBadge(r) + "　" + chs[r.ch] + " · " + owners[r.p],
+    tierBadge(r) + "　" + chs[r.ch] + " · " + esc(owners[r.p]),
     accountNext(r) + orderBookFacts(r) + orderBookPanels(r) + more,
     accountNavigation(r),
   );
