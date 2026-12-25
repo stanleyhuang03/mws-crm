@@ -103,7 +103,10 @@ export const TABLES = {
       code,
       name: text,
       channel: enumOf([1, 2, 3], CHANNELS.slice(1)),
-      ownerCode: ref("staff"),
+      // Absent or not in the staff table: the customer is kept as unassigned
+      // (null) and counted as pending. No rep sees it; a region manager sees it
+      // only when the customer row carries that manager's region.
+      ownerCode: opt("ref", null, { table: "staff" }),
       // Absent: the owner's region (the pilot base has no customer region).
       regionCode: maybe("ref", { table: "regions" }),
       // Absent: the top product by shipments over the last 12 months.
@@ -161,7 +164,8 @@ export const TABLES = {
       next: note,
       due: f("date"),
       done: opt("bool", false),
-      assignee: f("assignee"),
+      // Absent: the customer's owner.
+      assignee: maybe("assignee"),
       priority: opt("bool", false),
       exec: opt("bool", false),
       impact: opt("number", 0, { min: 0 }),
@@ -547,7 +551,10 @@ export function validateDataset(raw) {
   for (const table of TABLE_NAMES) {
     const rows = tables[table];
     const pre = raw.excluded?.[table] ?? 0;
-    counts[table] = { loaded: pre, valid: 0, excluded: pre };
+    // Pending: rows that are not corrupt but wait for someone (prospects set
+    // aside by the source, customers without a known owner).
+    const waiting = raw.pending?.[table] ?? 0;
+    counts[table] = { loaded: pre + waiting, valid: 0, excluded: pre, pending: waiting };
     if (!Array.isArray(rows)) {
       if (!OPTIONAL_TABLES.has(table)) errors.push({ table, key: "*", field: "*", reason: "缺少数据表" });
       valid[table] = [];
@@ -620,15 +627,22 @@ export function validateDataset(raw) {
         : "产品未纳入经营汇总";
 
   // The pilot base has no customer region: a customer belongs to its owner's region.
-  valid.customers = valid.customers.map((c) =>
-    c.regionCode !== undefined ? c : { ...c, regionCode: staff.get(c.ownerCode)?.regionCode ?? undefined },
-  );
+  // A customer whose owner is missing (a leaver's row was removed, or the cell
+  // is empty) is kept as unassigned rather than excluded: one leaver must not
+  // look like a broken sync. Region comes from the owner, so without its own
+  // region the customer has none and only the full-scope role sees it. A
+  // customer row that carries a region stays in that region and its manager
+  // still sees it (owner decision pending: see the PR text).
+  valid.customers = valid.customers.map((c) => {
+    if (staff.has(c.ownerCode)) return c.regionCode !== undefined ? c : { ...c, regionCode: staff.get(c.ownerCode).regionCode ?? undefined };
+    errors.push({ table: "customers", key: c.code, field: "ownerCode", reason: "负责人不存在，按未分配保留" });
+    counts.customers.pending++;
+    return { ...c, ownerCode: null, regionCode: c.regionCode ?? null };
+  });
   keep("customers", (c) => {
-    const owner = staff.get(c.ownerCode);
-    if (!owner) return ["ownerCode", "负责人不存在"];
-    if (owner.engineer) return ["ownerCode", "负责人不能是应用工程师"];
+    if (staff.get(c.ownerCode)?.engineer) return ["ownerCode", "负责人不能是应用工程师"];
     if (c.regionCode === undefined) return ["regionCode", "客户与负责人都没有区域"];
-    if (!regions.has(c.regionCode)) return ["regionCode", "区域不存在"];
+    if (c.regionCode !== null && !regions.has(c.regionCode)) return ["regionCode", "区域不存在"];
     const p = c.productCode === undefined ? null : reported(c.productCode);
     if (p) return ["productCode", p];
     if (c.engineerCode !== undefined && !staff.get(c.engineerCode)?.engineer) return ["engineerCode", "应用工程师不存在"];
@@ -646,7 +660,11 @@ export function validateDataset(raw) {
   const dealer = (c) => known(c) ?? (customers.get(c).channel === 1 ? null : ["customerCode", "仅适用于经销商"]);
   const terminal = (c) => known(c) ?? (customers.get(c).channel !== 1 ? null : ["customerCode", "仅适用于终端客户"]);
 
-  const assignee = (a) => ASSIGNEE_ROLES.includes(a) || staff.has(a);
+  // null: follows the customer's owner, and that customer is unassigned.
+  const assignee = (a) => a === null || ASSIGNEE_ROLES.includes(a) || staff.has(a);
+  valid.customerTasks = valid.customerTasks.map((t) =>
+    t.assignee !== undefined || !customers.has(t.customerCode) ? t : { ...t, assignee: customers.get(t.customerCode).ownerCode },
+  );
   keep("customerTasks", (t) => known(t.customerCode) ?? (assignee(t.assignee) ? null : ["assignee", "负责人不存在"]));
   keep("customerFamilies", (r) => known(r.customerCode) ?? (families.has(r.familyCode) ? null : ["familyCode", "产品族不存在"]));
   // Arrays indexed by family must be complete; a partial set is dropped whole.
