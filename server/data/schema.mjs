@@ -496,9 +496,11 @@ function daysBetween(from, to) {
   return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
 }
 
-// Engagements without a type take it from the customer's channel:
-// dealers → 1 (经销商开发), terminals → 3 (终端项目). Done on the raw rows
-// because the type decides which fields the row must carry.
+// Engagements without a type take it from the customer: terminals → 3
+// (终端项目); dealers → 1 (经销商开发) only while the dealer has never been
+// shipped to. A dealer with shipment history is not a new dealer, so its
+// opportunity is a project (3). Done on the raw rows because the type decides
+// which fields the row must carry.
 function withDefaults(tables) {
   const rows = tables.engagements;
   if (!Array.isArray(rows) || !rows.some((e) => e && empty(e.type))) return tables;
@@ -506,10 +508,13 @@ function withDefaults(tables) {
   for (const c of Array.isArray(tables.customers) ? tables.customers : []) {
     if (c && typeof c.code === "string") channels.set(c.code.trim(), check(TABLES.customers.fields.channel, c.channel)[0]);
   }
+  const buyers = new Set();
+  for (const s of Array.isArray(tables.shipments) ? tables.shipments : [])
+    if (s && typeof s.customerCode === "string" && s.amount > 0) buyers.add(s.customerCode.trim());
   const engagements = rows.map((e) => {
     if (!e || typeof e !== "object" || !empty(e.type)) return e;
     const ch = typeof e.customerCode === "string" ? channels.get(e.customerCode.trim()) : undefined;
-    return ch === undefined ? e : { ...e, type: ch === 1 ? 1 : 3 };
+    return ch === undefined ? e : { ...e, type: ch === 1 && !buyers.has(e.customerCode.trim()) ? 1 : 3 };
   });
   return { ...tables, engagements };
 }

@@ -38,8 +38,9 @@ const gates = [
     "转入常规用量跟踪",
   ],
 ];
-const tech = (r) => (r.ch === 2 ? "生产线试产" : "门店试菜"),
-  need = (r) => (r.ch === 2 ? "配方定型" : "菜品定版");
+// A dealer's own project has neither a production line nor a menu to trial on.
+const tech = (r) => (r.ch === 2 ? "生产线试产" : r.ch === 1 ? "客户试用" : "门店试菜"),
+  need = (r) => (r.ch === 2 ? "配方定型" : r.ch === 1 ? "应用方案" : "菜品定版");
 export const stockTypes = [
     "优先补货",
     "库存积压",
@@ -76,8 +77,12 @@ export function stockClass(r) {
           : 4;
 }
 const kind = (r) => (r.ch === 1 ? 0 : 1);
+// Stage names follow what the case is, not who the customer is: a project
+// (type 3) on a dealer that already buys walks the project ladder, never the
+// new-dealer onboarding one.
+const ladder = (r) => (r.type === 3 ? 1 : kind(r));
 export function phase(r) {
-  return r.type === 3 && r.stage === 4 ? tech(r) : phases[kind(r)][r.stage];
+  return r.type === 3 && r.stage === 4 ? tech(r) : phases[ladder(r)][r.stage];
 }
 export function block(r) {
   return r.type === 0
@@ -108,5 +113,5 @@ export function advice(r) {
       : "确认下一批用量和交期";
   if (r.type === 3 && r.stage === 2) return "确认" + need(r) + "及应用结果";
   if (r.type === 3 && r.stage === 4) return "协调" + tech(r) + "并取得验收结论";
-  return gates[kind(r)][r.stage];
+  return gates[ladder(r)][r.stage];
 }

@@ -121,7 +121,7 @@
 | products | 产品管理 | code=产品编码，name=产品名称 |
 | orders | 销售订单1 | id=订单内码，date=订单日期，customerCode=金蝶客户编码，status=订单状态 |
 | orderLines | 订单明细表1 | orderId=订单内码，productCode=产品编码，amount=销售金额（unit） |
-| engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person） |
+| engagements（可选） | 商机记录 | code=记录 ID，customerCode=关联客户（link），stage=阶段（map + skip），stageSince=阶段变更日期，due=下一步日期，assignee=销售负责人（person）。未映射 type 时：终端 → 终端项目；经销商从未有过订单 → 经销商开发，已有订单 → 项目 |
 | samples（可选） | 样品管理 | code=样品编号，customerCode=关联客户（link），productCode=关联产品（link），date=申请日期，won=是否转化为订单，done=样品状态（map），reason=客户反馈（map） |
 | customerTasks（可选） | 拜访跟进记录（latestBy 提交时间） | customerCode=关联客户名称*（link），next=下一步动作，due=下次跟进日期，assignee=拜访人（person） |
 
