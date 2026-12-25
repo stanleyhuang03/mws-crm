@@ -102,22 +102,17 @@ const pill = (label, bad = false, good = false) =>
 function pick(key, labels, aria, now = S[key]) {
   return `<label class="pick"><select aria-label="${aria}" data-set="${key}">${labels.map((l, i) => `<option value="${i}" ${now === i ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
-function seg(key, labels) {
-  return `<div class="seg">${labels
-    .map((l, i) =>
-      cmd(
-        () => {
-          S[key] = i;
-          S.limit = 5;
-          draw();
-        },
-        l,
-        S[key] === i ? "sel" : "",
-        `aria-pressed="${S[key] === i}"`,
-      ),
-    )
+function tabGroup(labels, active, choose, cls = "seg") {
+  return `<div class="${cls}">${labels
+    .map((l, i) => cmd(() => choose(i), l, active === i ? "sel" : "", `aria-pressed="${active === i}"`))
     .join("")}</div>`;
 }
+const seg = (key, labels) =>
+  tabGroup(labels, S[key], (i) => {
+    S[key] = i;
+    S.limit = 5;
+    draw();
+  });
 function go(title, rs, desc = "", mode = "sales") {
   S.list = { title, rs, desc, mode };
   S.detail = null;
