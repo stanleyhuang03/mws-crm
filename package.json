@@ -11,6 +11,7 @@
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
+    "test:quiet": "node --test --test-reporter=./scripts/quiet-reporter.mjs tests/*.test.mjs",
     "serve:staff": "node server/main.mjs",
     "e2e": "node scripts/e2e.mjs",
     "kingdee-check": "node scripts/kingdee-check.mjs",

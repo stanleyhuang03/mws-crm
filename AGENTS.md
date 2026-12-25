@@ -30,7 +30,7 @@
 | `server/data/service.mjs` | 数据层门面：加载、缓存、过期宽限、失效 |
 | `server/data/sources/` | 数据源：`bitable`（生产）、`fixture`、`synthetic`（演练） |
 | `config/*.example.json` | 多维表格映射与流程注册表的占位示例 |
-| `scripts/` | `build.mjs` 构建、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
+| `scripts/` | `build.mjs` 构建、`quiet-reporter.mjs` 精简测试输出、`serve.mjs` 静态预览、`generate-dataset.mjs` 模拟数据、`bench.mjs` 基准、`bitable-check.mjs` 映射离线核对、`e2e.mjs` 浏览器端到端、`site-sync.mjs` 原站同步 |
 | `tests/` | `node:test` 测试；`golden.json` 是界面基线 |
 | `docs/` | 见 [README 文档索引](README.md#文档索引) |
 | `Dockerfile`、`.env.example` | 员工服务镜像与环境变量示例 |
@@ -58,6 +58,7 @@
 
 ```sh
 npm test            # 全部测试（node --test tests/*.test.mjs）
+npm run test:quiet  # 同一套测试，只输出失败详情；编码代理用这个
 npm run dev         # 静态演示 http://127.0.0.1:4173/crm/
 npm run build       # 只构建 dist/crm/
 npm run serve:staff # 员工服务，环境变量见 docs/deploy.md
