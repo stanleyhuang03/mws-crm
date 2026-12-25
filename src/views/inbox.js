@@ -231,12 +231,12 @@ function frontline(rows) {
       sortCases(risk),
     ],
     [
-      d ? "经销商二次进货率" : "试样转订单率",
+      d ? "经销商二次进货率" : "项目转首单率",
       pct(converted.length, pool.length),
       "",
       d
         ? `已复购 ${converted.length} / 首单 ${pool.length} 家`
-        : `已下单 ${converted.length} / 寄样 ${pool.length} 项`,
+        : `按项目阶段 · 首单 ${converted.length} / 寄样 ${pool.length} 项`,
       pool.slice().sort((a, b) => a.stage - b.stage),
     ],
     [

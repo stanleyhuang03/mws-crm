@@ -149,9 +149,9 @@ function funnelPage() {
       "停留超过两周 " + pending.filter((r) => r.days > 14).length + " 项",
     ],
     [
-      "寄样转首单率",
+      "项目转首单率",
       pct(current.filter(r=>r.stage>=5).length,current.filter(r=>r.stage>=1).length),
-      "按现有项目阶段推算",
+      "按项目阶段 · 首单 " + current.filter(r=>r.stage>=5).length + " / 寄样 " + current.filter(r=>r.stage>=1).length + " 项",
     ],
     [
       "主动提案",
