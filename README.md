@@ -58,6 +58,8 @@ CRM_BITABLE_MAPPING=/安全目录/bitable-mapping.json \
 npm run serve:staff
 ```
 
+首次接真实底座用 `npm run connect`：按提示填一次配置，它会核对飞书表和金蝶的字段，生成映射，并写出不含数据内容的字段体检报告；加 `-- --serve` 在本机启动，加 `-- --public` 再开一个临时外网地址。配置都存在仓库外的 `~/mws-crm-config`。
+
 `CRM_DATA_SOURCE` 默认就是 `bitable`。接入前先用导出的接口响应离线核对映射：`npm run bitable-check -- --mapping /安全目录/bitable-mapping.json --dump /安全目录/dump`（只打印计数）。浏览器端到端检查用 `npm run e2e`（需全局安装 Playwright，否则跳过）。完整步骤、全部环境变量、Docker、反向代理和回滚见[部署手册](docs/deploy.md)。
 
 ## 架构一览
