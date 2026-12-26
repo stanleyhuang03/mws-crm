@@ -70,7 +70,7 @@ const groupCount = (rows, key) => {
 /**
  * @returns {Promise<{ok: boolean, lines: string[]}>}
  */
-export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2, maxPending = 0.5 }) {
+export async function check({ mappingPath, dumpDir, client, asOf, maxReject = 0.2, maxPending = 0.5 }) {
   const lines = [];
   const say = (s = "") => lines.push(s);
   let mapping;
@@ -81,7 +81,7 @@ export async function check({ mappingPath, dumpDir, asOf, maxReject = 0.2, maxPe
     for (const p of e.problems ?? [e.message]) say("  - " + p);
     return { ok: false, lines };
   }
-  const feishu = dumpClient(dumpDir);
+  const feishu = client ?? dumpClient(dumpDir);
   let loaded;
   try {
     loaded = await createBitableSource({ feishu, mapping, asOf }).load();
